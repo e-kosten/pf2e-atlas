@@ -249,26 +249,33 @@ mod tests {
         let item = definition();
         let base = Some(ItemSourceView::from(&item));
         for flag in ["increasedDice", "isInventor"] {
-            for supplied in [json!(true), json!(null), json!("true"), json!(false)] {
+            let partial = [
+                fact_value("Damage die", "d8"),
+                fact_value("Damage bonus", "+13"),
+                fact_value("Damage type", "Bludgeoning"),
+            ];
+            let derived = [fact_value("Weapon damage", "3d8+13 bludgeoning")];
+            for (supplied, expected) in [
+                (json!(true), partial.as_slice()),
+                (json!(null), &partial),
+                (json!("true"), &partial),
+                (json!(false), &derived),
+            ] {
                 let mut source = json!({
                     "name":"Warhammer","damageType":"B","die":"d8","damageBonus":13,
                 });
                 source[flag] = supplied.clone();
                 let weapon = serde_json::from_value(source.clone()).unwrap();
                 let dice = imported(&weapon, base, Some(2), Some("bludgeoning")).unwrap();
-                let expected = if supplied == false {
-                    fact_value("Weapon damage", "3d8+13 bludgeoning")
-                } else {
-                    fact_value("Damage die", "d8")
-                };
-                assert_eq!(dice.damage[0], expected);
+                assert_eq!(dice.damage, expected, "{flag}={supplied}");
 
                 source["die"] = json!("2d8");
                 let weapon = serde_json::from_value(source).unwrap();
                 let explicit = imported(&weapon, base, Some(2), Some("bludgeoning")).unwrap();
                 assert_eq!(
                     explicit.damage,
-                    [fact_value("Weapon damage", "2d8+13 bludgeoning")]
+                    [fact_value("Weapon damage", "2d8+13 bludgeoning")],
+                    "{flag}={supplied}"
                 );
             }
         }

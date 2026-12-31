@@ -71,7 +71,21 @@ fn context_preserves_typed_availability_occurrences_and_exact_source() {
         .map(|group| (group.label.as_str(), group.rows.len()))
         .collect::<Vec<_>>();
     assert_eq!(advancement, [("Level 2", 2), ("Level 4", 1)]);
+    let keys: std::collections::BTreeSet<_> = view
+        .sections
+        .values()
+        .flat_map(|s| s.fields.keys().map(String::as_str))
+        .collect();
+    assert_eq!(
+        keys,
+        crate::pathbuilder_sheet::PathbuilderSheet::FACT_NAMES
+            .iter()
+            .copied()
+            .collect()
+    );
     let json = serde_json::to_value(&view).unwrap();
+    let decoded: CharacterContextView = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), json);
     assert_eq!(
         json["sections"]["identity"]["fields"]["xp"],
         json!({"state":"value","value":0})
@@ -114,16 +128,20 @@ fn context_preserves_typed_availability_occurrences_and_exact_source() {
 
 #[test]
 fn money_and_crafting_read_only_their_selected_facts_and_links() {
-    use atlas_search::test_support::{open_source_fixture, record};
-    let (retrieval, _artifact) = open_source_fixture(
+    use atlas_search::test_support::{input, open_input_fixture, record};
+    let mut fixture = input(
         vec![record(
             "items",
             "Item",
             json!({"_id":"aaaaaaaaaaaaaaaa","name":"Rope","type":"equipment"}),
         )],
         false,
-    )
-    .unwrap();
+    );
+    fixture.context.reference_preparation = Some(crate::test_support::pf2e_preparation(
+        b"crafting",
+        &[("items", "pf2e")],
+    ));
+    let (retrieval, _artifact) = open_input_fixture(fixture).unwrap();
     let mut source: serde_json::Value = serde_json::from_str(&pathbuilder_export(7)).unwrap();
     source["build"]["formula"] = json!([{"type":"Alchemical","known":["Rope"]}]);
     source["build"]["money"] = json!({"gp":5});
@@ -144,6 +162,10 @@ fn money_and_crafting_read_only_their_selected_facts_and_links() {
         )
     };
     let pristine = sections(&source, S::Crafting);
+    assert_eq!(
+        pristine.0["crafting"]["record_links"],
+        json!([{"record_key":"items:aaaaaaaaaaaaaaaa", "title":"Rope"}])
+    );
     source["build"]["weapons"] = json!([{"name":"Longsword"}]);
     source["build"]["armor"] = json!([{"name":"Plate"}]);
     source["build"]["equipment"] = json!([["Bedroll", 1, "Not Invested"]]);
@@ -541,10 +563,15 @@ fn reviewed_import_checks_exact_source_before_writing_and_preview_is_read_only()
         expected_artifact_generation: preview.artifact_generation,
         character_key: None,
     };
+    let error = service
+        .save_reviewed_character_import(request, &preview.source_sha256)
+        .unwrap_err()
+        .into_app_error();
+    assert_eq!(error.code, AppErrorCode::InvalidRequest);
     assert!(
-        service
-            .save_reviewed_character_import(request, &preview.source_sha256)
-            .is_err()
+        error.message.contains("export changed"),
+        "{}",
+        error.message
     );
     assert!(service.characters().unwrap().characters.is_empty());
 }
@@ -625,7 +652,7 @@ fn discovery_rejects_duplicate_names_and_stale_roster_edits_preserve_state() {
             None,
         )
         .unwrap();
-    assert!(
+    assert_eq!(
         service
             .edit_party(
                 &party.party_key,
@@ -635,11 +662,14 @@ fn discovery_rejects_duplicate_names_and_stale_roster_edits_preserve_state() {
                 },
                 None
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::PartyConflict
     );
     let mut stale = member(&second);
     stale.expected_character_revision += 1;
-    assert!(
+    assert_eq!(
         service
             .edit_party(
                 &party.party_key,
@@ -656,20 +686,16 @@ fn discovery_rejects_duplicate_names_and_stale_roster_edits_preserve_state() {
                 },
                 None
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::CharacterConflict
     );
     assert_eq!(
         service.character(&first.character_key).unwrap().level,
         Some(7)
     );
-    assert_eq!(
-        service
-            .party_roster(&party.party_key)
-            .unwrap()
-            .members
-            .len(),
-        2
-    );
+    assert_eq!(service.party_roster(&party.party_key).unwrap(), changed);
 }
 
 #[test]
@@ -763,31 +789,6 @@ fn saved_sheet_states_and_owner_isolation_work_without_reference_content() {
         .unwrap_err()
         .into_app_error();
     assert_eq!(error.code, AppErrorCode::QueryFailed);
-}
-
-#[test]
-fn every_typed_source_field_has_a_selected_section_and_round_trips() {
-    let (_directory, service) = pathbuilder_service();
-    let source = pathbuilder_export(7);
-    let key = import_source(&service, source);
-    let view = service
-        .character_context(&key, CharacterContextRequest::default())
-        .unwrap();
-    let keys: std::collections::BTreeSet<_> = view
-        .sections
-        .values()
-        .flat_map(|s| s.fields.keys().map(String::as_str))
-        .collect();
-    assert_eq!(
-        keys,
-        crate::pathbuilder_sheet::PathbuilderSheet::FACT_NAMES
-            .iter()
-            .copied()
-            .collect()
-    );
-    let json = serde_json::to_value(&view).unwrap();
-    let decoded: CharacterContextView = serde_json::from_value(json.clone()).unwrap();
-    assert_eq!(serde_json::to_value(decoded).unwrap(), json);
 }
 
 #[test]

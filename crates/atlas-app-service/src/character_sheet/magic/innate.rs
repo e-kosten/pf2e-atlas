@@ -360,8 +360,16 @@ mod tests {
 
     #[test]
     fn map_corroborates_the_highest_ordinary_rank_of_its_tradition() {
-        let mut raw = build(12, vec![wizard(2), wizard(4), innate()]);
-        raw["build"]["proficiencies"] = json!({"castingArcane":4});
-        assert_eq!(projected_stats(&raw), [("Expert".into(), Some((19, 29)))]);
+        for (first, second) in [(2, 4), (4, 2)] {
+            let mut raw = build(12, vec![wizard(first), wizard(second), innate()]);
+            raw["build"]["proficiencies"] = json!({"castingArcane":4});
+            assert_eq!(
+                projected_stats(&raw),
+                [("Expert".into(), Some((19, 29)))],
+                "{raw}"
+            );
+            raw["build"]["proficiencies"] = json!({"castingArcane":2});
+            assert_eq!(projected_stats(&raw), [(String::new(), None)], "{raw}");
+        }
     }
 }

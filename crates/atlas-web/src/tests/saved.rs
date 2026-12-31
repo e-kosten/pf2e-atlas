@@ -2,7 +2,8 @@ use super::*;
 
 #[tokio::test]
 async fn generated_list_urls_use_the_owned_allocator_and_keep_explicit_urls_strict() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::without_reference();
+    atlas_runtime::initialize_workspace(fixture.service.workspace_path()).unwrap();
     for (name, slug) in [
         ("宝物", "untitled"),
         ("Session 1", "session-1"),
@@ -19,13 +20,22 @@ async fn generated_list_urls_use_the_owned_allocator_and_keep_explicit_urls_stri
         json!({"name":" "}),
         json!({"name":"New","slug":null}),
         json!({"name":"New","slug":""}),
-        json!({"name":"New","slug":"session-1"}),
     ] {
-        let (status, _) = fixture
+        let (status, body) = fixture
             .json(Method::POST, "/api/lists", Some(request))
             .await;
-        assert!(status.is_client_error());
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["code"], "invalid_request");
     }
+    let (status, body) = fixture
+        .json(
+            Method::POST,
+            "/api/lists",
+            Some(json!({"name":"New","slug":"session-1"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "saved_list_already_exists");
 }
 
 #[tokio::test]
@@ -211,33 +221,28 @@ async fn saved_list_reorder_route_uses_path_identity_and_strict_placement() {
     let request =
         json!({"record_ref":ACTION,"target_record_ref":SECOND_ACTION,"placement":"after"});
     let path = format!("{path}/reorder");
-    let (status, body) = fixture
-        .json(Method::POST, &path, Some(request.clone()))
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["list_key"], research_key);
-    assert_eq!(body["record_key"], ACTION);
-    assert_eq!(body["outcome"], "reordered");
-    let (_, detail) = fixture
-        .json(
-            Method::POST,
-            &format!("/api/lists/{research_key}/filter"),
-            Some(json!({})),
-        )
-        .await;
-    assert_eq!(detail["items"][0]["record_key"], SECOND_ACTION);
-    let mut before = request.clone();
-    before["placement"] = json!("before");
-    let (status, body) = fixture.json(Method::POST, &path, Some(before)).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let (_, detail) = fixture
-        .json(
-            Method::POST,
-            &format!("/api/lists/{research_key}/filter"),
-            Some(json!({})),
-        )
-        .await;
-    assert_eq!(detail["items"][0]["record_key"], ACTION);
+    for (placement, expected) in [
+        ("after", [SECOND_ACTION, ACTION]),
+        ("before", [ACTION, SECOND_ACTION]),
+    ] {
+        let mut reorder = request.clone();
+        reorder["placement"] = json!(placement);
+        let (status, body) = fixture.json(Method::POST, &path, Some(reorder)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["list_key"], research_key);
+        assert_eq!(body["record_key"], ACTION);
+        assert_eq!(body["outcome"], "reordered");
+        let (status, detail) =
+            read_resource(&fixture, "list", &format!("/api/lists/{research_key}")).await;
+        assert_eq!(status, StatusCode::OK, "{detail}");
+        let keys = detail["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["record_key"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(keys, expected, "{placement}");
+    }
     for invalid in [
         {
             let mut v = request.clone();
@@ -413,9 +418,10 @@ async fn list_note_routes_take_identity_from_path_and_preserve_explicit_clear() 
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body["note"].is_null());
-    let (_, body) = fixture.json(Method::GET, &path, None).await;
-    assert!(body["note"].is_null());
+    assert_eq!(body.get("note"), Some(&Value::Null));
+    let (status, body) = fixture.json(Method::GET, &path, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body.get("note"), Some(&Value::Null));
     let (status, _) = fixture
         .json(
             Method::DELETE,
@@ -476,6 +482,11 @@ async fn saved_edit_routes_reject_blind_and_malformed_updates_without_a_compatib
     let after = fixture.service.encounter(&ambush_key).unwrap();
     assert_eq!(before.revision, after.revision);
     assert_eq!(before.note, after.note);
+    let (status, list) =
+        read_resource(&fixture, "list", &format!("/api/lists/{research_key}")).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["list"]["name"], "Research");
+    assert_eq!(list["items"][0]["note"], "fixture note");
 }
 
 #[tokio::test]
@@ -606,12 +617,20 @@ async fn missing_local_principal_blocks_saved_access_but_not_reference_reads() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["record"]["record_key"], ACTION);
     let (status, body) = fixture.json(
         Method::POST,
         "/api/search/page",
         Some(json!({"criteria":{"kind":"list_records","filter":null},"page":{"number":1,"size":10}})),
     ).await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["record"]["record_key"] == ACTION)
+    );
 }
 
 #[tokio::test]
@@ -647,6 +666,11 @@ async fn saved_list_vocabulary_respects_ownership() {
             )
             .await;
         assert_eq!(status, expected_status, "{body}");
+        if expected_status == StatusCode::OK {
+            assert_eq!(body["values"]["options"][0]["value"], "fire");
+        } else {
+            assert_eq!(body["code"], "saved_list_not_found");
+        }
     }
 }
 

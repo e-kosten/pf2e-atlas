@@ -1045,6 +1045,8 @@ mod tests {
         assign_occurrence_ids(&mut sections);
         let focus_id = sections[0].groups[0].rows[0].occurrence_id.clone();
         let resolve_id = sections[0].groups[0].rows[1].occurrence_id.clone();
+        assert!(focus_id.is_some() && resolve_id.is_some());
+        assert_ne!(focus_id, resolve_id);
         place_published_focus_pool(&mut sections);
 
         assert_eq!(sections[0].groups[0].rows[0].occurrence_id, resolve_id);

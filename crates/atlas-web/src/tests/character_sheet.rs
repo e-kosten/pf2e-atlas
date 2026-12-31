@@ -43,6 +43,7 @@ async fn party_directory_roster_and_list_header_match_their_readers() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(renamed["name"], "New team");
     assert_eq!(renamed["members"][0]["level"], 7);
     assert_eq!(renamed["members"][0]["name"], "Seer");
     let (status, _) = fixture
@@ -57,6 +58,7 @@ async fn party_directory_roster_and_list_header_match_their_readers() {
         .json(Method::GET, &format!("/api/parties/{key}"), None)
         .await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(&roster["members"][0]["character_key"], pc);
     assert!(roster["members"][0].get("level").is_none());
     let (status, bulk) = fixture
         .json(Method::GET, "/api/parties/rosters", None)
@@ -151,7 +153,39 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
     let (ok, saved) = fixture.json(Method::PATCH, &path, Some(request)).await;
     assert_eq!(ok, StatusCode::OK, "{saved}");
     assert_eq!(saved["members"][0]["level"], 9);
+    assert_eq!(&saved["members"][1]["character_key"], second_key);
     assert!(saved["members"][1].get("level").is_none());
+}
+
+async fn save_and_read_sheet(
+    fixture: &Fixture,
+    json: String,
+    expected_artifact_generation: String,
+    request_id: &str,
+) -> Value {
+    let saved = fixture
+        .service
+        .save_pathbuilder_pc(SavePathbuilderPcRequest {
+            request_id: request_id.into(),
+            json,
+            expected_artifact_generation,
+            character_key: None,
+            expected_character_revision: None,
+            party: None,
+            rule_links: Default::default(),
+        })
+        .unwrap();
+    let (status, body) = fixture
+        .json(
+            Method::GET,
+            &format!("/api/characters/{}/sheet", saved.character_key),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let decoded: CharacterSheetResponse = serde_json::from_value(body.clone()).unwrap();
+    assert_eq!(decoded.character_key, saved.character_key);
+    body
 }
 
 #[tokio::test]
@@ -184,26 +218,13 @@ async fn sheet_keeps_specific_proficiencies_and_companion_occurrences_distinct()
         .service
         .preview_pathbuilder_pc(&raw, None, None)
         .unwrap();
-    let saved = fixture
-        .service
-        .save_pathbuilder_pc(SavePathbuilderPcRequest {
-            request_id: "structured-secondary-sheet".into(),
-            json: raw,
-            expected_artifact_generation: preview.artifact_generation,
-            character_key: None,
-            expected_character_revision: None,
-            party: None,
-            rule_links: Default::default(),
-        })
-        .unwrap();
-    let (status, body) = fixture
-        .json(
-            Method::GET,
-            &format!("/api/characters/{}/sheet", saved.character_key),
-            None,
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    let body = save_and_read_sheet(
+        &fixture,
+        raw,
+        preview.artifact_generation,
+        "structured-secondary-sheet",
+    )
+    .await;
     let section = |kind| {
         body["sheet"]["sections"]
             .as_array()
@@ -326,26 +347,13 @@ async fn imported_casting_base_statistics_match_preview_and_saved_sheet() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{preview}");
-    let saved = fixture
-        .service
-        .save_pathbuilder_pc(SavePathbuilderPcRequest {
-            request_id: "casting-wire".into(),
-            json: raw,
-            expected_artifact_generation: preview["artifact_generation"].as_str().unwrap().into(),
-            character_key: None,
-            expected_character_revision: None,
-            party: None,
-            rule_links: Default::default(),
-        })
-        .unwrap();
-    let (status, read) = fixture
-        .json(
-            Method::GET,
-            &format!("/api/characters/{}/sheet", saved.character_key),
-            None,
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
+    let read = save_and_read_sheet(
+        &fixture,
+        raw,
+        preview["artifact_generation"].as_str().unwrap().into(),
+        "casting-wire",
+    )
+    .await;
     let magic = |body: &serde_json::Value| {
         body["sheet"]["sections"]
             .as_array()
@@ -454,28 +462,13 @@ async fn sheet_wire_preserves_layout_roles_and_omits_absent_optional_fields() {
         .service
         .preview_pathbuilder_pc(&raw, None, None)
         .unwrap();
-    let saved = fixture
-        .service
-        .save_pathbuilder_pc(SavePathbuilderPcRequest {
-            request_id: "sheet-wire-layout".into(),
-            json: raw,
-            expected_artifact_generation: preview.artifact_generation,
-            character_key: None,
-            expected_character_revision: None,
-            party: None,
-            rule_links: Default::default(),
-        })
-        .unwrap();
-    let (status, body) = fixture
-        .json(
-            Method::GET,
-            &format!("/api/characters/{}/sheet", saved.character_key),
-            None,
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK);
-    let decoded: CharacterSheetResponse = serde_json::from_value(body.clone()).unwrap();
-    assert_eq!(decoded.character_key, saved.character_key);
+    let body = save_and_read_sheet(
+        &fixture,
+        raw,
+        preview.artifact_generation,
+        "sheet-wire-layout",
+    )
+    .await;
     let section = |kind| {
         body["sheet"]["sections"]
             .as_array()
@@ -962,7 +955,7 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
             ] {
                 let spell = known.iter().find(|spell| spell["label"] == label).unwrap();
                 assert_eq!(
-                    spell.get("expended").and_then(serde_json::Value::as_bool),
+                    spell.get("expended").map(|value| value.as_bool().unwrap()),
                     expended
                 );
                 match label {
@@ -1016,8 +1009,9 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
         "record_key":"paizo-pregens:atlasPregen00001",
         "expected_artifact_generation":"old-generation"
     });
-    let (status, _) = fixture.json(Method::POST, path, Some(stale)).await;
+    let (status, error) = fixture.json(Method::POST, path, Some(stale)).await;
     assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "artifact_generation_changed");
 }
 
 #[tokio::test]
@@ -1302,7 +1296,7 @@ fn imported_sheet_reads_more_than_one_batch_of_mapped_action_costs() {
                     "_id": format!("sheetAction{index:05}"),
                     "name": name,
                     "type": "action",
-                    "system": {"actionType":{"value":"action"},"actions":{"value":1}}
+                    "system": {"actionType":{"value":"action"},"actions":{"value":if index == 256 { 2 } else { 1 }}}
                 }),
             )
         })
@@ -1328,10 +1322,27 @@ fn imported_sheet_reads_more_than_one_batch_of_mapped_action_costs() {
         .unwrap();
     let rows = &section.groups[0].rows;
     assert_eq!(rows.len(), 257);
-    assert!(rows.iter().all(|row| {
-        row.action_cost.as_ref().and_then(|cost| cost.glyph)
-            == Some(atlas_app_model::ActionGlyphView::OneAction)
-    }));
+    let costs = rows
+        .iter()
+        .map(|row| {
+            (
+                row.label.as_str(),
+                row.action_cost.as_ref().and_then(|cost| cost.glyph),
+            )
+        })
+        .collect::<std::collections::BTreeMap<_, _>>();
+    assert_eq!(costs.len(), names.len());
+    assert_eq!(
+        costs["Sheet action 256"],
+        Some(atlas_app_model::ActionGlyphView::TwoActions)
+    );
+    for name in &names[..256] {
+        assert_eq!(
+            costs[name.as_str()],
+            Some(atlas_app_model::ActionGlyphView::OneAction),
+            "{name}"
+        );
+    }
 }
 
 #[tokio::test]

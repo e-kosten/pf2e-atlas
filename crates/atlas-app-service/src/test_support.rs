@@ -27,6 +27,29 @@ fn fixture_creation_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
 }
+
+/// Checked PF2e packs with an empty glossary. Overrides may also mark foreign packs.
+pub(crate) fn pf2e_preparation(
+    identity: &[u8],
+    packs: &[(&str, &str)],
+) -> atlas_search::test_support::ReferencePreparation {
+    use atlas_search::test_support::{ReferencePreparation, hash, reference_inventory_identity};
+    let (expected_entry_count, entry_keys_sha256) =
+        reference_inventory_identity(std::iter::empty()).unwrap();
+    ReferencePreparation {
+        source_package: Some("pf2e".into()),
+        pack_systems: packs
+            .iter()
+            .map(|&(pack, system)| (pack.into(), Some(system.into())))
+            .collect(),
+        recipe: "test/v1".into(),
+        input_hash: hash(identity),
+        coverage: atlas_search::ReferenceCoverage::Complete,
+        expected_entry_count,
+        entry_keys_sha256,
+    }
+}
+
 pub(super) fn fixture_retrieval() -> Result<
     (
         atlas_search::AtlasRetrievalService,

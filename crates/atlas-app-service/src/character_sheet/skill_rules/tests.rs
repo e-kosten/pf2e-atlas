@@ -2,9 +2,7 @@ use super::*;
 use crate::character_sheet::{SheetEvidence, owned, prepare_import, prepare_sheet, read_sheet};
 use atlas_app_model::{CharacterSheetView, SheetGroupKind, SheetRowView};
 use atlas_foundry_model::{SourceContext, generated::ActorSourcePF2e, parse_actor_source_pf2e};
-use atlas_search::test_support::{
-    ReferencePreparation, hash, input, open_input_fixture, record, reference_inventory_identity,
-};
+use atlas_search::test_support::{input, open_input_fixture, record};
 use serde_json::{Value, json};
 
 fn skill<'a>(sheet: &'a CharacterSheetView, name: &str) -> &'a SheetRowView {
@@ -338,19 +336,10 @@ fn pathbuilder_reconciles_checked_grants_inventory_state_and_reported_bonuses() 
         ],
         false,
     );
-    let (expected_entry_count, entry_keys_sha256) =
-        reference_inventory_identity(std::iter::empty()).unwrap();
-    index.context.reference_preparation = Some(ReferencePreparation {
-        source_package: Some("pf2e".into()),
-        pack_systems: ["feats-srd", "equipment-srd"]
-            .map(|pack| (pack.into(), Some("pf2e".into())))
-            .into(),
-        recipe: "test/v1".into(),
-        input_hash: hash(b"checked-sheet-skill-rules"),
-        coverage: atlas_search::ReferenceCoverage::Complete,
-        expected_entry_count,
-        entry_keys_sha256,
-    });
+    index.context.reference_preparation = Some(crate::test_support::pf2e_preparation(
+        b"checked-sheet-skill-rules",
+        &[("feats-srd", "pf2e"), ("equipment-srd", "pf2e")],
+    ));
     let (retrieval, _artifact) = open_input_fixture(index).unwrap();
     let mut json = json!({"success":true,"build": {
         "name":"Atlas","level":7,"abilities":{"dex":18,"int":14,"str":14},
