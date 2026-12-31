@@ -4,23 +4,19 @@ use std::{
     fs,
     path::PathBuf,
     process::{Command, Output},
-    sync::atomic::{AtomicUsize, Ordering},
 };
 
 struct Fixture {
-    root: PathBuf,
+    root: tempfile::TempDir,
     index: PathBuf,
 }
 impl Fixture {
     fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../scratch/cli-tests")
-            .join(format!(
-                "GM's relationship {}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let directory = tempfile::Builder::new()
+            .prefix("GM's relationship ")
+            .tempdir()
+            .unwrap();
+        let root = directory.path();
         for directory in ["packs/items", "packs/actors", "static/lang"] {
             fs::create_dir_all(root.join(directory)).unwrap();
         }
@@ -71,7 +67,7 @@ impl Fixture {
         }
         let fixture = Self {
             index: root.join("workspace.sqlite"),
-            root,
+            root: directory,
         };
         let output = fixture.command(&["index", "build", "--no-embeddings", "--json"], true);
         assert!(
@@ -89,7 +85,7 @@ impl Fixture {
             .arg(if build { "--output" } else { "--index" })
             .arg(&self.index);
         if build {
-            command.arg("--source").arg(&self.root);
+            command.arg("--source").arg(self.root.path());
         }
         for name in [
             "GIT_DIR",
@@ -125,12 +121,6 @@ impl Fixture {
             .collect()
     }
 }
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
-    }
-}
-
 #[test]
 fn boolean_links_share_root_scope_with_ordinary_fields_and_preserve_occurrence_evidence() {
     let fixture = Fixture::new();
@@ -214,6 +204,7 @@ fn boolean_links_share_root_scope_with_ordinary_fields_and_preserve_occurrence_e
         r#"!links_to("items:armor00000000000")"#,
         "--json",
     ]);
+    assert_eq!(negatives["rows"].as_array().unwrap().len(), 2);
     assert!(
         negatives["rows"]
             .as_array()
@@ -260,9 +251,14 @@ fn strict_named_flags_resolve_outside_candidate_filters_and_fail_on_ambiguity() 
         "Fixture Stunned",
         "--json",
     ]);
+    assert_eq!(result["rows"].as_array().unwrap().len(), 1);
     assert_eq!(result["rows"][0]["record"]["title"], "Fixture Guard");
     let main = fixture.data(&["search", "--links-to-main-entry", "Fixture Armor", "--json"]);
     assert_eq!(main["page"]["total"], 1);
+    assert_eq!(
+        main["rows"][0]["record"]["record_key"],
+        "actors:scout00000000000"
+    );
     let outgoing = fixture.data(&["search", "--linked-from", "Fixture Guard", "--json"]);
     assert_eq!(outgoing["page"]["total"], 2);
     let mut keys = outgoing["rows"]
@@ -315,6 +311,23 @@ fn similar_and_record_resolution_use_the_same_link_filter_and_resolution_errors(
         "--json",
     ]);
     assert_eq!(resolved["results"][0]["value"]["total"], 1);
+    let miss = fixture.command(
+        &[
+            "record",
+            "resolve",
+            "Fixture Unlinked",
+            "--links-to",
+            "Fixture Armor",
+            "--json",
+        ],
+        false,
+    );
+    assert_eq!(miss.status.code(), Some(1), "{miss:?}");
+    let response: Value = serde_json::from_slice(&miss.stdout).unwrap();
+    assert_eq!(
+        response["data"]["results"][0]["error"]["code"],
+        "record_resolution_miss"
+    );
     let output = fixture.command(
         &[
             "similar",
@@ -563,10 +576,10 @@ fn followups_reopen_exact_hits_and_continue_seeded_and_multiclause_pages() {
     assert_eq!(first["artifact_generation"], second["artifact_generation"]);
     assert_eq!(first["sort"], second["sort"]);
     assert_eq!(second["page"]["number"], 2);
-    assert_ne!(
-        first["rows"][0]["record"]["record_key"],
-        second["rows"][0]["record"]["record_key"]
-    );
+    let mut keys =
+        [&first, &second].map(|page| page["rows"][0]["record"]["record_key"].as_str().unwrap());
+    keys.sort_unstable();
+    assert_eq!(keys, ["actors:guard00000000000", "actors:scout00000000000"]);
     assert_eq!(first["result_detail"], "records");
     assert_eq!(second["result_detail"], "records");
     let first_row = &first["rows"][0];
@@ -740,10 +753,8 @@ fn contextual_discovery_retains_link_constraints_and_saved_membership() {
 
 #[test]
 fn canonical_print_filter_is_artifact_free_and_named_flags_do_not_open_workspace() {
-    let missing = std::env::temp_dir().join(format!(
-        "atlas-unopened-links-{}.sqlite",
-        std::process::id()
-    ));
+    let home = tempfile::tempdir().unwrap();
+    let missing = home.path().join("missing.sqlite");
     let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
         .args([
             "search",

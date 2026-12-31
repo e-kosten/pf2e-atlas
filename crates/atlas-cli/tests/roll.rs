@@ -28,14 +28,7 @@ fn roll_returns_structured_faces_and_keeps_the_highest_draw() {
         dice.iter().find(|die| die["kept"] == true).unwrap()["value"],
         highest
     );
-    assert_eq!(
-        data["total"].as_i64().unwrap(),
-        dice.iter()
-            .filter(|die| die["kept"] == true)
-            .map(|die| die["value"].as_i64().unwrap())
-            .sum::<i64>()
-            + 12
-    );
+    assert_eq!(data["total"], highest + 12);
 }
 
 #[test]
