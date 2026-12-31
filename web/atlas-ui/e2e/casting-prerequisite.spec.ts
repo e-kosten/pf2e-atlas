@@ -1,17 +1,7 @@
+import { openAdvanced } from "./advancedFilters";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { QueryPredicate } from "../src/generated/atlas";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
-
-async function openAdvanced(page: Page) {
-  const advanced = page.getByRole("button", { name: "Advanced filters", exact: true });
-  const disclosure = page.getByRole("button", { name: /^Filters/ });
-  await expect
-    .poll(async () => (await advanced.isVisible()) || (await disclosure.isVisible()))
-    .toBe(true);
-  if (!(await advanced.isVisible())) await disclosure.click();
-  await advanced.click();
-  return page.getByRole("dialog", { name: "Advanced filters", exact: true });
-}
 
 async function select(page: Page, control: Locator, label: string) {
   await control.click();
@@ -47,18 +37,13 @@ test("casting modes and spell replacement counts fit in one compact condition", 
   );
   await select(page, requirement, "Specific spell");
   const editSpell = drawer.getByRole("button", { name: "Edit Spell values" });
-  const modeRow = await requirement
-    .locator("xpath=ancestor::div[contains(@class,'compact-select')][1]")
-    .boundingBox();
-  const spellRow = await editSpell.boundingBox();
-  expect(modeRow).not.toBeNull();
-  expect(spellRow).not.toBeNull();
-  if ((page.viewportSize()?.width ?? 0) < 500) {
-    expect(spellRow!.y).toBeGreaterThan(modeRow!.y);
-  } else {
-    expect(spellRow!.x).toBeGreaterThanOrEqual(modeRow!.x + modeRow!.width);
-    expect(Math.abs(spellRow!.y - modeRow!.y)).toBeLessThanOrEqual(2);
-  }
+  const mode = requirement.locator(
+    "xpath=ancestor::div[contains(@class,'compact-select')][1]",
+  );
+  const modeRow = (await mode.boundingBox())!;
+  const spellRow = (await editSpell.boundingBox())!;
+  expect(spellRow.x).toBeGreaterThanOrEqual(modeRow.x + modeRow.width);
+  expect(Math.abs(spellRow.y - modeRow.y)).toBeLessThanOrEqual(2);
   await editSpell.press("Enter");
   await page
     .getByRole("textbox", { name: "Search spell choices" })
@@ -88,6 +73,14 @@ test("casting modes and spell replacement counts fit in one compact condition", 
   await expect(restored.getByRole("button", { name: "Edit Spell values" })).toHaveText(
     "Summon Undead",
   );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(async () => {
+      const compact = (await mode.boundingBox())!;
+      const spell = (await editSpell.boundingBox())!;
+      return spell.y - compact.y - compact.height;
+    })
+    .toBeGreaterThanOrEqual(0);
 });
 
 test("a preview link keeps its spell access until the qualifier is removed", async ({
