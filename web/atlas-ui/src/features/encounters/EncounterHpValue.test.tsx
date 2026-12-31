@@ -1,14 +1,10 @@
+import { deferred } from "../../test/deferred";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EncounterHpValue } from "./EncounterHpValue";
 
 function mount() {
-  let resolve!: (value: boolean) => void;
-  const onCommit = vi.fn().mockImplementation(
-    () =>
-      new Promise<boolean>((finish) => {
-        resolve = finish;
-      }),
-  );
+  const write = deferred<boolean>();
+  const onCommit = vi.fn().mockReturnValue(write.promise);
   render(
     <>
       <EncounterHpValue
@@ -24,7 +20,7 @@ function mount() {
     fireEvent.click(screen.getByRole("button", { name: "Edit Current HP" }));
     return screen.getByRole("textbox", { name: "Current HP" });
   };
-  return { open, onCommit, finish: () => act(async () => resolve(true)) };
+  return { open, onCommit, finish: () => act(async () => write.resolve(true)) };
 }
 
 it("returns focus to the value after Escape without committing", () => {
