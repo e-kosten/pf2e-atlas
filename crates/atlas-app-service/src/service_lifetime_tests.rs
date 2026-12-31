@@ -48,11 +48,9 @@ fn command(artifact: &FixtureArtifact) -> AtlasAppService {
 }
 
 #[test]
-fn command_services_are_send_and_sync_without_retaining_snapshots() {
-    fn assert_send<T: Send>() {}
-    fn assert_sync<T: Sync>() {}
-    assert_send::<AtlasAppService>();
-    assert_sync::<AtlasAppService>();
+fn app_service_is_send_and_sync() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<AtlasAppService>();
 }
 
 #[test]
@@ -101,6 +99,7 @@ fn source_free_commands_work_in_empty_workspace_without_model_assets() {
     atlas_runtime::initialize_workspace(&path).unwrap();
     let service = AtlasAppService::start(AtlasAppServiceOptions {
         index_path: Some(path),
+        embedding_cache_root: Some(dir.path().join("missing-assets")),
         retrieval_mode: AppServiceRetrievalMode::OnDemandNoQueryInference,
         ..Default::default()
     })

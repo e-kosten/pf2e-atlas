@@ -173,26 +173,26 @@ fn source_switches_and_uses_persist_without_materializing_editable_conditions() 
     service
         .update_encounter_ability_state(&key, &after.participants[0].participant_key, spend.clone())
         .unwrap();
-    assert_eq!(
-        remaining(&service.encounter(&key).unwrap(), "Daily ability"),
-        2
-    );
-    assert_eq!(
-        remaining(&service.encounter(&key).unwrap(), "Daily ability"),
-        2
-    );
+    let spent = service.encounter(&key).unwrap();
+    assert_eq!(remaining(&spent, "Daily ability"), 2);
+    let reread = service.encounter(&key).unwrap();
+    assert_eq!(remaining(&reread, "Daily ability"), 2);
+    assert_eq!(reread.revision, spent.revision);
+
     let mut changed_intent = spend;
     changed_intent.action = EncounterAbilityStateAction::RestoreUse;
-    assert!(
-        service
-            .update_encounter_ability_state(
-                &key,
-                &after.participants[0].participant_key,
-                changed_intent
-            )
-            .is_err()
-    );
+    let error = service
+        .update_encounter_ability_state(
+            &key,
+            &after.participants[0].participant_key,
+            changed_intent,
+        )
+        .unwrap_err()
+        .into_app_error();
+    assert_eq!(error.code, AppErrorCode::InvalidRequest);
+    assert!(error.message.contains("different intent"));
     let current = service.encounter(&key).unwrap();
+    assert_eq!(current.revision, spent.revision);
     let mut stale = request(
         &current,
         "Daily ability",
@@ -200,15 +200,15 @@ fn source_switches_and_uses_persist_without_materializing_editable_conditions() 
         EncounterAbilityStateAction::SpendUse,
     );
     stale.navigation.source_fingerprint = Some("another source".into());
-    assert!(
-        service
-            .update_encounter_ability_state(&key, &current.participants[0].participant_key, stale)
-            .is_err()
-    );
-    assert_eq!(
-        remaining(&service.encounter(&key).unwrap(), "Daily ability"),
-        2
-    );
+    let error = service
+        .update_encounter_ability_state(&key, &current.participants[0].participant_key, stale)
+        .unwrap_err()
+        .into_app_error();
+    assert_eq!(error.code, AppErrorCode::InvalidRequest);
+    assert!(error.message.contains("Ability source changed"));
+    let final_state = service.encounter(&key).unwrap();
+    assert_eq!(final_state.revision, spent.revision);
+    assert_eq!(remaining(&final_state, "Daily ability"), 2);
 }
 
 #[test]
@@ -369,9 +369,9 @@ fn round_uses_stay_spent_until_the_owners_next_turn() {
     );
     advance("other-turn");
     let other_turn = service.encounter(&key).unwrap();
-    assert_ne!(
+    assert_eq!(
         other_turn.current_turn_participant_key.as_deref(),
-        Some(owner.as_str())
+        Some(initial.participants[1].participant_key.as_str())
     );
     assert_eq!(remaining(&other_turn, "Round ability"), 0);
     advance("next-owner-turn");

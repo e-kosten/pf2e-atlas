@@ -151,60 +151,23 @@ mod service_tests {
 
     #[test]
     fn table_roll_returns_all_matches_and_prepared_content_without_consuming_rows() {
-        let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-            1,
-            16,
-            || {
-                Ok(prepare_source_fixture(
-                    vec![
-                        record(
-                            "tables",
-                            "RollTable",
-                            json!({
-                                "_id":"table00000000000", "name":"Ranges", "formula":"4", "replacement":false,
-                                "results":[
-                                    {"_id":"result0000000000", "type":"text", "range":[1,4], "description":"<p>First match</p>"},
-                                    {"_id":"result0000000001", "type":"text", "range":[4,8], "description":"<p>Second match</p>"},
-                                    {"_id":"result0000000002", "type":"text", "range":[9,2], "description":"Invalid"},
-                                    {"_id":"result0000000003", "type":"text", "range":[10,12], "description":"No match"}
-                                ]
-                            }),
-                        ),
-                        record(
-                            "tables",
-                            "RollTable",
-                            json!({
-                                "_id":"table00000000001", "name":"Gap", "formula":"5", "results":[
-                                    {"_id":"result0000000000", "type":"text", "range":[1,4], "description":"Not selected"}
-                                ]
-                            }),
-                        ),
-                    ],
-                    false,
-                )?)
-            },
-        ));
-        let detail = fixture
-            .worker
-            .record_detail("tables:table00000000000")
-            .unwrap();
-        let mut request = RollTableRequest {
-            artifact_generation: detail.artifact_generation,
-            selection: RecordDetailRequest {
-                include_character_sheet: false,
-                include_similarity_family: false,
-                include_build_choices: false,
-                include_section_rendering: false,
-                expected_artifact_generation: None,
-                spell_rank: None,
-                record_key: "tables:table00000000000".into(),
-                owners: vec![],
-                fields: vec![],
-                passage: None,
-                source_fingerprint: None,
-            }
-            .into_selection(),
-        };
+        let fixture = tables_fixture(vec![
+            json!({
+                "_id":"table00000000000", "name":"Ranges", "formula":"4", "replacement":false,
+                "results":[
+                    {"_id":"result0000000000", "type":"text", "range":[1,4], "description":"<p>First match</p>"},
+                    {"_id":"result0000000001", "type":"text", "range":[4,8], "description":"<p>Second match</p>"},
+                    {"_id":"result0000000002", "type":"text", "range":[9,2], "description":"Invalid"},
+                    {"_id":"result0000000003", "type":"text", "range":[10,12], "description":"No match"}
+                ]
+            }),
+            json!({
+                "_id":"table00000000001", "name":"Gap", "formula":"5", "results":[
+                    {"_id":"result0000000000", "type":"text", "range":[1,4], "description":"Not selected"}
+                ]
+            }),
+        ]);
+        let mut request = request(&fixture, "tables:table00000000000");
         let rolled = fixture.worker.roll_table_full(request.clone()).unwrap();
         assert_eq!(fixture.worker.last_read_metrics().source_body_decodes, 1);
         assert_eq!(rolled.outcome.total, 4);

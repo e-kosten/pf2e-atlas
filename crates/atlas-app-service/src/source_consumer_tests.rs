@@ -51,6 +51,13 @@ fn standard_record_reads_skip_family_verification_and_exact_fields_keep_only_the
             .unwrap();
         assert_eq!(fixture.worker.last_read_metrics().source_body_decodes, 1);
         assert!(reading.equipment_family.is_none());
+        if !request.fields.is_empty() {
+            assert_eq!(reading.presentation.content.len(), 1);
+            assert_eq!(
+                reading.presentation.content[0].locator.field,
+                "/system/description/value"
+            );
+        }
         assert!(reading.presentation.content.iter().any(|field| matches!(&field.body, PreparedFieldBodyView::Html { html, .. } if html.contains("Orb rules."))));
     }
 }
@@ -425,13 +432,8 @@ fn spell_physical_and_roll_table_details_display_authored_facts() {
         .as_ref()
         .unwrap();
     assert_eq!(activities.len(), 2);
-    for activity in activities {
-        if activity.kind == ActorActivityKindView::Spell {
-            assert!(activity.action_cost.value.is_some());
-            assert!(activity.usage.is_none());
-        } else {
-            assert!(activity.usage.is_some());
-        }
+    for kind in [ActorActivityKindView::Spell, ActorActivityKindView::Gear] {
+        let activity = activities.iter().find(|a| a.kind == kind).unwrap();
         let detail = f
             .worker
             .record_detail_at(RecordDetailRequest {
@@ -449,9 +451,14 @@ fn spell_physical_and_roll_table_details_display_authored_facts() {
             })
             .unwrap();
         assert_eq!(detail.presentation.identity.title, activity.title);
-        match &detail.presentation.body {
-            RecordBodyView::Spell(s) => assert_eq!(s.range.value.as_deref(), Some("60 feet")),
-            RecordBodyView::PhysicalReference(p) => {
+        match (kind, &detail.presentation.body) {
+            (ActorActivityKindView::Spell, RecordBodyView::Spell(s)) => {
+                assert!(activity.action_cost.value.is_some());
+                assert!(activity.usage.is_none());
+                assert_eq!(s.range.value.as_deref(), Some("60 feet"));
+            }
+            (ActorActivityKindView::Gear, RecordBodyView::PhysicalReference(p)) => {
+                assert!(activity.usage.is_some());
                 assert_eq!(p.price.value.as_ref().unwrap().gp.value, Some(12.into()));
                 assert_eq!(p.price.value.as_ref().unwrap().sp.value, Some(5.into()));
             }
@@ -688,9 +695,7 @@ fn large_owned_collection_does_not_eagerly_decode_child_html_and_unstable_naviga
         .activities
         .value
         .as_ref()
-        .unwrap()
-        .iter()
-        .collect::<Vec<_>>();
+        .unwrap();
     assert_eq!(activities.len(), 600);
     let navigation = &activities[599].navigation;
     assert!(navigation.source_fingerprint.is_some());
@@ -769,23 +774,23 @@ fn large_owned_collection_does_not_eagerly_decode_child_html_and_unstable_naviga
             .all(|a| a.navigation.source_fingerprint.is_some())
     );
     let nav = &activities[599].navigation;
-    assert!(
-        f.worker
-            .record_detail_at(RecordDetailRequest {
-                include_character_sheet: false,
-                include_similarity_family: false,
-                include_build_choices: false,
-                include_section_rendering: false,
-                expected_artifact_generation: None,
-                spell_rank: None,
-                record_key: nav.record_key.clone(),
-                owners: nav.owners.clone(),
-                fields: vec![],
-                passage: None,
-                source_fingerprint: nav.source_fingerprint.clone()
-            })
-            .is_ok()
-    );
+    let reopened = f
+        .worker
+        .record_detail_at(RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
+            include_build_choices: false,
+            include_section_rendering: false,
+            expected_artifact_generation: None,
+            spell_rank: None,
+            record_key: nav.record_key.clone(),
+            owners: nav.owners.clone(),
+            fields: vec![],
+            passage: None,
+            source_fingerprint: nav.source_fingerprint.clone(),
+        })
+        .unwrap();
+    assert_eq!(reopened.presentation.identity.title, "Ability 599");
 }
 
 #[test]
@@ -1034,6 +1039,7 @@ fn v1_replacement_is_rejected_and_v2_round_trips_without_reference() {
         atlas_app_model::ImportedListResolutionView::Unchecked
     );
     let snapshot = f.worker.saved_list_snapshot("portable", None).unwrap();
+    assert_eq!(snapshot.items.len(), 2);
     assert!(
         snapshot
             .items
@@ -1070,6 +1076,7 @@ fn v1_replacement_is_rejected_and_v2_round_trips_without_reference() {
         )
         .unwrap();
     assert!(saved.reference_error.is_some());
+    assert_eq!(saved.items.len(), 2);
     assert!(
         saved
             .items
@@ -1146,25 +1153,29 @@ fn editor_uses_shared_catalog_validation_and_rejects_unsupported_facet_removal()
             )
             .unwrap()
     });
-    assert!(
-        f.worker
-            .discover_cli_filter_values(crate::CliFilterValuesRequest {
-                field: crate::filter_field_definition("defenses.hp.maximum").unwrap(),
+    let Err(error) = f
+        .worker
+        .discover_cli_filter_values(crate::CliFilterValuesRequest {
+            field: crate::filter_field_definition("defenses.hp.maximum").unwrap(),
+            text: None,
+            offset: 0,
+            limit: 50,
+            context: atlas_app_model::FilterDiscoveryContext::Filtered {
+                connection_scope: None,
+                search_content: None,
+                filter: Some(disjunction),
                 text: None,
-                offset: 0,
-                limit: 50,
-                context: atlas_app_model::FilterDiscoveryContext::Filtered {
-                    connection_scope: None,
-                    search_content: None,
-                    filter: Some(disjunction),
-                    text: None,
-                    search_profile: None,
-                    expected_artifact_generation: None
-                },
-                clause_id: Some("hp-choice".into())
-            })
-            .is_err()
-    );
+                search_profile: None,
+                expected_artifact_generation: None,
+            },
+            clause_id: Some("hp-choice".into()),
+        })
+    else {
+        panic!("expected rejection of a disjunctive facet")
+    };
+    let error = error.into_app_error();
+    assert_eq!(error.code, AppErrorCode::InvalidRequest);
+    assert!(error.message.contains("NonConjunctiveContext"), "{error:?}");
 }
 
 #[test]
@@ -1199,7 +1210,7 @@ fn explicitly_selected_empty_and_null_prose_keep_distinct_availability() {
             source_fingerprint: None,
         })
         .unwrap();
-    let fields = d.presentation.content.iter().collect::<Vec<_>>();
+    let fields = &d.presentation.content;
     assert!(
         matches!(&fields.iter().find(|f|f.locator.field.ends_with("/value")).unwrap().body,PreparedFieldBodyView::Html{html,controls,..}if html.is_empty()&&controls.is_empty())
     );
@@ -1444,7 +1455,9 @@ fn app_discovery_unavailability_is_optional_but_malformed_targets_are_errors() {
     assert!(matches!(
         values,
         FilterValueListView::Contextual {
-            outcome: atlas_domain::QueryFacetOutcome::Unavailable { .. },
+            outcome: atlas_domain::QueryFacetOutcome::Unavailable {
+                reason: atlas_domain::FacetUnavailableReason::NonConjunctiveContext
+            },
             ..
         }
     ));
@@ -2004,7 +2017,15 @@ fn multi_field_projection_reopens_without_record_wide_edges_or_duplicate_fields(
         assert_eq!(single.selected.field.as_deref(), Some(gm.as_str()));
         assert!(single.selected_fields.is_empty());
         request.expected_artifact_generation = Some("old".into());
-        assert!(fixture.worker.record_detail_at(request).is_err());
+        assert_eq!(
+            fixture
+                .worker
+                .record_detail_at(request)
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::ArtifactGenerationChanged
+        );
     }
 }
 
@@ -2088,6 +2109,8 @@ fn defenses_only_skips_unrelated_activities_and_edges_and_retains_defense_facts(
             .any(|a| a.self_effect.value.is_some())
     );
     assert!(focused.activities.value.is_none());
+    assert_eq!(focused.armor_class.value, Some(22.into()));
+    assert_eq!(focused.maximum_hp.value, Some(44.into()));
     assert_eq!(
         (
             focused.armor_class,

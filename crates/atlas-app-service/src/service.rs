@@ -353,11 +353,8 @@ mod tests {
 
     #[test]
     fn app_service_start_without_workspace_reports_blocked_readiness() {
-        let missing_path = std::env::temp_dir().join(format!(
-            "atlas-app-service-missing-{}-{}.sqlite",
-            std::process::id(),
-            unique_suffix()
-        ));
+        let dir = tempfile::tempdir().unwrap();
+        let missing_path = dir.path().join("missing.sqlite");
         let result = lifetime_tests::start(AtlasAppServiceOptions {
             default_search_profile: Some(atlas_domain::SearchProfileId::new("bge-base")),
             path_mode: AtlasPathMode::Global,
@@ -420,12 +417,5 @@ mod tests {
                 AppErrorCode::ArtifactIncompatible
             );
         }
-    }
-
-    fn unique_suffix() -> u128 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("system time should be after unix epoch")
-            .as_nanos()
     }
 }

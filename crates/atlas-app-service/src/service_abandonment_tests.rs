@@ -7,13 +7,10 @@ use atlas_app_model::{
 };
 use atlas_app_model::{SearchCriteria, SearchPageRequest, SearchResultsRequest};
 
-fn missing_artifact_options() -> AtlasRuntimeOptions {
+fn missing_artifact_options(dir: &std::path::Path) -> AtlasRuntimeOptions {
     AtlasRuntimeOptions {
         overrides: AtlasPathOverrides {
-            index_path: Some(std::env::temp_dir().join(format!(
-                "absent-abandoned-read-{}.sqlite",
-                std::process::id()
-            ))),
+            index_path: Some(dir.join("missing.sqlite")),
             ..Default::default()
         },
         ..Default::default()
@@ -22,7 +19,8 @@ fn missing_artifact_options() -> AtlasRuntimeOptions {
 
 #[test]
 fn abandoned_public_read_never_opens_lazy_command_reader() {
-    let service = AtlasAppService::fixture_command(missing_artifact_options()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let service = AtlasAppService::fixture_command(missing_artifact_options(dir.path())).unwrap();
     let execution = ReadExecutionContext::tracked();
     execution.abandon();
     let error = service
@@ -53,7 +51,8 @@ fn abandoned_public_read_never_opens_lazy_command_reader() {
 
 #[test]
 fn abandoned_submission_never_enters_callback_or_opens_reader() {
-    let service = AtlasAppService::fixture_command(missing_artifact_options()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let service = AtlasAppService::fixture_command(missing_artifact_options(dir.path())).unwrap();
     let called = Arc::new(AtomicBool::new(false));
     let callback_called = Arc::clone(&called);
     let execution = ReadExecutionContext::tracked();
@@ -67,11 +66,13 @@ fn abandoned_submission_never_enters_callback_or_opens_reader() {
         .into_app_error();
     assert_eq!(error.code, AppErrorCode::OperationCancelled);
     assert!(!called.load(Ordering::Acquire));
+    assert!(!service.workspace_path().exists());
 }
 
 #[test]
 fn abandoned_discovery_checks_before_saved_visit_scope_reads_or_lazy_open() {
-    let service = AtlasAppService::fixture_command(missing_artifact_options()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let service = AtlasAppService::fixture_command(missing_artifact_options(dir.path())).unwrap();
     let execution = ReadExecutionContext::tracked();
     execution.abandon();
     let context = FilterDiscoveryContext::SavedList {
