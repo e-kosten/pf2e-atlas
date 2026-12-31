@@ -18,27 +18,30 @@ fn context() -> SourceContext {
 
 #[test]
 fn all_declared_operators_have_typed_owners_and_recursive_values() {
-    let values = [
-        r#""option""#,
-        r#"{"nand":["a","b"]}"#,
-        r#"{"iff":["a","b"]}"#,
-        r#"{"if":"a","then":{"not":"b"}}"#,
-        r#"{"and":["a",{"or":[{"not":"b"}]}]}"#,
-        r#"{"or":["a","b"]}"#,
-        r#"{"eq":["level",2]}"#,
-        r#"{"xor":["a","b"]}"#,
-        r#"{"gt":["level","other-level"]}"#,
-        r#"{"gte":["level",2]}"#,
-        r#"{"nor":["a","b"]}"#,
-        r#"{"lt":["level",2]}"#,
-        r#"{"lte":["level",2]}"#,
-        r#"{"not":{"not":"a"}}"#,
-    ];
-    for source in values {
-        parse_predicate_statement(context(), source.as_bytes()).unwrap();
+    for (source, owner) in [
+        (r#""option""#, "String"),
+        (r#"{"nand":["a","b"]}"#, "AlternativeDenial"),
+        (r#"{"iff":["a","b"]}"#, "Biconditional"),
+        (r#"{"and":["a",{"or":[{"not":"b"}]}]}"#, "Conjunction"),
+        (r#"{"or":["a","b"]}"#, "Disjunction"),
+        (r#"{"eq":["level",2]}"#, "EqualTo"),
+        (r#"{"xor":["a","b"]}"#, "ExclusiveDisjunction"),
+        (r#"{"gt":["level","other-level"]}"#, "GreaterThan"),
+        (r#"{"gte":["level",2]}"#, "GreaterThanEqualTo"),
+        (r#"{"nor":["a","b"]}"#, "JointDenial"),
+        (r#"{"lt":["level",2]}"#, "LessThan"),
+        (r#"{"lte":["level",2]}"#, "LessThanEqualTo"),
+        (r#"{"not":{"not":"a"}}"#, "Negation"),
+    ] {
+        let parsed = parse_predicate_statement(context(), source.as_bytes()).unwrap();
+        assert_eq!(
+            serde_json::to_value(parsed).unwrap()["$variant"],
+            owner,
+            "{source}"
+        );
     }
     let PredicateStatement::Conditional(value) =
-        parse_predicate_statement(context(), values[3].as_bytes()).unwrap()
+        parse_predicate_statement(context(), br#"{"if":"a","then":{"not":"b"}}"#).unwrap()
     else {
         panic!("conditional owner")
     };

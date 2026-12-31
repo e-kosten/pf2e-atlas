@@ -133,8 +133,19 @@ fn a_bad_predicate_excludes_the_entire_specific_rule_without_changing_the_parent
         atlas_foundry_model::parse_source_value(bytes).unwrap()
     );
     let parent = admit_item_source_pf2e(context(), br#"{"type":"feat","name":"Choice","system":{"rules":[{"key":"ChoiceSet","choices":[],"predicate":[{"nor":["a"],"not":"b"}]}]}}"#).unwrap();
-    assert_eq!(model(&parent)["name"]["value"], "Choice");
-    assert!(parent.model.is_some());
+    let ItemSourcePF2e::FeatSource(feat) = parent.model.unwrap() else {
+        panic!("expected the parent feat")
+    };
+    assert_eq!(feat.name.as_value().unwrap(), "Choice");
+    let rules = feat.system.as_value().unwrap().rules.as_value().unwrap();
+    let [rule] = rules.as_slice() else {
+        panic!("expected one retained generic rule")
+    };
+    assert_eq!(rule.key.as_value().unwrap(), "ChoiceSet");
+    assert_eq!(
+        rule.interpret(context()).unwrap_err().json_path,
+        "$.predicate[0]"
+    );
 }
 
 #[test]

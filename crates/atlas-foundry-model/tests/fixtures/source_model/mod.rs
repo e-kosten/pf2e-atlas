@@ -200,8 +200,11 @@ mod tests {
         assert_eq!(serialized["nulls"]["value"], json!([null, null]));
         assert_eq!(serialized["undefineds"]["value"], json!([null]));
         assert_eq!(serialized["nested"]["value"], json!([null, [1, null], []]));
-        assert_eq!(serialized["nodes"]["value"][0], json!(null));
-        assert_eq!(serialized["nodes"]["value"][2], json!(null));
+        let nodes = serialized["nodes"]["value"].as_array().unwrap();
+        assert_eq!(nodes.len(), 3);
+        assert!(nodes[0].is_null());
+        assert_eq!(nodes[1]["next"]["value"]["next"], json!("null"));
+        assert!(nodes[2].is_null());
         let graph = super::rule_fidelity::FidelityGraph::new(&json!({"nodes":[
             {"id":"number","kind":"primitive","value":"number"},
             {"id":"null","kind":"primitive","value":"null"},
@@ -425,7 +428,12 @@ mod tests {
         for tag in ["#", "Actor.a.Item.b"] {
             let raw =
                 value::parse_source(&serde_json::to_vec(&json!({"tag":tag})).unwrap()).unwrap();
-            generated::parse_template_tagged(&raw, &context(), "$").unwrap();
+            let parsed = generated::parse_template_tagged(&raw, &context(), "$").unwrap();
+            assert!(matches!(
+                (tag, parsed),
+                ("#", generated::TemplateTagged::ColorTag(_))
+                    | ("Actor.a.Item.b", generated::TemplateTagged::UuidTag(_))
+            ));
         }
         let raw = value::parse_source(br#"{"tag":"unmatched"}"#).unwrap();
         assert!(generated::parse_template_tagged(&raw, &context(), "$").is_err());
@@ -456,10 +464,22 @@ mod tests {
     }
     #[test]
     fn nullable_discriminators_and_keyword_names_preserve_source_state() {
-        for source in [br#"{"type":null,"if":true}"#.as_slice(), br#"{"type":"b"}"#] {
+        let parse = |source: &[u8]| {
             let value = value::parse_source(source).unwrap();
-            generated::parse_discriminated(&value, &context(), "$").unwrap();
-        }
+            generated::parse_discriminated(&value, &context(), "$").unwrap()
+        };
+        let generated::Discriminated::Left(left) = parse(br#"{"type":null,"if":true}"#) else {
+            panic!("null discriminator must select the left arm")
+        };
+        assert_eq!(left.r#type, super::presence::SourcePresence::Null);
+        assert_eq!(left.r#if, super::presence::SourcePresence::Value(true));
+        let generated::Discriminated::Right(right) = parse(br#"{"type":"b"}"#) else {
+            panic!("b must select the right arm")
+        };
+        assert_eq!(
+            right.r#type,
+            super::presence::SourcePresence::Value(generated::B::B)
+        );
         let value = value::parse_source(br#"{"type":"a","if":false}"#).unwrap();
         assert!(generated::parse_discriminated(&value, &context(), "$").is_err());
     }

@@ -233,8 +233,12 @@ mod authored_value_tests {
                 .fields()
                 .iter()
                 .filter(|(key, _)| key == "repeated")
-                .count(),
-            2
+                .map(|(_, value)| value)
+                .collect::<Vec<_>>(),
+            [
+                &SourceValue::Number(1.into()),
+                &SourceValue::Number(2.into())
+            ]
         );
         assert!(value.fields().iter().any(|(key, value)| key == "unknown"
             && value
