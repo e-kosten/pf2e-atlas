@@ -35,10 +35,24 @@ mod tests {
         }});
         let first = preview(&source.to_string()).unwrap();
         let abilities = first.reference.abilities;
-        assert_eq!(abilities.len(), 5);
+        assert_eq!(
+            abilities
+                .iter()
+                .map(|ability| (
+                    ability.kind,
+                    ability.label.as_str(),
+                    ability.choice.as_deref()
+                ))
+                .collect::<Vec<_>>(),
+            [
+                (PcAbilityKind::Feat, "Assurance", Some("Stealth")),
+                (PcAbilityKind::Feat, "Assurance", Some("Athletics")),
+                (PcAbilityKind::Special, "Drain Bonded Item", None),
+                (PcAbilityKind::Spell, "Force Barrage", None),
+                (PcAbilityKind::FocusSpell, "Gravity Weapon", None),
+            ]
+        );
         assert_ne!(abilities[0].key, abilities[1].key);
-        assert_eq!(abilities[0].choice.as_deref(), Some("Stealth"));
-        assert_eq!(abilities[4].kind, PcAbilityKind::FocusSpell);
         let mut refreshed = source;
         refreshed["build"]["level"] = json!(8);
         refreshed["build"]["feats"][0][3] = json!(6);
@@ -50,8 +64,16 @@ mod tests {
 
     #[test]
     fn rejects_incomplete_or_unrelated_exports() {
-        assert!(preview(r#"{"success":true,"build":{"name":"PC","level":7}}"#).is_err());
-        assert!(preview(r#"{"type":"character","items":[]}"#).is_err());
-        assert!(preview(r#"{"success":true,"build":{"name":"PC","level":7,"feats":[[42]],"specials":[],"spellCasters":[]}}"#).is_err());
+        for source in [
+            r#"{"success":true,"build":{"name":"PC","level":7}}"#,
+            r#"{"type":"character","items":[]}"#,
+            r#"{"success":true,"build":{"name":"PC","level":7,"feats":[[42]],"specials":[],"spellCasters":[]}}"#,
+        ] {
+            assert_eq!(
+                preview(source).unwrap_err().into_app_error().code,
+                atlas_app_model::AppErrorCode::InvalidRequest,
+                "{source}"
+            );
+        }
     }
 }

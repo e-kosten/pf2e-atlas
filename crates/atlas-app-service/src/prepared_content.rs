@@ -873,7 +873,11 @@ mod section_rendering_tests {
                 .html
                 .contains("data-atlas-passage-target=\"true\"")
         );
-        assert!(canonical.contains("unresolved damage"));
+        assert!(!rendering.html.contains("unresolved damage"));
+        assert_eq!(
+            rendering.canonical_html_sha256,
+            Some(atlas_search::test_support::hash(canonical.as_bytes()))
+        );
     }
 
     #[test]
@@ -886,12 +890,7 @@ mod section_rendering_tests {
             rendering.html,
             "<span data-atlas-source-section=\"0\">&lt;rules&gt; &amp; facts</span>"
         );
-        assert_eq!(
-            body,
-            PreparedFieldBodyView::Plain {
-                text: "<rules> & facts".into()
-            }
-        );
+        assert_eq!(rendering.canonical_html_sha256, None);
         assert!(
             section_rendering(&PreparedFieldBodyView::Bounded {
                 reason: "bounded".into()

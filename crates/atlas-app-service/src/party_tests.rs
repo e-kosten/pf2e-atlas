@@ -30,6 +30,23 @@ fn service_at(path: &Path) -> crate::AtlasAppService {
     crate::AtlasAppService::fixture_command(runtime_options(path)).unwrap()
 }
 
+#[track_caller]
+fn assert_service_error<T>(result: crate::AppServiceResult<T>, expected: AppErrorCode) {
+    let Err(error) = result else {
+        panic!("expected {expected:?}, request succeeded")
+    };
+    let error = error.into_app_error();
+    assert_eq!(error.code, expected, "{error:?}");
+}
+
+#[track_caller]
+fn assert_invalid_archive(archive: &serde_json::Value, reason: &str) {
+    let Err(error) = WorkspaceArchive::read(archive.to_string().as_bytes()) else {
+        panic!("accepted invalid archive, expected {reason}")
+    };
+    assert!(error.contains(reason), "{error}");
+}
+
 fn capture_archive(path: &Path) -> Vec<u8> {
     let mut bytes = Vec::new();
     AtlasRuntime::resolve(runtime_options(path))
@@ -162,10 +179,13 @@ fn shared_characters_keep_identity_when_memberships_and_parties_change() {
         )
         .unwrap();
     let parties = service.parties().unwrap().parties;
+    assert_eq!(parties.len(), 2);
     assert!(
         parties
             .iter()
-            .all(|p| p.members[0].name == "Renamed" && p.members[0].level == Some(8))
+            .all(|p| p.members[0].character_key == first.character_key
+                && p.members[0].name == "Renamed"
+                && p.members[0].level == Some(8))
     );
     assert_eq!(
         service.encounter(&key).unwrap().participants[0].level_override,
@@ -243,28 +263,30 @@ fn stale_character_or_party_inputs_preserve_the_reviewed_roster() {
             },
         )
         .unwrap();
-    assert!(service.add_encounter_party(&key, stale).is_err());
+    assert_service_error(
+        service.add_encounter_party(&key, stale),
+        AppErrorCode::CharacterConflict,
+    );
     assert!(service.encounter(&key).unwrap().participants.is_empty());
     let current = service.character(&first.character_key).unwrap();
+    let before = service.party_roster(&full.party_key).unwrap();
     let membership = member(&current);
-    assert!(
-        service
-            .edit_party(
-                &full.party_key,
-                full.revision,
-                PartyEdit::Reorder {
-                    members: vec![membership.clone(), membership]
-                },
-                None
-            )
-            .is_err()
+    assert_service_error(
+        service.edit_party(
+            &full.party_key,
+            full.revision,
+            PartyEdit::Reorder {
+                members: vec![membership.clone(), membership],
+            },
+            None,
+        ),
+        AppErrorCode::InvalidRequest,
     );
-    assert_eq!(service.parties().unwrap().parties[0].name, "Full");
+    assert_eq!(service.party_roster(&full.party_key).unwrap(), before);
     let empty = party(&service, "Empty", &[]);
-    assert!(
-        service
-            .add_encounter_party(&key, party_add(&service, &key, &empty))
-            .is_err()
+    assert_service_error(
+        service.add_encounter_party(&key, party_add(&service, &key, &empty)),
+        AppErrorCode::InvalidRequest,
     );
 }
 #[test]
@@ -287,7 +309,10 @@ fn manual_creation_retry_and_encounter_addition_are_atomic_and_owner_scoped() {
     assert_eq!(service.parties().unwrap().parties[0].members.len(), 1);
     let mut changed = request.clone();
     changed.name = "Changed".into();
-    assert!(service.create_character(changed).is_err());
+    assert_service_error(
+        service.create_character(changed),
+        AppErrorCode::InvalidRequest,
+    );
     service
         .delete_character(
             &created.character_key,
@@ -313,7 +338,10 @@ fn manual_creation_retry_and_encounter_addition_are_atomic_and_owner_scoped() {
         expected_encounter_revision: manual.expected_encounter_revision + 1,
         ..manual.clone()
     };
-    assert!(service.add_encounter_character(&key, stale).is_err());
+    assert_service_error(
+        service.add_encounter_character(&key, stale),
+        AppErrorCode::EncounterTurnConflict,
+    );
     assert!(service.characters().unwrap().characters.is_empty());
     service
         .add_encounter_character(&key, manual.clone())
@@ -332,7 +360,10 @@ fn manual_creation_retry_and_encounter_addition_are_atomic_and_owner_scoped() {
         max_hp: None,
         initiative: None,
     };
-    assert!(service.add_encounter_character(&key, changed).is_err());
+    assert_service_error(
+        service.add_encounter_character(&key, changed),
+        AppErrorCode::InvalidRequest,
+    );
     let foreign = service.characters().unwrap().characters[0]
         .character_key
         .clone();
@@ -348,36 +379,32 @@ fn manual_creation_retry_and_encounter_addition_are_atomic_and_owner_scoped() {
     .unwrap();
     db.execute("UPDATE characters SET owner_id=(SELECT id FROM principals WHERE principal_key='other') WHERE character_key=?1",[&foreign]).unwrap();
     write.commit().unwrap();
-    assert!(service.character(&foreign).is_err());
-    assert!(
-        service
-            .update_character(
-                &foreign,
-                UpdateCharacterRequest {
-                    expected_revision: 0,
-                    name: "Hijack".into(),
-                    level: None
-                }
-            )
-            .is_err()
+    assert_service_error(service.character(&foreign), AppErrorCode::CharacterNotFound);
+    assert_service_error(
+        service.update_character(
+            &foreign,
+            UpdateCharacterRequest {
+                expected_revision: 0,
+                name: "Hijack".into(),
+                level: None,
+            },
+        ),
+        AppErrorCode::CharacterNotFound,
     );
-    assert!(
-        service
-            .create_party(CreatePartyRequest {
-                name: "Foreign".into(),
-                members: vec![PartyMemberInput {
-                    character_key: foreign,
-                    expected_character_revision: 0
-                }]
-            })
-            .is_err()
+    assert_service_error(
+        service.create_party(CreatePartyRequest {
+            name: "Foreign".into(),
+            members: vec![PartyMemberInput {
+                character_key: foreign,
+                expected_character_revision: 0,
+            }],
+        }),
+        AppErrorCode::CharacterNotFound,
     );
 }
 
 fn pathbuilder_service() -> (tempfile::TempDir, crate::AtlasAppService) {
-    use atlas_search::test_support::{
-        ReferencePreparation, hash, input, record, reference_inventory_identity,
-    };
+    use atlas_search::test_support::{input, record};
     use serde_json::json;
     let (directory, service) = service();
     let path = directory.path().join("workspace.sqlite");
@@ -427,17 +454,10 @@ fn pathbuilder_service() -> (tempfile::TempDir, crate::AtlasAppService) {
         ],
         false,
     );
-    let (expected_entry_count, entry_keys_sha256) =
-        reference_inventory_identity(std::iter::empty()).unwrap();
-    index.context.reference_preparation = Some(ReferencePreparation {
-        source_package: Some("pf2e".into()),
-        pack_systems: [("sf-spells".into(), Some("sf2e".into()))].into(),
-        recipe: "test/v1".into(),
-        input_hash: hash(b"pc-test"),
-        coverage: atlas_search::ReferenceCoverage::Complete,
-        expected_entry_count,
-        entry_keys_sha256,
-    });
+    index.context.reference_preparation = Some(crate::test_support::pf2e_preparation(
+        b"pc-test",
+        &[("sf-spells", "sf2e")],
+    ));
     crate::test_support::publish_input(&path, &index).unwrap();
     (directory, service)
 }
@@ -490,7 +510,10 @@ fn imports_reviewed_rule_links_with_party_membership_and_overrides_them_on_refre
         expected_artifact_generation: draft.artifact_generation.clone(),
         character_key: None,
     };
-    assert!(service.save_pathbuilder_pc(request.clone()).is_err());
+    assert_service_error(
+        service.save_pathbuilder_pc(request.clone()),
+        AppErrorCode::InvalidRequest,
+    );
     assert!(service.characters().unwrap().characters.is_empty());
     assert!(service.parties().unwrap().parties[0].members.is_empty());
 
@@ -510,7 +533,10 @@ fn imports_reviewed_rule_links_with_party_membership_and_overrides_them_on_refre
     assert_eq!(party.members[0].character_key, saved.character_key);
 
     request.rule_links.insert(ability_key, practiced_rule);
-    assert!(service.save_pathbuilder_pc(request.clone()).is_err());
+    assert_service_error(
+        service.save_pathbuilder_pc(request.clone()),
+        AppErrorCode::InvalidRequest,
+    );
     let review = service
         .preview_pathbuilder_pc(&pathbuilder_export(8), Some(&saved.character_key), None)
         .unwrap();
@@ -546,7 +572,10 @@ fn imports_reviewed_rule_links_with_party_membership_and_overrides_them_on_refre
             },
         )
     };
-    assert!(restore(counterspell, refreshed.character_revision).is_err());
+    assert_service_error(
+        restore(counterspell, refreshed.character_revision),
+        AppErrorCode::InvalidRequest,
+    );
     let retained = service.character(&saved.character_key).unwrap();
     assert_eq!(retained.character_revision, refreshed.character_revision);
     let retained_rule = &ability_by_label(&retained.sections, "Counterspell").record_key;
@@ -639,26 +668,26 @@ fn draft_rule_links_are_read_only_and_bound_to_the_reviewed_revision() {
         "feats:testfeat00000002"
     );
     assert_eq!(saved_link(), original);
-    assert!(
+    assert_service_error(
         with_links(PathbuilderDraftLinks {
             expected_character_revision: None,
             ..reviewed.clone()
-        })
-        .is_err()
+        }),
+        AppErrorCode::InvalidRequest,
     );
-    assert!(
+    assert_service_error(
         with_links(PathbuilderDraftLinks {
             expected_character_revision: Some(original.0 + 1),
             ..reviewed.clone()
-        })
-        .is_err()
+        }),
+        AppErrorCode::CharacterConflict,
     );
-    assert!(
+    assert_service_error(
         with_links(PathbuilderDraftLinks {
             expected_artifact_generation: "stale-generation".into(),
             ..reviewed
-        })
-        .is_err()
+        }),
+        AppErrorCode::ArtifactGenerationChanged,
     );
     assert_eq!(saved_link(), original);
 }
@@ -727,7 +756,10 @@ fn import_rejects_unavailable_links_and_existing_addition_uses_valid_choices_onc
         )]
         .into(),
     };
-    assert!(service.save_pathbuilder_pc(save.clone()).is_err());
+    assert_service_error(
+        service.save_pathbuilder_pc(save.clone()),
+        AppErrorCode::InvalidRequest,
+    );
     assert!(service.characters().unwrap().characters.is_empty());
     assert!(service.encounter(&key).unwrap().participants.is_empty());
     save.rule_links
@@ -803,7 +835,10 @@ fn imported_references_refresh_once_across_shared_parties_encounters_and_recover
     };
     let mut stale = request.clone();
     stale.expected_artifact_generation = "stale".into();
-    assert!(service.save_pathbuilder_pc(stale).is_err());
+    assert_service_error(
+        service.save_pathbuilder_pc(stale),
+        AppErrorCode::ArtifactGenerationChanged,
+    );
     let saved = service.save_pathbuilder_pc(request.clone()).unwrap();
     assert_eq!(
         service.save_pathbuilder_pc(request).unwrap().character_key,
@@ -826,12 +861,18 @@ fn imported_references_refresh_once_across_shared_parties_encounters_and_recover
         &serde_json::from_str::<serde_json::Value>(&direct_request.json).unwrap(),
     )
     .unwrap();
-    assert!(service.save_pathbuilder_pc(equivalent_request).is_err());
+    assert_service_error(
+        service.save_pathbuilder_pc(equivalent_request),
+        AppErrorCode::InvalidRequest,
+    );
     let mut changed_request = direct_request;
     let mut changed: serde_json::Value = serde_json::from_str(&changed_request.json).unwrap();
     changed["build"]["equipment"] = json!([["Newly purchased rope", 1, "Not Invested"]]);
     changed_request.json = changed.to_string();
-    assert!(service.save_pathbuilder_pc(changed_request).is_err());
+    assert_service_error(
+        service.save_pathbuilder_pc(changed_request),
+        AppErrorCode::InvalidRequest,
+    );
     let direct_add = single_add(
         &service,
         &direct_encounter,
@@ -922,14 +963,15 @@ fn imported_references_refresh_once_across_shared_parties_encounters_and_recover
         service.encounter(&key).unwrap().participants[0].level_override,
         Some(7)
     );
-    assert!(
-        service
-            .parties()
-            .unwrap()
-            .parties
-            .iter()
-            .all(|p| p.members[0].level == Some(8))
-    );
+    let parties = service.parties().unwrap().parties;
+    assert_eq!(parties.len(), 2);
+    for party in parties {
+        let [member] = party.members.as_slice() else {
+            panic!("expected only the shared wizard")
+        };
+        assert_eq!(member.character_key, view.character_key);
+        assert_eq!(member.level, Some(8));
+    }
     let portable = service.export_encounter(&key).unwrap();
     assert!(!String::from_utf8_lossy(&portable).contains("pc_addition"));
     let copied = service
@@ -949,19 +991,18 @@ fn imported_references_refresh_once_across_shared_parties_encounters_and_recover
             .is_none()
     );
     let revision = service.encounter(&copied.encounter_key).unwrap().revision;
-    assert!(
-        service
-            .set_encounter_pc_reference(
-                &copied.encounter_key,
-                &copied_pc,
-                SetEncounterPcReferenceRequest {
-                    expected_encounter_revision: revision,
-                    association: EncounterPcAssociation::Attach {
-                        character_key: "foreign".into()
-                    }
-                }
-            )
-            .is_err()
+    assert_service_error(
+        service.set_encounter_pc_reference(
+            &copied.encounter_key,
+            &copied_pc,
+            SetEncounterPcReferenceRequest {
+                expected_encounter_revision: revision,
+                association: EncounterPcAssociation::Attach {
+                    character_key: "foreign".into(),
+                },
+            },
+        ),
+        AppErrorCode::CharacterNotFound,
     );
     service
         .set_encounter_pc_reference(
@@ -980,22 +1021,22 @@ fn imported_references_refresh_once_across_shared_parties_encounters_and_recover
     assert_eq!(raw["version"], "7.0");
     let mut invalid = raw.clone();
     invalid["version"] = json!("4.0");
-    assert!(WorkspaceArchive::read(invalid.to_string().as_bytes()).is_err());
+    assert_invalid_archive(&invalid, "Complete Pathbuilder imports require");
     let mut invalid = raw.clone();
     invalid["saved"]["owners"][0]["pc"]["character_associations"][0]["character_key"] =
         json!("foreign");
-    assert!(WorkspaceArchive::read(invalid.to_string().as_bytes()).is_err());
+    assert_invalid_archive(&invalid, "invalid character association or owner");
     let mut invalid = raw.clone();
     let character = &mut invalid["saved"]["owners"][0]["pc"]["characters"][0];
     character["pathbuilder_source"] =
         json!(r#"{"success":true,"build":{"name":"Incomplete","level":7}}"#);
-    assert!(WorkspaceArchive::read(invalid.to_string().as_bytes()).is_err());
+    assert_invalid_archive(&invalid, "complete Pathbuilder character JSON");
     let mut invalid = raw.clone();
     let character = &mut invalid["saved"]["owners"][0]["pc"]["characters"][0];
     character["pathbuilder_source"] = json!(
         r#"{"success":true,"build":{"name":"Different","level":7,"feats":[],"specials":[],"spellCasters":[]}}"#
     );
-    assert!(WorkspaceArchive::read(invalid.to_string().as_bytes()).is_err());
+    assert_invalid_archive(&invalid, "rule reference do not match");
     let other = restore_archive(&directory.path().join("restored.sqlite"), &bytes);
     let state = other.read_state().unwrap();
     let characters = state.local_state().unwrap().characters();
@@ -1175,7 +1216,7 @@ fn historical_encounter_addition_replays_without_recreation() {
         serde_json::from_str(receipt_json.as_str().unwrap()).unwrap();
     envelope["unknown"] = serde_json::json!(true);
     *receipt_json = serde_json::json!(envelope.to_string());
-    assert!(WorkspaceArchive::read(invalid.to_string().as_bytes()).is_err());
+    assert_invalid_archive(&invalid, "unknown field");
     let target_path = directory.path().join("addition-restored.sqlite");
     restore_archive(&target_path, &bytes);
     let restored = service_at(&target_path);
@@ -1250,7 +1291,10 @@ fn saved_pathbuilder_sheet_preserves_full_source_and_reads_known_fields_independ
     let mut different = request.clone();
     different.json = json.replace("012345678901}", "012345678902}");
     assert_ne!(different.json, request.json);
-    assert!(service.save_pathbuilder_pc(different).is_err());
+    assert_service_error(
+        service.save_pathbuilder_pc(different),
+        AppErrorCode::InvalidRequest,
+    );
     assert_eq!(
         service.save_pathbuilder_pc(request).unwrap().character_key,
         saved.character_key
@@ -1352,10 +1396,9 @@ fn saved_pathbuilder_sheet_preserves_full_source_and_reads_known_fields_independ
         [&saved.character_key],
     ).unwrap();
     write.commit().unwrap();
-    assert!(
-        service
-            .character_pathbuilder_sheet("foreign-import")
-            .is_err()
+    assert_service_error(
+        service.character_pathbuilder_sheet("foreign-import"),
+        AppErrorCode::CharacterNotFound,
     );
     let write = workspace
         .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
@@ -1385,13 +1428,11 @@ fn saved_pathbuilder_sheet_preserves_full_source_and_reads_known_fields_independ
         serde_json::from_slice(&capture_archive(service.workspace_path())).unwrap();
     assert_eq!(archive["version"], "5.0");
     let pc = &archive["saved"]["owners"][0]["pc"];
-    assert!(
-        pc["characters"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|c| c.get("pathbuilder_source").is_none())
-    );
+    let [remaining] = pc["characters"].as_array().unwrap().as_slice() else {
+        panic!("expected only the manual character")
+    };
+    assert_eq!(remaining["character_key"], baseline.character_key);
+    assert!(remaining.get("pathbuilder_source").is_none());
     assert!(
         pc["creation_receipts"]
             .as_array()
@@ -1481,7 +1522,10 @@ fn reimport_recovers_one_revision_across_concurrent_submissions_restart_and_arch
     sql(
         "CREATE TRIGGER stop_reimport BEFORE INSERT ON character_creation_receipts BEGIN SELECT RAISE(ABORT,'receipt failure'); END;",
     );
-    assert!(service.save_pathbuilder_pc(request.clone()).is_err());
+    assert_service_error(
+        service.save_pathbuilder_pc(request.clone()),
+        AppErrorCode::InternalError,
+    );
     assert_eq!(
         serde_json::to_value(service.character(&pc.character_key).unwrap()).unwrap(),
         serde_json::to_value(&pc).unwrap()
@@ -1620,7 +1664,7 @@ fn legacy_pathbuilder_receipts_replay_without_replacing_the_saved_character() {
     );
     versioned["saved"]["owners"][0]["pc"]["addition_receipts"][0]["intent_json"] =
         full_intent.replace(":2}", ":3}").into();
-    assert!(WorkspaceArchive::read(versioned.to_string().as_bytes()).is_err());
+    assert_invalid_archive(&versioned, "invalid Pathbuilder addition intent version");
     let restored_path = directory.path().join("restored-legacy.sqlite");
     restore_archive(&restored_path, &bytes);
     let restored = service_at(&restored_path);
@@ -1641,10 +1685,9 @@ fn legacy_pathbuilder_receipts_replay_without_replacing_the_saved_character() {
     // The older tuple-shaped export can replay a matching legacy receipt only.
     let mut new_create = create.clone();
     new_create.request_id = "new-tuple-create".into();
-    assert!(
-        restored
-            .preview_pathbuilder_pc(&create.json, None, None)
-            .is_err()
+    assert_service_error(
+        restored.preview_pathbuilder_pc(&create.json, None, None),
+        AppErrorCode::InvalidRequest,
     );
     assert_eq!(
         restored
@@ -1659,7 +1702,10 @@ fn legacy_pathbuilder_receipts_replay_without_replacing_the_saved_character() {
         original_create.character_key
     );
     // Retired addition intents remain readable, but cannot be submitted by new clients.
-    assert!(restored.add_encounter_character(&encounter, add).is_err());
+    assert_service_error(
+        restored.add_encounter_character(&encounter, add),
+        AppErrorCode::InvalidRequest,
+    );
     let intent = serde_json::from_str(add_intent).unwrap();
     let replay = restored
         .with_state(|session| {
@@ -1916,7 +1962,10 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
         .unwrap();
     assert_eq!(skills.rows.len(), 16);
     assert_eq!(skills.rows[0].label, "Acrobatics");
-    assert_eq!(stat_row("Academia Lore").label, "Academia Lore");
+    assert_eq!(
+        stat_row("Academia Lore").summary_value.as_deref(),
+        Some("+13")
+    );
     assert_eq!(stat_row("Acrobatics").summary_value, None);
     assert_eq!(fact("Acrobatics", "Rank"), Some("Unavailable"));
     assert_eq!(stat_row("Athletics").summary_value.as_deref(), Some("-1"));
@@ -2020,10 +2069,9 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
     assert_eq!(future.children.len(), 2);
     assert_eq!(future.children[0].value.as_deref(), Some(precise));
     assert_eq!(future.children[1].value.as_deref(), Some("false"));
-    assert!(
-        service
-            .character_import_details(&saved.character_key, current.character_revision - 1)
-            .is_err()
+    assert_service_error(
+        service.character_import_details(&saved.character_key, current.character_revision - 1),
+        AppErrorCode::CharacterConflict,
     );
 
     let mut next = source;
@@ -2246,11 +2294,16 @@ fn character_inventory_distinguishes_container_metadata_and_retains_zero_and_unk
             .any(|group| group.container_id.as_deref() == Some("unknown")
                 && group.rows[0].label == "Rope")
     );
-    assert!(groups.iter().any(|group| {
-        group.kind == Some(SheetGroupKind::Coins)
-            && group
-                .rows
-                .iter()
-                .all(|row| row.summary_value.as_deref() == Some("0"))
-    }));
+    let coins = groups
+        .iter()
+        .find(|group| group.kind == Some(SheetGroupKind::Coins))
+        .unwrap();
+    assert_eq!(
+        coins
+            .rows
+            .iter()
+            .map(|row| (row.label.as_str(), row.summary_value.as_deref()))
+            .collect::<Vec<_>>(),
+        [("gp", Some("0")), ("sp", Some("0"))]
+    );
 }

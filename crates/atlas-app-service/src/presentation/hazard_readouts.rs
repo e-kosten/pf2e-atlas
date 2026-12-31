@@ -78,22 +78,20 @@ mod tests {
             value: Some(value),
             adjustment: None,
         };
-        for (input, expected) in [(0, 10), (-1, 9)] {
+        const MAX_SAFE: i64 = 9_007_199_254_740_991;
+        for (input, expected) in [(0, 10), (-1, 9), (MAX_SAFE - 10, MAX_SAFE)] {
             assert_eq!(
-                derived(&source(input.into()), |n| n.checked_add(10)).value,
+                detection_dc(&source(input.into())).value,
                 Some(expected.into())
             );
         }
-        assert_eq!(
-            derived(&source(25.into()), |n| (n > 0).then_some(n / 2)).value,
-            Some(12.into())
-        );
-        assert_eq!(
-            derived(&source(i64::MAX.into()), |n| n.checked_add(10)).state,
-            QueryFieldState::Invalid
-        );
+        for input in [MAX_SAFE - 9, i64::MAX] {
+            let dc = detection_dc(&source(input.into()));
+            assert_eq!(dc.state, QueryFieldState::Invalid);
+            assert_eq!(dc.value, None);
+        }
         let missing = number(SourceFieldView::Missing);
-        assert_eq!(derived(&missing, |n| Some(n / 2)), missing);
+        assert_eq!(detection_dc(&missing), missing);
     }
 
     #[test]

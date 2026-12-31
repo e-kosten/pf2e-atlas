@@ -56,6 +56,7 @@ fn kill_at_stage(test: &str, stage: &str, path: &Path, while_paused: impl FnOnce
     let mut child = OwnedChild(
         Command::new(std::env::current_exe().unwrap())
             .args(["--exact", test, "--nocapture", "--test-threads=1"])
+            .current_dir(path.parent().unwrap())
             .env("ATLAS_TEST_CRASH_STAGE", stage)
             .env("ATLAS_TEST_CRASH_PATH", path)
             .stdout(Stdio::null())
@@ -64,7 +65,7 @@ fn kill_at_stage(test: &str, stage: &str, path: &Path, while_paused: impl FnOnce
             .unwrap(),
     );
     let deadline = Instant::now() + Duration::from_secs(45);
-    while !signal.exists() {
+    while std::fs::read_to_string(&signal).as_deref().ok() != Some("ready") {
         if let Some(status) = child.0.try_wait().unwrap() {
             panic!(
                 "child exited {status} before {stage}: {}",
@@ -88,6 +89,11 @@ fn kill_at_stage(test: &str, stage: &str, path: &Path, while_paused: impl FnOnce
 fn crash_child() -> Option<(PathBuf, impl Subscriber + Send + Sync)> {
     let stage = std::env::var("ATLAS_TEST_CRASH_STAGE").ok()?;
     let path = PathBuf::from(std::env::var_os("ATLAS_TEST_CRASH_PATH").unwrap());
+    // A stray inherited path must not turn a regular run into a workspace update.
+    assert_eq!(
+        path.canonicalize().unwrap().parent().unwrap(),
+        std::env::current_dir().unwrap().canonicalize().unwrap()
+    );
     let subscriber = Registry::default().with(PauseAt {
         stage,
         signal: path.with_extension("ready"),
@@ -220,7 +226,21 @@ fn repair_crashes_commit_replacement_config_and_marker_together() {
             state.1.as_deref(),
             (!committed).then_some("interrupted maintenance")
         );
-        assert_eq!(state.2.contains("repaired"), committed);
+        let context: serde_json::Value = serde_json::from_str(&state.2).unwrap();
+        assert_eq!(
+            context["source_revision"].as_str(),
+            committed.then_some("repaired")
+        );
+        let requested = crate::requested_config::read_configuration(&inspect).unwrap();
+        assert_eq!(
+            requested,
+            committed.then(|| RequestedReferenceConfig {
+                source_root: directory.path().join("corrected"),
+                manifest_path: None,
+                indexing_locale: "en".into(),
+                search_profiles: vec![],
+            })
+        );
         assert_eq!(state.3, usize::from(committed));
         assert_eq!(
             inspect
@@ -341,8 +361,8 @@ fn publication_crashes_preserve_exact_old_or_new_state_and_allow_the_next_build(
             .unwrap()
             .unwrap();
         assert_eq!(
-            context.source_revision.as_deref() == Some("after-crash"),
-            committed
+            context.source_revision.as_deref(),
+            committed.then_some("after-crash")
         );
         let pending = reference_preservation_rows(read.connection())
             .unwrap()
@@ -468,6 +488,7 @@ fn killed_repack_restores_vector_bytes_allocation_and_reopens_admission() {
             .unwrap();
     }
     let before = native_preservation_rows(c).unwrap();
+    assert_eq!(before.len(), 2048);
     let blocks: usize = c
         .query_row(&format!("SELECT count(*) FROM {table}_chunks"), [], |row| {
             row.get(0)
