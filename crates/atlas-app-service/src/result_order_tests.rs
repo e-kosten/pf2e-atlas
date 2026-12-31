@@ -61,6 +61,7 @@ fn sorting_search_resolves_defaults_rejects_before_inference_and_reads_price_lab
             &execution,
         )
         .unwrap();
+    assert_eq!(automatic.rows.len(), 4);
     assert_eq!(
         automatic.sort,
         ResultSort::attribute(
@@ -93,6 +94,7 @@ fn sorting_search_resolves_defaults_rejects_before_inference_and_reads_price_lab
             &execution,
         )
         .unwrap();
+    assert_eq!(ordered.rows.len(), 4);
     assert_eq!(
         ordered.sort,
         ResultSort::attribute(
@@ -377,6 +379,7 @@ fn sorting_multirule_labels_use_any_price_rule_and_invalid_rules_fail_before_inf
             )
             .unwrap();
         assert_eq!(result.sort, sort);
+        assert_eq!(result.rows.len(), 4);
         assert!(
             result
                 .rows

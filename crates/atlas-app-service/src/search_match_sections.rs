@@ -244,17 +244,16 @@ mod tests {
     }
 
     #[test]
-    fn coalesces_whole_entry_and_passage_lanes_without_changing_witnesses() {
+    fn coalesces_whole_entry_and_passage_lanes_at_the_precise_destination() {
         let broad = hit("firewyrm", None, SearchLaneView::Lexical);
         let precise = hit("firewyrm", Some("description"), SearchLaneView::Semantic);
-        let input = vec![broad.clone(), precise.clone()];
+        let input = [broad, precise];
         let sections = matching_sections(&input).unwrap();
         assert_eq!(sections.len(), 1);
-        assert_eq!(sections[0].navigation, precise.navigation);
+        assert_eq!(sections[0].navigation, input[1].navigation);
         assert!(
             matches!(&sections[0].preview, Some(MatchPreviewView::Text { blocks, .. }) if blocks == &["A cone of fire."])
         );
-        assert_eq!(input, vec![broad, precise]);
     }
 
     #[test]

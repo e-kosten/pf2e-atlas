@@ -315,6 +315,8 @@ fn similar_help_exposes_record_parts_and_methods_without_new_ranking_flags() {
 
 #[test]
 fn invalid_similarity_controls_fail_before_workspace_access_with_clean_json() {
+    let unused = tempfile::tempdir().unwrap();
+    let index = unused.path().join("missing");
     for (flags, expected_code) in [
         (
             vec!["--method", "baseline", "--decay", "0.5"],
@@ -347,14 +349,24 @@ fn invalid_similarity_controls_fail_before_workspace_access_with_clean_json() {
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
             .args(["similar", "No workspace should be opened"])
-            .args(flags)
+            .arg("--index")
+            .arg(&index)
+            .args(&flags)
             .arg("--json")
             .output()
             .unwrap();
-        assert_eq!(output.status.code(), Some(2));
-        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(envelope["error"]["code"], expected_code);
-        assert!(!String::from_utf8_lossy(&output.stderr).contains("panicked"));
+        assert_eq!(output.status.code(), Some(2), "{flags:?}");
+        let envelope: serde_json::Value = serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|err| panic!("{flags:?}: {err}, {output:?}"));
+        assert_eq!(
+            envelope["error"]["code"], expected_code,
+            "{flags:?}: {envelope}"
+        );
+        assert!(
+            !String::from_utf8_lossy(&output.stderr).contains("panicked"),
+            "{flags:?}"
+        );
+        assert!(!index.exists(), "{flags:?}");
     }
 }
 

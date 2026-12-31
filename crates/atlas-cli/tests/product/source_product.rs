@@ -2673,10 +2673,9 @@ fn similar_pairs_reopen_the_seed_and_candidate_in_the_reported_generation() {
         let page = f.data(&args);
         let row = &page["rows"][0];
         let pair = &row["similarity"]["pairs"][0];
-        for (side, key) in [
-            ("seed", seed),
-            ("candidate", row["record"]["record_key"].as_str().unwrap()),
-        ] {
+        let candidate = "items:bbbbbbbbbbbbbbbb";
+        assert_eq!(row["record"]["record_key"], candidate);
+        for (side, key) in [("seed", seed), ("candidate", candidate)] {
             let address = &pair[side]["navigation"];
             assert_eq!(address["artifact_generation"], page["artifact_generation"]);
             let selected = f.data(&[

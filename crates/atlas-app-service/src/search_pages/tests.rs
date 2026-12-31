@@ -573,25 +573,33 @@ fn lexical_pages_preserve_filters_counts_and_exact_owned_witnesses() {
 #[test]
 fn similar_pages_preserve_seed_exclusion_filtering_and_bounded_coverage() {
     let (f, _) = fixture(true);
-    let mut criteria = request(
-        SearchCriteria::SimilarRecords {
-            search_content: None,
-            source_sections: None,
-            seed_record_key: "items:0000000000000000".into(),
-            embedded_path: vec![],
-            source_fingerprint: None,
-            similarity: Some(atlas_domain::SimilarityOptions::Baseline {}),
-            filter: Some(levels_at_least_two()),
-        },
-        1,
-    );
-    let first = f
-        .worker
-        .search_page(
-            criteria.clone(),
-            &crate::ReadExecutionContext::uncancellable(),
+    let execution = crate::ReadExecutionContext::uncancellable();
+    let similar = |seed: &str| {
+        request(
+            SearchCriteria::SimilarRecords {
+                search_content: None,
+                source_sections: None,
+                seed_record_key: seed.into(),
+                embedded_path: vec![],
+                source_fingerprint: None,
+                similarity: Some(atlas_domain::SimilarityOptions::Baseline {}),
+                filter: Some(levels_at_least_two()),
+            },
+            1,
         )
+    };
+    let eligible_page = f
+        .worker
+        .search_page(similar("items:0000000000000002"), &execution)
         .unwrap();
+    assert_eq!(eligible_page.page.total, 1);
+    assert_eq!(
+        eligible_page.rows[0].record.record_key,
+        "items:0000000000000003"
+    );
+
+    let mut criteria = similar("items:0000000000000000");
+    let first = f.worker.search_page(criteria.clone(), &execution).unwrap();
     let SearchModeSummary::SimilarRecords { seed, .. } = &first.mode else {
         panic!("expected Similar summary");
     };
@@ -607,10 +615,7 @@ fn similar_pages_preserve_seed_exclusion_filtering_and_bounded_coverage() {
     );
     criteria.expected_artifact_generation = Some(first.artifact_generation.clone());
     criteria.page.number = 2;
-    let second = f
-        .worker
-        .search_page(criteria, &crate::ReadExecutionContext::uncancellable())
-        .unwrap();
+    let second = f.worker.search_page(criteria, &execution).unwrap();
     assert_eq!(second.coverage, first.coverage);
     assert_eq!(second.mode, first.mode);
     let mut keys = [
@@ -904,6 +909,10 @@ fn relationship_pages_label_exact_entries_and_page_evidence_with_generation_guar
         )
         .unwrap();
     assert_eq!((page.page.total, page.occurrences.len()), (2, 1));
+    assert_eq!(
+        page.occurrences[0],
+        result.rows[0].relationship_evidence[0].occurrences[1]
+    );
     assert!(!page.page.has_more);
     let mut main = constraint.clone();
     main.include_contents = false;
@@ -1161,17 +1170,14 @@ fn similarity_inventory_and_explicit_parts_share_generation_and_effective_config
             .filter_map(|part| part.part())
             .all(|part| !part.role_label.is_empty())
     );
+    let selected = inventory
+        .parts
+        .iter()
+        .find(|part| part.part().is_some())
+        .unwrap();
     let options = atlas_domain::SimilarityOptions::Passages {
         decay: 0.123456,
-        parts: Some(vec![
-            inventory
-                .parts
-                .iter()
-                .find_map(|part| part.part())
-                .unwrap()
-                .selector
-                .clone(),
-        ]),
+        parts: Some(vec![selected.selector().clone()]),
         candidate_parts: atlas_domain::SimilarityCandidateParts::Any,
     };
     let mut query = request(
@@ -1225,7 +1231,6 @@ fn similarity_inventory_and_explicit_parts_share_generation_and_effective_config
         serialized["similarity"]["role_recipe"],
         inventory.role_recipe
     );
-    assert!(page.rows.iter().all(|row| row.similarity.is_some()));
     for row in &page.rows {
         let destinations = row
             .matching_sections
@@ -1237,15 +1242,10 @@ fn similarity_inventory_and_explicit_parts_share_generation_and_effective_config
                 .iter()
                 .any(|witness| witness.navigation == section.navigation)
         }));
-        for score in &row.similarity.as_ref().unwrap().parts {
-            let source = inventory
-                .parts
-                .iter()
-                .find(|part| part.selector() == score.part.selector())
-                .unwrap();
-            assert_eq!(&score.part, source);
-            assert!(score.part.navigation().is_some());
-        }
+        let scores = &row.similarity.as_ref().unwrap().parts;
+        assert_eq!(scores.len(), 1);
+        assert_eq!(&scores[0].part, selected);
+        assert!(scores[0].part.navigation().is_some());
     }
     query.expected_artifact_generation = Some("stale-inventory-generation".into());
     assert_eq!(
@@ -2279,4 +2279,20 @@ fn proficiency_search_filters_without_adding_result_explanations() {
     assert_eq!(page.rows.len(), 1);
     assert!(page.rows[0].matches.is_empty());
     assert!(page.rows[0].relationship_evidence.is_empty());
+    assert!(page.rows[0].progression_matches.is_none());
+
+    let unmatched = request(
+        SearchCriteria::ListRecords {
+            filter: Some(serde_json::from_value(matches("perception", "legendary")).unwrap()),
+        },
+        1,
+    );
+    assert_eq!(
+        f.worker
+            .search_page(unmatched, &execution)
+            .unwrap()
+            .page
+            .total,
+        0
+    );
 }
