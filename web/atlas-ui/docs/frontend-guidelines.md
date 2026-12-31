@@ -2250,6 +2250,13 @@ without onward paths remains searchable and contributes no addition
 to the checklist or bulk action. Count drawable connections separately
 from onward spells and the full Search results.
 
+Show a spell source beside applied Search filters, including when the
+toolbar is collapsed or the last clause is cleared. Keep the source out
+of the filter count and editor. Show the original allowance, timing,
+conditions, candidate total and **View progression** in its popover.
+Keep per-spell qualifications on results. Only explicit source removal
+releases the restriction. Preserve the search criteria and order.
+
 Keep the selected record’s description, prerequisites and distinct
 material facts in its inspector. Leave source directories in the picker
 and schedules in List. Show timing, shared allowance, Search and
@@ -2321,9 +2328,11 @@ Show the service’s positive `option_count` as **Leads to 1 option** or
 give it its own line below the metadata and above **Also adds**, including
 in checklist mode. Keep that text searchable. Omit the line for zero or
 absent counts. The count is independent of section progress and the path
-to the card. A full card shows its own count. Compact cards can omit this
-line. Keep the count in the accessible description and the title in the
-accessible name.
+to the card. Keep onward counts off full and compact Graph cards,
+including their accessible descriptions and sizing. Preserve title, rank,
+timing and distinguishing context in the accessible name. Distinguish
+otherwise identical choice cards by their surviving providers. Keep onward
+counts in the picker and applicable inspector summaries.
 
 Preserve `visit_scope` across links, view switches, history, loading and
 pagination in both hosts. A choice can have different candidates or benefits

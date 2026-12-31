@@ -1,5 +1,5 @@
 import type { DisplayGraph, DisplayItem, DrawnGroup } from "./progressionGraphDisplay";
-import { cardMetadata } from "./progressionGraphPresentation";
+import { cardContext } from "./progressionGraphPresentation";
 import { Dom, Markup } from "@antv/x6";
 import type { GraphOrientation } from "./progressionGraphOrientation";
 import type { Box, CardSize, GraphLayout } from "./progressionGraphLayout";
@@ -154,7 +154,7 @@ export async function measureProgressionCards(
     label.className = "progression-graph__label";
     label.textContent = cardLabel(item);
     card.append(label);
-    const text = cardMetadata(item);
+    const text = cardContext(item);
     if (text) {
       const metadata = document.createElement("span");
       metadata.className = "progression-graph__meta";

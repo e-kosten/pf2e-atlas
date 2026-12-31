@@ -847,9 +847,9 @@ test("Graph compares destinations before drawing, follows a decision and switche
   const cards = page.locator(".progression-graph__card");
   const panel = page.locator(".progression-graph__inspector");
   const root = cards.filter({ hasText: "Cleric Dedication" });
-  await expect(root).toContainText("Leads to 7 options");
+  await expect(root).not.toContainText("Leads to");
   await expect(root).toHaveAccessibleName("Cleric Dedication, Level 2");
-  await expect(root).toHaveAccessibleDescription("Leads to 7 options");
+  await expect(root).toHaveAccessibleDescription("");
   const menu = await openQuick(page);
   const decision = await quickEntry(page, "Choose a deity");
   await expect(decision).toContainText("Leads to 476 options");
@@ -859,8 +859,8 @@ test("Graph compares destinations before drawing, follows a decision and switche
   await expect(menu.getByText("Deities", { exact: true })).toHaveCount(0);
   const original = page.url();
   await drawGraph(page, "Choose a deity");
-  await expect(cards.filter({ hasText: "Choose a deity" })).toContainText(
-    "Leads to 476 options",
+  await expect(cards.filter({ hasText: "Choose a deity" })).not.toContainText(
+    "Leads to",
   );
   await expect(cards.filter({ hasText: "Choose a deity" })).not.toContainText(
     "Through Cleric Dedication",
@@ -882,19 +882,23 @@ test("Graph compares destinations before drawing, follows a decision and switche
     .click();
   await expect(cards.filter({ hasText: "Choose a deity" })).toHaveCount(2);
   await expect(
-    cards.filter({ hasText: "458 options" }).filter({ hasText: "Choose a deity" }),
+    cards.filter({ hasText: "Avenger" }).filter({ hasText: "Choose a deity" }),
   ).toHaveCount(1);
   await expect(
-    cards.filter({ hasText: "476 options" }).filter({ hasText: "Choose a deity" }),
+    cards
+      .filter({ hasText: "Cleric Dedication" })
+      .filter({ hasText: "Choose a deity" }),
   ).toHaveCount(1);
   await expect(cards.filter({ hasText: "Aminara" })).toHaveCount(0);
   await expect(page).toHaveURL(original);
-  await graphCard(page, "Choose a deity").filter({ hasText: "458 options" }).click();
+  await graphCard(page, "Choose a deity").filter({ hasText: "Avenger" }).click();
   await removePeer(page, "Avenger");
   await expect(cards.filter({ hasText: "Choose a deity" })).toHaveCount(1);
   await page.getByRole("button", { name: "Undo graph change" }).click();
   await expect(cards.filter({ hasText: "Choose a deity" })).toHaveCount(2);
-  await graphCard(page, "Choose a deity").filter({ hasText: "476 options" }).click();
+  await graphCard(page, "Choose a deity")
+    .filter({ hasText: "Cleric Dedication" })
+    .click();
   await (await exploreLink(page)).click();
   await expect(page).toHaveURL(/choice=.+&scope=.+&view=graph/);
   const route = page.url();
@@ -943,7 +947,7 @@ test("the Elf title opens the feat pool and the book reads the ancestry", async 
   await expect(page).toHaveURL(/pool=.+&scope=.+&view=graph/);
   await expect(
     page.locator(".progression-graph__card").filter({ hasText: "Elf" }),
-  ).toContainText("Leads to 50 options");
+  ).not.toContainText("Leads to");
   await expect(panel).not.toContainText("Browse all Elf feats");
   await expect(panel).not.toContainText("View full Elf progression");
   const ancestry = await quickEntry(page, "Elf");
@@ -1010,10 +1014,7 @@ test("removing a general Enigma branch preserves the drawn Bard Dedication refer
   ).toBeVisible();
   await page.getByText("Graph", { exact: true }).click();
   const panel = page.locator(".progression-graph__inspector");
-  const enigma = page
-    .locator(".progression-graph__card")
-    .filter({ hasText: "Enigma" })
-    .filter({ hasText: /Leads to [78] options/ });
+  const enigma = graphCard(page, "Enigma");
   await drawGraph(page, "Ritual Researcher");
   await drawGraph(page, "Bardic Lore");
   await graphCard(page, "Bardic Lore").click();
@@ -1105,8 +1106,8 @@ test("a shared member keeps verified effects, one List path and independently re
   const card = (name: string) =>
     cards.filter({ has: page.getByText(name, { exact: true }) });
   const question = card("Choose a deity");
-  const smaller = question.filter({ hasText: "458 options" });
-  const larger = question.filter({ hasText: "476 options" });
+  const avenger = question.filter({ hasText: "Avenger" });
+  const dedication = question.filter({ hasText: "Cleric Dedication" });
   const draw = async (name: string) => {
     await drawGraph(page, name);
     await followPeer(page, name);
@@ -1118,15 +1119,15 @@ test("a shared member keeps verified effects, one List path and independently re
   await expect(card("Deity (Cleric)")).toHaveCount(1);
   await card("Choose a deity").click();
   await action("Compare Avenger and Choose a deity · 458 options").click();
-  await expect(smaller).toHaveCount(1);
-  await smaller.click();
+  await expect(avenger).toHaveCount(1);
+  await avenger.click();
   await draw("Aminara");
   await expect(panel).toContainText("Through Avenger");
   await expect(await quickEntry(page, "Trained in Nature")).toContainText(
     "If already trained, choose another skill instead.",
   );
   await closePicker(page);
-  await larger.click();
+  await dedication.click();
   await action("Compare Vindicator and Choose a deity · 458 options").click();
   await expect(card("Vindicator")).toHaveCount(1);
   await expect(question).toHaveCount(2);
@@ -1152,19 +1153,19 @@ test("a shared member keeps verified effects, one List path and independently re
   await expect(page.getByText("Through Vindicator", { exact: true })).toBeVisible();
   await expect(link(page, "Trained in Nature")).toHaveCount(0);
   await page.getByText("Graph", { exact: true }).click();
-  await expect(smaller).toHaveCount(1);
-  await expect(larger).toHaveCount(1);
+  await expect(avenger).toHaveCount(1);
+  await expect(dedication).toHaveCount(1);
   await expect(panel).toContainText("Through Vindicator");
   await draw("Trained in Nature");
   await expect(card("Trained in Nature")).toContainText("Through Avenger");
-  await smaller.click();
+  await avenger.click();
   await removePeer(page, "Avenger");
   await expect(card("Trained in Nature")).toHaveCount(0);
   await expect(card("Aminara")).toHaveCount(1);
   await page.getByRole("button", { name: "Undo graph change" }).click();
   await expect(card("Trained in Nature")).toContainText("Through Avenger");
-  await larger.click();
-  await expect(larger).toHaveAttribute("aria-pressed", "true");
+  await dedication.click();
+  await expect(dedication).toHaveAttribute("aria-pressed", "true");
   await closePicker(page);
   await draw("Aminara");
   await expect(card("Aminara")).toHaveCount(1);

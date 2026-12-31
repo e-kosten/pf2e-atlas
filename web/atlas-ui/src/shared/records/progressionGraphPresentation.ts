@@ -1,4 +1,3 @@
-import { optionSummary } from "./ProgressionRelationship";
 import type { ProgressionRoute } from "./progressionRoute";
 import { routeLevel } from "./progressionAccessPresentation";
 import type { SpellGraphRankView } from "../../generated/atlas";
@@ -9,11 +8,6 @@ export function spellOnwardSummary(rank: SpellGraphRankView) {
   return (
     rank.onward + (rank.onward === 1 ? " spell" : " spells") + " used in prerequisites"
   );
-}
-
-export function graphOptionSummary(item: GraphItem) {
-  const rank = item.step?.spell?.graph;
-  return rank ? spellOnwardSummary(rank) : optionSummary(item.optionCount);
 }
 
 export function cardContext(item: GraphItem) {
@@ -28,13 +22,6 @@ export function cardContext(item: GraphItem) {
   ]
     .filter(Boolean)
     .join(" · ");
-}
-
-export function cardMetadata(item: GraphItem) {
-  return (
-    [cardContext(item), graphOptionSummary(item)].filter(Boolean).join(" · ") ||
-    undefined
-  );
 }
 
 function cardType(item: GraphItem) {

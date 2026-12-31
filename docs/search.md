@@ -389,13 +389,17 @@ prepare or cast spells. If an older link opens a removed overview,
 choose **Find subject** and search for the feature or feat.
 
 Use the **Search** link beside an allowance to see all its potential
-spells. The source above the results keeps the pick count and conditions
-visible. Check individual access notes, especially for uncommon spells.
-Try a trait or rarity filter, then open a result to read the spell.
-**Progression** on the result follows that spell through the original
-choice. Clearing filters keeps the choice. **Leave this choice** removes
-the source restriction and keeps the current Search filters. Use Back to
-return. If a reference update invalidates an offer, reopen the source.
+spells. Open **From Wizard Spellcasting** beside the filters to check
+how many you can choose, when you get them and which conditions apply.
+**View progression** takes you back to that choice. The source shows the
+total before filtering. Search shows how many results match now.
+
+Try a trait or rarity filter. Check individual access notes, especially
+for uncommon spells. **Progression** on a result follows that spell
+through the original choice. Clearing filters keeps the source. Use
+the × beside the source to remove its restrictions and keep your current
+filters. Use Back to restore the source. If a reference update invalidates
+a choice, reopen it from Progression.
 
 Open **School of Battle Magic** for a separate curriculum allowance.
 At level 5 follow **Earthbind** or **Fireball**. You can draw both
@@ -605,8 +609,8 @@ When a named choice is the only decision, the count includes its candidates.
 On **Adopted Ancestry**, open **Choose an ancestry** to see them.
 
 In Graph, use the plus on a card to browse connections. The arrows beside
-it show which directions have more to draw. **Leads to** appears on its
-own line under a choice. Drawing or removing connections leaves this count
+it show which directions have more to draw. In the picker, **Leads to**
+appears on its own line under a choice. Drawing or removing connections leaves this count
 unchanged. Use the branching arrow beside the search field to show only
 choices with a **Leads to** count. For example, search for **Terrain** in
 a Fighter’s level 7 general feat slot. Turn on **Leads to options** to keep

@@ -1,4 +1,4 @@
-import { SpellMatches, SpellSearchHeader } from "../../shared/search/SpellSearch";
+import { SpellMatches, SpellSearchScopeChip } from "../../shared/search/SpellSearch";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { useRouter, type HistoryState } from "@tanstack/react-router";
@@ -32,6 +32,7 @@ import { SearchProfileNotice } from "../../shared/search/SearchProfileNotice";
 import { effectiveMatchDisplay } from "../../shared/search/searchPreferences";
 import { useSearchProfile } from "../../shared/search/SearchProfileContext";
 import {
+  encodeOffer,
   hasExecutableSearch,
   INVALID_SIMILARITY_SOURCE,
 } from "../../shared/filters/searchState";
@@ -110,6 +111,16 @@ export function SearchView({
     });
   }, [request, seed, atlasRouter]);
   const page = workspace.resultPage;
+  const scope = workspace.search.spellOffer;
+  const choice = page?.spell_offer?.source.choice;
+  const checkedOffer =
+    scope &&
+    page?.artifact_generation === scope.artifact_generation &&
+    choice?.visit_scope === scope.visit_scope &&
+    choice.subject.kind === "requirement" &&
+    choice.subject.key === scope.key
+      ? page.spell_offer
+      : undefined;
   const early = workspace.earlyExactMatches;
   const table = workspace.resultTable;
   const tableRows = table?.rows;
@@ -304,12 +315,25 @@ export function SearchView({
             }}
           />
         )}
-        <SpellSearchHeader
-          search={workspace.search}
-          offer={page?.spell_offer}
-          profile={profile.id ?? profile.pendingUrlProfile}
-        />
         <FilterControls
+          searchScope={
+            scope && (
+              <SpellSearchScopeChip
+                key={encodeOffer(scope)}
+                scope={scope}
+                search={workspace.search}
+                offer={checkedOffer}
+                unavailable={
+                  workspace.resultsFailed ||
+                  (!!page && !checkedOffer) ||
+                  (!!workspace.referenceGeneration &&
+                    scope.artifact_generation !== workspace.referenceGeneration)
+                }
+                profile={profile.id ?? profile.pendingUrlProfile}
+                onRemove={() => searchInput.current?.focus({ preventScroll: true })}
+              />
+            )
+          }
           allowProgressionFrom
           key={reset.token ?? "search"}
           ref={filters}
@@ -396,7 +420,7 @@ export function SearchView({
         ) : (
           resultsFailure
         )}
-        <SpellMatches.Provider value={page?.spell_offer}>
+        <SpellMatches.Provider value={checkedOffer}>
           <ReferenceBrowser
             clearBesideSelection
             searchCards

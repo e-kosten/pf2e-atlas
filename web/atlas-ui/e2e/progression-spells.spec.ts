@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { progressionSearch } from "../src/app/progressionLocation";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 import { decodeSearchStateFromParams } from "../src/shared/filters/searchState";
@@ -19,6 +19,16 @@ const parallel = "feats-srd:KgD26HpSrKyciB8f";
 const imaginaryWeapon = "spells-srd:sUr5KCpeE6AXfvPp";
 const progression = (key: string, view = "list") =>
   "/characters/progression?record=" + encodeURIComponent(key) + "&view=" + view;
+
+const spellSource = (page: Page) =>
+  page.getByRole("group", { name: "Spell source", exact: true });
+async function sourceDetails(page: Page) {
+  const trigger = spellSource(page).getByRole("button", { name: /^From / });
+  await trigger.press("Enter");
+  const details = page.getByRole("dialog", { name: "Spell source" });
+  await expect(details).toBeFocused();
+  return details;
+}
 
 test("Parallel Breakthrough uses a different mind and excludes the deeper cantrip", async ({
   page,
@@ -192,11 +202,12 @@ test("a spell offer opens scoped Search and the graph shows only onward paths", 
   await expect(page).toHaveURL(/offer=/);
   const params = new URL(page.url()).searchParams;
   expect(decodeSearchStateFromParams(params).spellOffer?.visit_scope).toBeTruthy();
-  await expect(page.getByRole("region", { name: "Spell choice" })).toContainText(rule);
-  await page.getByRole("link", { name: "Leave this choice" }).click();
+  await expect(await sourceDetails(page)).toContainText(rule);
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: /Remove spell source/ }).click();
   await expect(page).not.toHaveURL(/offer=/);
   await page.goBack();
-  await expect(page.getByRole("region", { name: "Spell choice" })).toBeVisible();
+  await expect(spellSource(page)).toBeVisible();
   await page.goBack();
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const inspector = page.getByLabel("Selected graph entry");
@@ -248,9 +259,7 @@ test("a spell offer opens scoped Search and the graph shows only onward paths", 
   const provider = await quickEntry(page, "Wizard Dedication");
   await expect(provider).toContainText(rule);
   await drawGraph(page, "Wizard Dedication");
-  await expect(graphCard(page, "Wizard Dedication")).toContainText(
-    "Leads to 68 options",
-  );
+  await expect(graphCard(page, "Wizard Dedication")).not.toContainText("Leads to");
 });
 
 test("a spell list is one drawable capability, even when reached from two sources", async ({
@@ -480,9 +489,16 @@ test("the two feat choices and the class grant to Imaginary Weapon stay independ
   await expect(mind).toHaveCount(1);
   for (const [provider, decision] of providers) {
     await drawGraph(page, provider, "Imaginary Weapon");
-    await expect(graphCard(page, provider)).toContainText("Leads to 18 options");
+    await expect(graphCard(page, provider)).not.toContainText("Leads to");
     await expect(graphCard(page, decision)).toContainText("With The Tangible Dream");
     await spell.click();
+    // Wait for the card inspector to replace the selected connection.
+    await expect(
+      page.getByLabel("Selected graph entry").getByRole("heading", {
+        name: "Imaginary Weapon",
+        exact: true,
+      }),
+    ).toBeVisible();
     await followPeer(page, decision);
     await expectPeer(page, provider);
     await followPeer(page, "Imaginary Weapon");
@@ -611,8 +627,10 @@ test("a checked spell without onward paths stays readable and returns to its fiv
   await page.goto(progression("classfeatures:S6WW4Yyg4XonXGHD"));
   const book = page.getByRole("link", { name: "Search 134 spells", exact: true });
   await book.click();
-  const source = page.getByRole("region", { name: "Spell choice" });
+  const source = await sourceDetails(page);
+  await expect(source).toContainText("When you gain this feature");
   await expect(source).toContainText("Choose 5 rank-1 arcane spells");
+  await page.keyboard.press("Escape");
   const results = page.getByRole("region", { name: "Search results" });
   await expect(results.getByText("500 Toads", { exact: true }).first()).toBeVisible();
   await results.getByRole("link", { name: "Progression", exact: true }).first().click();
@@ -622,7 +640,11 @@ test("a checked spell without onward paths stays readable and returns to its fiv
   ).toBeVisible();
   await expect(page.getByText("View all sources", { exact: true })).toHaveCount(0);
   await page.goBack();
-  await source.getByRole("link", { name: /Wizard Spellcasting/ }).click();
+  await (
+    await sourceDetails(page)
+  )
+    .getByRole("link", { name: "View progression" })
+    .click();
   await expect(book).toBeVisible();
   await expect(page.getByText("Spells used in prerequisites · 6")).toBeVisible();
   await expect(page.getByRole("region", { name: "Options", exact: true })).toHaveCount(
@@ -689,9 +711,7 @@ test("a responsive schedule keeps the same occurrence and only follows the activ
   await expect(paths).toContainText("Spell Trickster Dedication");
   const browse = section.getByRole("link", { name: "Search 424 spells" });
   await browse.click();
-  await expect(page.getByRole("region", { name: "Spell choice" })).toContainText(
-    "Level 5",
-  );
+  await expect(await sourceDetails(page)).toContainText("Level 5");
   await page.goBack();
   await expect(row(5)).toHaveAttribute("aria-pressed", "true");
   await expect(browse).toBeFocused();
@@ -1292,7 +1312,7 @@ test("Wizard Graph keeps the Search rank independent of drawn paths and compares
   await menu.getByRole("button", { name: "Select multiple" }).click();
   await menu.getByRole("textbox").fill("rank 6");
   await all.press("Enter");
-  const context = page.getByRole("region", { name: "Spell choice" });
+  const context = await sourceDetails(page);
   await expect(context).toContainText("Rank 6 arcane spells");
   await expect(context).toContainText("65 potential spells");
   await page.goBack();
@@ -1309,6 +1329,11 @@ test("Wizard Graph keeps the Search rank independent of drawn paths and compares
   const url = await link.getAttribute("href");
   expect(url).toContain("offer=");
   await drawGraph(page, third);
+  await expect(graphCard(page, third)).toHaveAccessibleName(
+    /Rank 3 arcane spells, From level 5/,
+  );
+  await expect(graphCard(page, third)).not.toContainText("used in prerequisites");
+  await expect(graphCard(page, third)).toHaveAccessibleDescription("");
   await openQuick(page);
   await expect(link).toHaveAttribute("href", url!);
   await expect(book).toContainText("On graph");
@@ -1418,11 +1443,92 @@ test("an embedded Bard rank opens a qualified Search and keeps its record", asyn
     menu.evaluate((el) => el.scrollWidth - el.clientWidth),
   ).resolves.toBeLessThanOrEqual(1);
   await link.click();
-  const context = page.getByRole("region", { name: "Spell choice" });
+  const context = await sourceDetails(page);
   await expect(context).toContainText("353 potential spells");
   await expect(context).toContainText("learn lower-rank spells heightened");
   await page.goBack();
   await expect(page).toHaveURL(/records\/classfeatures%3AfEOj0eOBe34qYdAa/);
   await openQuick(page);
   await expect(menu.getByRole("textbox")).toHaveValue("rank 3");
+});
+
+test("a ranked spell source stays separate from editable filters and returns to its exact graph", async ({
+  page,
+}) => {
+  await page.goto(progression("feats-srd:PMckhnGYMyiwUNiL", "graph"));
+  const menu = await openQuick(page);
+  await menu.getByRole("link", { name: "Search for Rank 8 arcane spells" }).click();
+  const chip = spellSource(page).getByRole("button", {
+    name: "From Master Wizard Spellcasting",
+  });
+  await expect(chip).toBeVisible();
+  const original = new URL(page.url());
+  const scope = decodeSearchStateFromParams(original.searchParams).spellOffer!;
+  await expect(page.getByText(/23 potential spells/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Hide filters" }).click();
+  const show = page.getByRole("button", { name: "Filters (5)", exact: true });
+  await expect(show).toBeVisible();
+  const details = await sourceDetails(page);
+  await expect(details).toContainText("Rank 8 arcane spells");
+  await expect(details).toContainText("Normally level 20");
+  await expect(details).toContainText("add 2 common spells");
+  await expect(details).toContainText("23 potential spells before filters");
+  await page.keyboard.press("Escape");
+  await expect(chip).toBeFocused();
+  await expect(show).toBeVisible();
+  await spellSource(page)
+    .getByRole("link", { name: /Remove spell source/ })
+    .click();
+  await expect(page).not.toHaveURL(/offer=/);
+  const after = new URL(page.url()).searchParams;
+  for (const key of ["filter", "sort", "search_profile"])
+    expect(after.get(key)).toBe(original.searchParams.get(key));
+  await expect(page.getByRole("combobox", { name: "Search records" })).toBeFocused();
+  await page.goBack();
+  await expect(chip).toBeVisible();
+  if (await show.isVisible()) await show.click();
+  await page.getByRole("button", { name: "Clear refinements" }).click();
+  await page.getByRole("button", { name: "Clear Kind", exact: true }).click();
+  await expect(page).not.toHaveURL(/filter=/);
+  await expect(page).toHaveURL(/offer=/);
+  await page.reload();
+  await (
+    await sourceDetails(page)
+  )
+    .getByRole("link", { name: "View progression" })
+    .click();
+  await expect(page).toHaveURL(/scope=.+&view=graph/);
+  expect(
+    Buffer.from(new URL(page.url()).searchParams.get("scope")!, "base64url").toString(),
+  ).toBe(scope.visit_scope);
+  await expect(graphCard(page, "Rank 8 arcane spells")).toBeVisible();
+});
+
+test("an unavailable spell source stays explicit until removed and preserves Random order", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 820 });
+  await page.goto(progression("classfeatures:S6WW4Yyg4XonXGHD"));
+  const href = await page
+    .getByRole("link", { name: "Search 134 spells", exact: true })
+    .getAttribute("href");
+  const stale = new URL(href!, page.url());
+  const [key, visit] = JSON.parse(stale.searchParams.get("offer")!);
+  stale.searchParams.set("offer", JSON.stringify([key, visit, "stale:1"]));
+  stale.searchParams.set("sort", "random");
+  stale.searchParams.set("seed", "42");
+  await page.goto(stale.href);
+  const source = spellSource(page);
+  await source.getByRole("button").click();
+  const details = page.getByRole("dialog", { name: "Spell source" });
+  await expect(details).toContainText("Spell source unavailable.");
+  await expect(details.getByRole("link")).toHaveCount(0);
+  await expect(page.locator("[data-record-key]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await source.getByRole("link", { name: /Remove spell source/ }).click();
+  await expect(page).not.toHaveURL(/offer=/);
+  const params = new URL(page.url()).searchParams;
+  for (const name of ["filter", "sort", "seed"])
+    expect(params.get(name)).toBe(stale.searchParams.get(name));
+  await expect(page.locator("[data-record-key]").first()).toBeVisible();
 });

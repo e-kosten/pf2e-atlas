@@ -7,7 +7,7 @@ import type {
 import { inspectorGroups, type InspectedChoice } from "./progressionGraphInspection";
 import { linkItem, type GraphDirection, type GraphItem } from "./progressionGraphModel";
 import {
-  cardMetadata,
+  cardContext,
   connectionRole,
   describeAccess,
 } from "./progressionGraphPresentation";
@@ -125,9 +125,7 @@ it("orders rank choices, counts onward spells separately and keeps exact reverse
     details: "From level 5",
     leadsTo: "2 spells used in prerequisites",
   });
-  expect(cardMetadata(third.choice.item)).toBe(
-    "From level 5 · 2 spells used in prerequisites",
-  );
+  expect(cardContext(third.choice.item)).toBe("From level 5");
   const [reverse] = picker([third, rankOffer(3, 1, "Basic Wizard Spellcasting")], "up");
   expect(reverse.heading).toBe("Spellbook choices");
   expect(reverse.entries.map((e) => e.title)).toEqual([

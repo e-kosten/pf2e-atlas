@@ -13,7 +13,6 @@ import {
 import { LocateFixed, Maximize, Minus, Plus } from "lucide-react";
 import {
   useEffectEvent,
-  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -70,11 +69,7 @@ import {
   viewAt,
 } from "./progressionGraphNavigation";
 import { graphSubject } from "./progressionGraphModel";
-import {
-  cardContext,
-  connectionStyles,
-  graphOptionSummary,
-} from "./progressionGraphPresentation";
+import { cardContext, connectionStyles } from "./progressionGraphPresentation";
 import type { GraphOrientation } from "./progressionGraphOrientation";
 import {
   edgeStyle,
@@ -1286,8 +1281,6 @@ function ProgressionCard({
   onFocus?: React.FocusEventHandler<HTMLDivElement>;
 }) {
   const context = cardContext(data);
-  const summary = graphOptionSummary(data);
-  const descriptionId = useId();
   const hasDirections = graphSubject(data) !== undefined;
   return (
     <div
@@ -1312,24 +1305,14 @@ function ProgressionCard({
           tabIndex={tabIndex}
           data-graph-node={id}
           aria-label={ariaLabel}
-          aria-describedby={summary ? descriptionId : undefined}
           aria-pressed={selected}
           onClick={onSelect}
         >
           <span className="progression-graph__label" title={data.label}>
             {cardLabel(data)}
           </span>
-          {compact && summary && (
-            <span hidden id={descriptionId}>
-              {summary}
-            </span>
-          )}
-          {!compact && (context || summary) && (
-            <span className="progression-graph__meta">
-              {context}
-              {context && summary && " · "}
-              {summary && <span id={descriptionId}>{summary}</span>}
-            </span>
+          {!compact && context && (
+            <span className="progression-graph__meta">{context}</span>
           )}
         </button>
       </CardMenu>

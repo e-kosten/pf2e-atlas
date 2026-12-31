@@ -927,7 +927,7 @@ test("a shared archetype member shows both offers with one action in Graph", asy
     options.getByRole("heading", { name: "Options", exact: true }),
   ).toHaveText("Options (30)");
   await page.getByText("Graph", { exact: true }).click();
-  await expect(graphCard(page, housePool)).toContainText("Leads to 30 options");
+  await expect(graphCard(page, housePool)).not.toContainText("Leads to");
   await previewHouseFeat(page, "any");
   const card = graphCard(page, houseFeat);
   const edge = page.locator("[data-graph-connection]").filter({ hasText: houseFeat });
