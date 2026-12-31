@@ -149,7 +149,7 @@ for (const args of [
   test(`invalid profile selection ${JSON.stringify(args)} preserves the running preview`, (t) => {
     const f = fixture(t);
     const result = f.run("refresh", args);
-    assert.notEqual(result.status, 0);
+    assert.equal(result.status, 2, result.stderr);
     assert.match(result.stderr, /profile/);
     assert.deepEqual(f.calls(), []);
     assert.equal(f.state(), "original");
@@ -160,7 +160,10 @@ for (const fail of ["preflight", "build"]) {
     const f = fixture(t);
     const result = f.run("refresh", ["--profile", "release"], fail);
     assert.equal(result.status, 7, result.stderr);
-    assert(!f.calls().some((call) => call.step === "launch"));
+    assert.deepEqual(
+      f.calls().map(({ step }) => step),
+      fail === "preflight" ? ["preflight"] : ["preflight", "build"],
+    );
     assert.equal(f.state(), "original");
   });
 }

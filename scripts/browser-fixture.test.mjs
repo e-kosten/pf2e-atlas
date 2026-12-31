@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   copyFileSync,
   mkdtempSync,
   mkdirSync,
@@ -139,19 +140,22 @@ test("browser artifacts reject stale source, corrupt contents and incompatible h
       assert.throws(() => browserFixture(artifact), /another/);
     }
     writeFileSync(path, JSON.stringify(manifest));
+    function rejected(name, reason, extra = {}) {
+      const directory = resolve(root, name);
+      assert.throws(
+        () => execFileSync(process.execPath, [script, directory], {
+          env: { ...environment, ...extra },
+          stdio: "pipe",
+        }),
+        reason,
+      );
+      assert.equal(existsSync(resolve(directory, "manifest.json")), false, name);
+    }
     writeFileSync(
       resolve(root, "scripts/untracked-test.mjs"),
       "uncommitted source\n",
     );
-    assert.throws(
-      () =>
-        execFileSync(
-          process.execPath,
-          [script, resolve(root, "artifact-untracked")],
-          { env: environment, stdio: "pipe" },
-        ),
-      /Commit source changes/,
-    );
+    rejected("artifact-untracked", /Commit source changes/);
     rmSync(resolve(root, "scripts/untracked-test.mjs"));
     const cargo = resolve(root, "bin/cargo");
     const originalCargo = readFileSync(cargo);
@@ -159,15 +163,7 @@ test("browser artifacts reject stale source, corrupt contents and incompatible h
       cargo,
       "#!/bin/sh\nprintf '\\n' >> scripts/browser-fixture.mjs\n",
     );
-    assert.throws(
-      () =>
-        execFileSync(
-          process.execPath,
-          [script, resolve(root, "artifact-mutated")],
-          { env: environment, stdio: "pipe" },
-        ),
-      /Candidate changed while building/,
-    );
+    rejected("artifact-mutated", /Candidate changed while building/);
     git("checkout", "--", "scripts/browser-fixture.mjs");
     writeFileSync(cargo, originalCargo);
     const copyHook = resolve(root, "bin/copy-hook.cjs");
@@ -180,36 +176,16 @@ fs.copyFileSync=function(from,to,...options){
  return result;
 };require('node:module').syncBuiltinESMExports();`,
     );
-    assert.throws(
-      () =>
-        execFileSync(
-          process.execPath,
-          [script, resolve(root, "artifact-copy-race")],
-          {
-            env: {
-              ...environment,
-              NODE_OPTIONS: `--require=${copyHook}`,
-              ATLAS_TEST_COPY_ROOT: root,
-            },
-            stdio: "pipe",
-          },
-        ),
-      /Candidate changed while building/,
-    );
+    rejected("artifact-copy-race", /Candidate changed while building/, {
+      NODE_OPTIONS: `--require=${JSON.stringify(copyHook)}`,
+      ATLAS_TEST_COPY_ROOT: root,
+    });
     git("checkout", "--", "scripts/browser-fixture.mjs");
     writeFileSync(
       resolve(root, "scripts/browser-fixture.mjs"),
       readFileSync(script, "utf8") + "\n",
     );
-    assert.throws(
-      () =>
-        execFileSync(
-          process.execPath,
-          [script, resolve(root, "artifact-dirty")],
-          { stdio: "pipe" },
-        ),
-      /Commit source changes/,
-    );
+    rejected("artifact-dirty", /Commit source changes/);
     git("checkout", "--", "scripts/browser-fixture.mjs");
     const wireBefore = readAtlasApiContract(root).identifier;
     writeFileSync(
@@ -219,15 +195,7 @@ fs.copyFileSync=function(from,to,...options){
     git("add", ".");
     git("commit", "-qm", "test: UI changed without a wire change");
     assert.equal(readAtlasApiContract(root).identifier, wireBefore);
-    assert.throws(
-      () =>
-        execFileSync(
-          process.execPath,
-          [script, resolve(root, "artifact-stale-ui")],
-          { env: environment, stdio: "pipe" },
-        ),
-      /[Ss]tale|[Ff]rontend.*inputs|[Ff]rontend.*build/,
-    );
+    rejected("artifact-stale-ui", /Frontend source inputs changed since the build/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

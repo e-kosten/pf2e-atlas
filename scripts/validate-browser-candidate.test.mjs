@@ -20,8 +20,9 @@ import {
   readAtlasApiContract,
 } from "../web/atlas-ui/apiContract.ts";
 
-function fixture() {
+function fixture(t) {
   const directory = mkdtempSync(resolve(tmpdir(), "atlas-isolated-browser-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
   const root = resolve(directory, "source");
   mkdirSync(resolve(root, "scripts"), { recursive: true });
   mkdirSync(resolve(root, "web/atlas-ui"), { recursive: true });
@@ -141,322 +142,213 @@ if(process.argv[2]==='ci') {
   const env = {
     ...process.env,
     PATH: `${resolve(root, "bin")}:${process.env.PATH}`,
+    ATLAS_TEST_FAIL: "",
+    ATLAS_TEST_INTERRUPT: "",
+    ATLAS_TEST_MUTATE_ISOLATED: "",
     ATLAS_TEST_SOURCE: root,
     ATLAS_DEVICE_PORT: "18899",
   };
-  return { directory, root, git, commit, artifact, env };
+  function replay(output, args = [], extra = {}) {
+    return spawnSync(
+      process.execPath,
+      [
+        resolve(root, "scripts/validate-browser-candidate.mjs"),
+        "--artifact", artifact, "--output", output, ...args,
+      ],
+      { env: { ...env, ...extra }, encoding: "utf8", timeout: 15000 },
+    );
+  }
+  return { directory, root, git, commit, artifact, env, replay };
 }
 
-test("final browser run keeps app, tests and dependencies pinned while development advances", () => {
-  const f = fixture();
-  try {
-    const output = resolve(f.directory, "run with spaces");
-    const result = spawnSync(
-      process.execPath,
-      [
-        resolve(f.root, "scripts/validate-browser-candidate.mjs"),
-        "--artifact",
-        f.artifact,
-        "--output",
-        output,
-        "--",
-        "e2e/devices/turn-reminders.spec.ts",
-        "--project=phone-webkit",
-        "--grep",
-        "recovery choices",
-      ],
-      { env: f.env, encoding: "utf8" },
+test("final browser run keeps app, tests and dependencies pinned while development advances", (t) => {
+  const f = fixture(t);
+  const output = resolve(f.directory, "run with spaces");
+  const result = f.replay(output, [
+    "--",
+    "e2e/devices/turn-reminders.spec.ts",
+    "--project=phone-webkit",
+    "--grep",
+    "recovery choices",
+  ]);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const report = JSON.parse(readFileSync(resolve(output, "result.json")));
+  assert.equal(report.status, "passed");
+  assert.equal(report.commit, f.commit);
+  assert.notEqual(f.git("rev-parse", "HEAD"), f.commit);
+  assert.equal(report.playwright, "fixture-playwright");
+  assert.equal(report.stages.at(-1).status, "passed");
+  assert.deepEqual(report.stages.at(-1).command, [
+    "npm",
+    "exec",
+    "--",
+    "playwright",
+    "test",
+    "--config",
+    "playwright.devices.config.ts",
+    "--output",
+    resolve(output, "results"),
+    "e2e/devices/turn-reminders.spec.ts",
+    "--project=phone-webkit",
+    "--grep=recovery choices",
+  ]);
+  assert.equal(existsSync(resolve(output, "checkout")), false);
+  assert.equal(
+    readFileSync(resolve(f.root, "web/atlas-ui/package-lock.json"), "utf8"),
+    "working dependency edit\n",
+  );
+  assert.equal(existsSync(resolve(output, "artifact/browser_fixture")), true);
+  assert.equal(existsSync(resolve(output, "browsers.log")), true);
+  assert.equal(
+    report.stages.some((s) => s.command[0] === "cargo"),
+    false,
+  );
+});
+
+test("candidate mismatch or corrupt application is rejected before dependency installation", (t) => {
+  const f = fixture(t);
+  writeFileSync(resolve(f.root, "new-file"), "candidate B");
+  f.git("add", ".");
+  f.git("commit", "-qm", "test: later source");
+  const output = resolve(f.directory, "mismatched");
+  let result = f.replay(output, ["--commit", "HEAD"]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /another commit/);
+  assert.equal(existsSync(output), false);
+  writeFileSync(resolve(f.artifact, "browser_fixture"), "corrupted");
+  result = f.replay(output);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /checksum/);
+  assert.equal(existsSync(output), false);
+});
+
+test("failed browser run retains candidate-bound diagnostics and removes private dependencies", (t) => {
+  const f = fixture(t);
+  const output = resolve(f.directory, "failure");
+  const result = f.replay(output, [], { ATLAS_TEST_FAIL: "1" });
+  assert.equal(result.status, 1);
+  const report = JSON.parse(readFileSync(resolve(output, "result.json")));
+  assert.equal(report.status, "failed");
+  assert.equal(report.commit, f.commit);
+  assert.equal(report.stages.at(-1).exit_code, 7);
+  assert.equal(existsSync(resolve(output, "browsers.log")), true);
+  assert.equal(existsSync(resolve(output, "checkout")), false);
+});
+
+test("final runner rejects configuration overrides and non-validating browser modes", (t) => {
+  const f = fixture(t);
+  for (const option of [
+    "-c/another/config.ts",
+    "--config=/another/config.ts",
+    "--list",
+    "--pass-with-no-tests",
+    "--ignore-snapshots",
+    "--update-snapshots",
+    "--retries=4",
+    "--repeat-each=0",
+  ]) {
+    const output = resolve(f.directory, "rejected");
+    const result = f.replay(output, ["--", option]);
+    assert.equal(result.status, 1, option);
+    assert.match(
+      result.stderr,
+      option === "--repeat-each=0" ? /at least one iteration/ : /Unsupported final-validation option/,
+      option,
     );
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    const report = JSON.parse(readFileSync(resolve(output, "result.json")));
-    assert.equal(report.status, "passed");
-    assert.equal(report.commit, f.commit);
-    assert.notEqual(f.git("rev-parse", "HEAD"), f.commit);
-    assert.equal(report.playwright, "fixture-playwright");
-    assert.equal(report.stages.at(-1).status, "passed");
-    assert.deepEqual(report.stages.at(-1).command, [
-      "npm",
-      "exec",
-      "--",
-      "playwright",
-      "test",
-      "--config",
-      "playwright.devices.config.ts",
-      "--output",
-      resolve(output, "results"),
-      "e2e/devices/turn-reminders.spec.ts",
-      "--project=phone-webkit",
-      "--grep=recovery choices",
-    ]);
-    assert.equal(existsSync(resolve(output, "checkout")), false);
-    assert.equal(
-      readFileSync(resolve(f.root, "web/atlas-ui/package-lock.json"), "utf8"),
-      "working dependency edit\n",
-    );
-    assert.equal(existsSync(resolve(output, "artifact/browser_fixture")), true);
-    assert.equal(existsSync(resolve(output, "browsers.log")), true);
-    assert.equal(
-      report.stages.some((s) => s.command[0] === "cargo"),
-      false,
-    );
-  } finally {
-    rmSync(f.directory, { recursive: true, force: true });
+    assert.equal(existsSync(output), false);
   }
 });
 
-test("candidate mismatch or corrupt application is rejected before dependency installation", () => {
-  const f = fixture();
-  try {
-    writeFileSync(resolve(f.root, "new-file"), "candidate B");
-    f.git("add", ".");
-    f.git("commit", "-qm", "test: later source");
-    const script = resolve(f.root, "scripts/validate-browser-candidate.mjs");
-    const output = resolve(f.directory, "mismatched");
-    let result = spawnSync(
-      process.execPath,
-      [
-        script,
-        "--artifact",
-        f.artifact,
-        "--commit",
-        "HEAD",
-        "--output",
-        output,
-      ],
-      { env: f.env, encoding: "utf8" },
-    );
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /another commit/);
-    assert.equal(existsSync(output), false);
-    writeFileSync(resolve(f.artifact, "browser_fixture"), "corrupted");
-    result = spawnSync(
-      process.execPath,
-      [script, "--artifact", f.artifact, "--output", output],
-      { env: f.env, encoding: "utf8" },
-    );
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /checksum/);
-    assert.equal(existsSync(output), false);
-  } finally {
-    rmSync(f.directory, { recursive: true, force: true });
-  }
-});
-
-test("failed browser run retains candidate-bound diagnostics and removes private dependencies", () => {
-  const f = fixture();
-  try {
-    const output = resolve(f.directory, "failure");
-    const result = spawnSync(
-      process.execPath,
-      [
-        resolve(f.root, "scripts/validate-browser-candidate.mjs"),
-        "--artifact",
-        f.artifact,
-        "--output",
-        output,
-      ],
-      { env: { ...f.env, ATLAS_TEST_FAIL: "1" }, encoding: "utf8" },
-    );
-    assert.notEqual(result.status, 0);
+test("isolated HEAD changes and untracked source fail candidate attribution", (t) => {
+  for (const mode of ["commit", "untracked"]) {
+    const f = fixture(t);
+    const output = resolve(f.directory, mode);
+    const result = f.replay(output, [], { ATLAS_TEST_MUTATE_ISOLATED: mode });
+    assert.equal(result.status, 1, mode);
     const report = JSON.parse(readFileSync(resolve(output, "result.json")));
     assert.equal(report.status, "failed");
-    assert.equal(report.commit, f.commit);
-    assert.equal(report.stages.at(-1).exit_code, 7);
-    assert.equal(existsSync(resolve(output, "browsers.log")), true);
+    assert.match(report.error, /Isolated candidate source changed/, mode);
+    assert.equal(report.stages.at(-1).status, "passed");
     assert.equal(existsSync(resolve(output, "checkout")), false);
-  } finally {
-    rmSync(f.directory, { recursive: true, force: true });
+    assert.equal(report.commit, f.commit);
   }
 });
 
-test("final runner rejects configuration overrides and non-validating browser modes", () => {
-  const f = fixture();
-  try {
-    const script = resolve(f.root, "scripts/validate-browser-candidate.mjs");
-    for (const option of [
-      "-c/another/config.ts",
-      "--config=/another/config.ts",
-      "--list",
-      "--pass-with-no-tests",
-      "--ignore-snapshots",
-      "--update-snapshots",
-      "--retries=4",
-      "--repeat-each=0",
-    ]) {
-      const output = resolve(f.directory, "rejected");
-      const result = spawnSync(
-        process.execPath,
-        [script, "--artifact", f.artifact, "--output", output, "--", option],
-        { env: f.env, encoding: "utf8" },
-      );
-      assert.notEqual(result.status, 0, option);
-      assert.match(
-        result.stderr,
-        /Unsupported final-validation option|at least one iteration/,
-        option,
-      );
-      assert.equal(existsSync(output), false);
-    }
-  } finally {
-    rmSync(f.directory, { recursive: true, force: true });
-  }
-});
-
-test("isolated HEAD changes and untracked source fail candidate attribution", () => {
-  for (const mode of ["commit", "untracked"]) {
-    const f = fixture();
-    try {
-      const output = resolve(f.directory, mode);
-      const result = spawnSync(
-        process.execPath,
-        [
-          resolve(f.root, "scripts/validate-browser-candidate.mjs"),
-          "--artifact",
-          f.artifact,
-          "--output",
-          output,
-        ],
-        {
-          env: { ...f.env, ATLAS_TEST_MUTATE_ISOLATED: mode },
-          encoding: "utf8",
-        },
-      );
-      assert.notEqual(result.status, 0, mode);
-      const report = JSON.parse(readFileSync(resolve(output, "result.json")));
-      assert.equal(report.status, "failed");
-      assert.match(report.error, /Isolated candidate source changed/, mode);
-      assert.equal(report.commit, f.commit);
-    } finally {
-      rmSync(f.directory, { recursive: true, force: true });
-    }
-  }
-});
-
-test("result records the verified private artifact when a same-commit build is repackaged during copying", () => {
-  const f = fixture();
-  try {
-    const before = JSON.parse(
-      readFileSync(resolve(f.artifact, "manifest.json")),
-    );
-    const patch = resolve(f.directory, "copy-hook.cjs");
-    writeFileSync(
-      patch,
-      `const fs=require('node:fs');const path=require('node:path');const crypto=require('node:crypto');
+test("result records the verified private artifact when a same-commit build is repackaged during copying", (t) => {
+  const f = fixture(t);
+  const before = JSON.parse(
+    readFileSync(resolve(f.artifact, "manifest.json")),
+  );
+  const patch = resolve(f.directory, "copy-hook.cjs");
+  writeFileSync(
+    patch,
+    `const fs=require('node:fs');const path=require('node:path');const crypto=require('node:crypto');
 const original=fs.copyFileSync;let changed=false;
 fs.copyFileSync=function(from,to,...options){
  if(!changed&&path.dirname(from)===process.env.ATLAS_TEST_ARTIFACT&&path.basename(from)==='browser_fixture'){
-  changed=true;fs.appendFileSync(from,'# another build of same source\\n');
-  const manifestPath=path.join(path.dirname(from),'manifest.json');const manifest=JSON.parse(fs.readFileSync(manifestPath));
-  manifest.sha256.browser_fixture=crypto.createHash('sha256').update(fs.readFileSync(from)).digest('hex');fs.writeFileSync(manifestPath,JSON.stringify(manifest));
+changed=true;fs.appendFileSync(from,'# another build of same source\\n');
+const manifestPath=path.join(path.dirname(from),'manifest.json');const manifest=JSON.parse(fs.readFileSync(manifestPath));
+manifest.sha256.browser_fixture=crypto.createHash('sha256').update(fs.readFileSync(from)).digest('hex');fs.writeFileSync(manifestPath,JSON.stringify(manifest));
  }
  return original(from,to,...options);
 };require('node:module').syncBuiltinESMExports();`,
-    );
-    const output = resolve(f.directory, "repackaged");
-    const result = spawnSync(
-      process.execPath,
-      [
-        resolve(f.root, "scripts/validate-browser-candidate.mjs"),
-        "--artifact",
-        f.artifact,
-        "--output",
-        output,
-      ],
-      {
-        env: {
-          ...f.env,
-          NODE_OPTIONS: `--require=${patch}`,
-          ATLAS_TEST_ARTIFACT: f.artifact,
-        },
-        encoding: "utf8",
-      },
-    );
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    const report = JSON.parse(readFileSync(resolve(output, "result.json")));
-    const privateManifest = JSON.parse(
-      readFileSync(resolve(output, "artifact/manifest.json")),
-    );
-    assert.notEqual(
-      privateManifest.sha256.browser_fixture,
-      before.sha256.browser_fixture,
-    );
-    assert.deepEqual(report.artifact, privateManifest);
-  } finally {
-    rmSync(f.directory, { recursive: true, force: true });
-  }
+  );
+  const output = resolve(f.directory, "repackaged");
+  const result = f.replay(output, [], {
+    NODE_OPTIONS: `--require=${JSON.stringify(patch)}`,
+    ATLAS_TEST_ARTIFACT: f.artifact,
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const report = JSON.parse(readFileSync(resolve(output, "result.json")));
+  const privateManifest = JSON.parse(
+    readFileSync(resolve(output, "artifact/manifest.json")),
+  );
+  assert.notEqual(
+    privateManifest.sha256.browser_fixture,
+    before.sha256.browser_fixture,
+  );
+  assert.deepEqual(report.artifact, privateManifest);
 });
 
-test("frontend inputs that cannot be reconstructed from the pinned candidate fail clearly", () => {
-  const f = fixture();
-  try {
-    writeFileSync(
-      resolve(f.root, "web/atlas-ui/.env.local"),
-      "VITE_PREVIEW_SETTING=local-only\n",
-    );
-    const manifestPath = resolve(f.artifact, "manifest.json");
-    const manifest = JSON.parse(readFileSync(manifestPath));
-    manifest.frontend.input_sha256 = frontendInputIdentity(f.root);
-    writeFileSync(manifestPath, JSON.stringify(manifest));
-    const output = resolve(f.directory, "local-env");
-    const result = spawnSync(
-      process.execPath,
-      [
-        resolve(f.root, "scripts/validate-browser-candidate.mjs"),
-        "--artifact",
-        f.artifact,
-        "--output",
-        output,
-      ],
-      { env: f.env, encoding: "utf8" },
-    );
-    assert.notEqual(result.status, 0);
-    const report = JSON.parse(readFileSync(resolve(output, "result.json")));
-    assert.equal(report.status, "failed");
-    assert.match(report.error, /Packaged frontend inputs do not match/);
-    assert.equal(
-      readFileSync(resolve(f.root, "web/atlas-ui/.env.local"), "utf8"),
-      "VITE_PREVIEW_SETTING=local-only\n",
-    );
-    assert.equal(existsSync(resolve(output, "checkout")), false);
-  } finally {
-    rmSync(f.directory, { recursive: true, force: true });
-  }
+test("frontend inputs that cannot be reconstructed from the pinned candidate fail clearly", (t) => {
+  const f = fixture(t);
+  writeFileSync(
+    resolve(f.root, "web/atlas-ui/.env.local"),
+    "VITE_PREVIEW_SETTING=local-only\n",
+  );
+  const manifestPath = resolve(f.artifact, "manifest.json");
+  const manifest = JSON.parse(readFileSync(manifestPath));
+  manifest.frontend.input_sha256 = frontendInputIdentity(f.root);
+  writeFileSync(manifestPath, JSON.stringify(manifest));
+  const output = resolve(f.directory, "local-env");
+  const result = f.replay(output);
+  assert.equal(result.status, 1);
+  const report = JSON.parse(readFileSync(resolve(output, "result.json")));
+  assert.equal(report.status, "failed");
+  assert.match(report.error, /Packaged frontend inputs do not match/);
+  assert.equal(report.stages.some(({ name }) => name === "dependencies"), false);
+  assert.equal(
+    readFileSync(resolve(f.root, "web/atlas-ui/.env.local"), "utf8"),
+    "VITE_PREVIEW_SETTING=local-only\n",
+  );
+  assert.equal(existsSync(resolve(output, "checkout")), false);
 });
 
-test("interrupting the runner cleans its owned command and retains interrupted evidence", () => {
-  const f = fixture();
-  try {
-    const output = resolve(f.directory, "interrupt");
-    const pidFile = resolve(f.directory, "child.pid");
-    const result = spawnSync(
-      process.execPath,
-      [
-        resolve(f.root, "scripts/validate-browser-candidate.mjs"),
-        "--artifact",
-        f.artifact,
-        "--output",
-        output,
-      ],
-      {
-        env: {
-          ...f.env,
-          ATLAS_TEST_INTERRUPT: "1",
-          ATLAS_TEST_CHILD_PID_FILE: pidFile,
-        },
-        encoding: "utf8",
-        timeout: 15000,
-      },
-    );
-    assert.equal(result.status, 130, result.stdout + result.stderr);
-    const report = JSON.parse(readFileSync(resolve(output, "result.json")));
-    assert.equal(report.status, "interrupted");
-    assert.equal(report.stages.at(-1).status, "interrupted");
-    const pid = Number(readFileSync(pidFile, "utf8"));
-    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
-    assert.equal(existsSync(resolve(output, "checkout")), false);
-  } finally {
-    rmSync(f.directory, { recursive: true, force: true });
-  }
+test("interrupting the runner cleans its owned command and retains interrupted evidence", (t) => {
+  const f = fixture(t);
+  const output = resolve(f.directory, "interrupt");
+  const pidFile = resolve(f.directory, "child.pid");
+  const result = f.replay(output, [], {
+    ATLAS_TEST_INTERRUPT: "1",
+    ATLAS_TEST_CHILD_PID_FILE: pidFile,
+  });
+  assert.equal(result.status, 130, result.stdout + result.stderr);
+  const report = JSON.parse(readFileSync(resolve(output, "result.json")));
+  assert.equal(report.status, "interrupted");
+  assert.equal(report.stages.at(-1).status, "interrupted");
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+  assert.equal(existsSync(resolve(output, "checkout")), false);
 });
 
 function prepareNormalCommand(f) {
@@ -530,74 +422,71 @@ build) mkdir -p target/debug/examples; printf '#!/bin/sh\\nexit 0\\n' > target/d
 }
 
 for (const fail of [false, true])
-  test(`normal browser command composes verified UI, packaging and isolation${fail ? " on failure" : ""}`, () => {
-    const f = fixture();
-    try {
-      prepareNormalCommand(f);
-      const output = resolve(f.directory, "normal");
-      const result = spawnSync(
-        process.execPath,
-        [
-          resolve(f.root, "scripts/validate-browser.mjs"),
-          "--offline",
-          "--output",
-          output,
-          "--",
-          "--project=phone-webkit",
-        ],
-        {
-          cwd: f.root,
-          env: { ...f.env, ...(fail ? { ATLAS_TEST_FAIL: "1" } : {}) },
-          encoding: "utf8",
-          timeout: 15000,
-        },
-      );
-      assert.equal(result.status, fail ? 1 : 0, result.stdout + result.stderr);
-      assert.match(result.stderr, /Reusing verified frontend bundle/);
-      const report = JSON.parse(readFileSync(resolve(output, "result.json")));
-      assert.equal(report.commit, f.commit);
-      assert.equal(report.status, fail ? "failed" : "passed");
-      assert.equal(existsSync(resolve(output, "checkout")), false);
-      assert.deepEqual(
-        readdirSync(resolve(f.root, "scratch/browser-packages")),
-        [],
-      );
-      assert.equal(
-        existsSync(resolve(f.root, "web/atlas-ui/node_modules")),
-        false,
-      );
-    } finally {
-      rmSync(f.directory, { recursive: true, force: true });
-    }
+  test(`normal browser command composes verified UI, packaging and isolation${fail ? " on failure" : ""}`, (t) => {
+    const f = fixture(t);
+    prepareNormalCommand(f);
+    const output = resolve(f.directory, "normal");
+    const result = spawnSync(
+      process.execPath,
+      [
+        resolve(f.root, "scripts/validate-browser.mjs"),
+        "--offline",
+        "--output",
+        output,
+        "--",
+        "--project=phone-webkit",
+      ],
+      {
+        cwd: f.root,
+        env: { ...f.env, ...(fail ? { ATLAS_TEST_FAIL: "1" } : {}) },
+        encoding: "utf8",
+        timeout: 15000,
+      },
+    );
+    assert.equal(result.status, fail ? 1 : 0, result.stdout + result.stderr);
+    assert.match(result.stderr, /Reusing verified frontend bundle/);
+    const report = JSON.parse(readFileSync(resolve(output, "result.json")));
+    assert.equal(report.commit, f.commit);
+    assert.equal(report.status, fail ? "failed" : "passed");
+    assert.deepEqual(
+      report.stages.find(({ name }) => name === "dependencies").command,
+      ["npm", "ci", "--offline"],
+    );
+    assert.equal(report.stages.at(-1).exit_code, fail ? 7 : 0);
+    assert.equal(existsSync(resolve(output, "checkout")), false);
+    assert.deepEqual(
+      readdirSync(resolve(f.root, "scratch/browser-packages")),
+      [],
+    );
+    assert.equal(
+      existsSync(resolve(f.root, "web/atlas-ui/node_modules")),
+      false,
+    );
   });
 
-test("normal browser command rejects dirty source and replay overrides before building", () => {
-  const f = fixture();
-  try {
-    prepareNormalCommand(f);
-    const script = resolve(f.root, "scripts/validate-browser.mjs");
-    for (const args of [
-      ["--artifact", f.artifact],
-      ["--commit", "HEAD"],
-    ]) {
-      const result = spawnSync(process.execPath, [script, ...args], {
-        cwd: f.root,
-        env: f.env,
-        encoding: "utf8",
-      });
-      assert.notEqual(result.status, 0);
-      assert.match(result.stderr, /replay/);
-    }
-    writeFileSync(resolve(f.root, "uncommitted"), "dirty");
-    const result = spawnSync(process.execPath, [script], {
+test("normal browser command rejects dirty source and replay overrides before building", (t) => {
+  const f = fixture(t);
+  prepareNormalCommand(f);
+  const script = resolve(f.root, "scripts/validate-browser.mjs");
+  for (const args of [
+    ["--artifact", f.artifact],
+    ["--commit", "HEAD"],
+  ]) {
+    const result = spawnSync(process.execPath, [script, ...args], {
       cwd: f.root,
       env: f.env,
       encoding: "utf8",
     });
-    assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /Commit source changes/);
-    assert.equal(existsSync(resolve(f.root, "target")), false);
-  } finally {
-    rmSync(f.directory, { recursive: true, force: true });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /replay/);
   }
+  writeFileSync(resolve(f.root, "uncommitted"), "dirty");
+  const result = spawnSync(process.execPath, [script], {
+    cwd: f.root,
+    env: f.env,
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Commit source changes/);
+  assert.equal(existsSync(resolve(f.root, "target")), false);
 });

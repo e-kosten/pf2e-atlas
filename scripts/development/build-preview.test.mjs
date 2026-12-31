@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -124,6 +123,7 @@ if(kind==='npm'){
     );
   }
   execFileSync("git", ["init", "--quiet", root]);
+  execFileSync("git", ["-C", root, "config", "commit.gpgsign", "false"]);
   execFileSync("git", ["-C", root, "add", "."]);
   execFileSync("git", [
     "-C",
@@ -156,6 +156,8 @@ if(kind==='npm'){
           env: {
             ...process.env,
             PATH: `${resolve(root, "fake-bin")}:${process.env.PATH}`,
+            ATLAS_BUILD_TEST_MUTATE: "",
+            ATLAS_BUILD_TEST_COMMIT: "",
             ...extra,
           },
         },
@@ -232,7 +234,7 @@ test("source mutation during a build refuses a new receipt before refresh", (t) 
   success(f.build());
   const receipt = f.receipt();
   const changed = f.build({ ATLAS_BUILD_TEST_MUTATE: "1" });
-  assert.notEqual(changed.status, 0);
+  assert.equal(changed.status, 1, changed.stderr);
   assert.match(changed.stderr, /changed during the build/);
   assert.equal(f.receipt(), receipt);
 });
@@ -241,6 +243,7 @@ test("a logical commit with unchanged inputs does not invalidate compilation", (
   const f = fixture(t);
   success(f.build({ ATLAS_BUILD_TEST_COMMIT: "1" }));
   const source = JSON.parse(f.receipt()).source;
+  assert.match(source.observed_start.input_sha256, /^[a-f0-9]{64}$/);
   assert.notEqual(source.observed_start.commit, source.observed_finish.commit);
   assert.equal(
     source.observed_start.input_sha256,
@@ -259,7 +262,7 @@ test("explicit release builds reuse the UI and retain separate, accurate profile
   assert.equal(
     release.binary_sha256,
     createHash("sha256")
-      .update(readFileSync(resolve(f.root, "target/release/atlas")))
+      .update("fixture executable optimized")
       .digest("hex"),
   );
   assert.equal(f.receipt(), dev);
@@ -274,7 +277,7 @@ test("unsupported or ambiguous build profiles fail before compilation", (t) => {
     ["--profile", "dev", "--profile", "release"],
   ]) {
     const result = f.build({}, args);
-    assert.notEqual(result.status, 0);
+    assert.equal(result.status, 1, result.stderr);
     assert.match(result.stderr, /Expected --profile dev or release/);
     assert.equal(existsSync(resolve(f.root, ".atlas/calls")), false);
   }

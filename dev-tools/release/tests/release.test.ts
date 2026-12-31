@@ -35,12 +35,19 @@ test('assembly binds both desktop installers to their CLI archives, source and t
     const installer = path.join(dist, windowsInstaller);
     for (const asset of [dmg, macCli, windowsCli, installer]) writeFileSync(asset, path.basename(asset));
     writeJson(`${dmg}.receipt.json`, { tag, commit, archive: await sha256(macCli), dmg: await sha256(dmg) });
-    const check = (release = tag) => spawnSync(process.execPath, [command('verify-desktop-receipt'), release, commit, dist], { encoding: 'utf8' });
-    assert.match(check().stderr, /\.exe\.receipt\.json/);
+    const check = (release = tag, source = commit) =>
+      spawnSync(process.execPath, [command('verify-desktop-receipt'), release, source, dist], { encoding: 'utf8' });
+    const refused = (error: RegExp, release = tag, source = commit) => {
+      const result = check(release, source);
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, error);
+    };
+    refused(/\.exe\.receipt\.json/);
     writeJson(`${installer}.receipt.json`, { tag, commit, archive: await sha256(windowsCli), installer: await sha256(installer) });
     const verified = check();
     assert.equal(verified.status, 0, verified.stderr);
-    assert.match(check('v8.9.0').stderr, /Desktop build receipt for .*\.dmg does not match/);
+    refused(/Desktop build receipt for .*\.dmg does not match/, 'v8.9.0');
+    refused(/Desktop build receipt for .*\.dmg does not match/, tag, 'b'.repeat(40));
     for (const [file, error] of [
       [dmg, /Desktop build receipt for .*\.dmg does not match/],
       [macCli, /Desktop build receipt for .*\.dmg does not match/],
@@ -48,7 +55,7 @@ test('assembly binds both desktop installers to their CLI archives, source and t
       [windowsCli, /Desktop build receipt for .*\.exe does not match/],
     ] as const) {
       writeFileSync(file, 'substituted bytes');
-      assert.match(check().stderr, error);
+      refused(error);
       writeFileSync(file, path.basename(file));
     }
   }
@@ -71,14 +78,14 @@ test('manifest and checksums cover supported packages and release extras determi
     .flatMap((name) => [name + '.transition.json', name + '.transition.json.sig'])];
   for (const tag of [rcTag, 'v9.9.9', 'v9.9.9-nightly.20261115092300.gabcdef123456']) {
     const dist = temporary(t);
-    for (const item of bothPackages) writeFileSync(path.join(dist, item.name), item.target);
+    for (const item of bothPackages) writeFileSync(path.join(dist, item.name), item.name);
     for (const name of common) writeFileSync(path.join(dist, name), 'installer\n');
     writeFileSync(path.join(dist, 'extra.txt'), 'CI output');
     if (tag !== rcTag) await writeUpdaterFixture(dist, tag);
     await generateManifest(tag, dist);
     const manifestText = readFileSync(path.join(dist, 'atlas-release-manifest.json'), 'utf8');
     const manifest = object(readJson(path.join(dist, 'atlas-release-manifest.json')));
-    const expectedAssets = bothPackages.map((item) => ({ ...item, sha256: createHash('sha256').update(item.target).digest('hex') }));
+    const expectedAssets = bothPackages.map((item) => ({ ...item, sha256: createHash('sha256').update(item.name).digest('hex') }));
     assert.equal(manifest.version, tag);
     assert.deepEqual(manifest.assets, expectedAssets);
     assert.ok(manifestText.indexOf('"arch"') < manifestText.indexOf('"target"'));
@@ -179,17 +186,17 @@ test('notice CLI validates upstream notices and includes their source attributio
   mkdirSync(path.dirname(bigramNotice), { recursive: true });
   writeFileSync(bigramNotice, 'Bundled English novel bigram counts notice\n');
   const output = path.join(root, 'target/notices/THIRD-PARTY-NOTICES.md');
+  const generate = () => spawnSync(process.execPath, [path.join(modules, 'cli/generate-notices.js'), '--output', output],
+      { cwd: root, encoding: 'utf8', env: { ...process.env, CARGO_NET_OFFLINE: 'true' } });
   for (const empty of [false, true]) {
     if (empty) writeFileSync(notice, ' \n\t');
-    const result = spawnSync(process.execPath, [path.join(modules, 'cli/generate-notices.js'), '--output', output],
-      { cwd: root, encoding: 'utf8', env: { ...process.env, CARGO_NET_OFFLINE: 'true' } });
+    const result = generate();
     assert.equal(result.status, 1, result.stderr);
     assert.match(result.stderr, empty ? /PF2e notices are empty/ : /ENOENT.*third-party-notices.txt/);
     assert.equal(existsSync(output), false);
   }
   writeFileSync(notice, `Source commit: ${noticeFixturePin.commit} (PF2e ${noticeFixturePin.systemVersion})\n`);
-  const result = spawnSync(process.execPath, [path.join(modules, 'cli/generate-notices.js'), '--output', output],
-    { cwd: root, encoding: 'utf8', env: { ...process.env, CARGO_NET_OFFLINE: 'true' } });
+  const result = generate();
   assert.equal(result.status, 0, result.stderr);
   const artifact = readFileSync(output, 'utf8');
   assert.ok(artifact.includes(`Source commit: ${noticeFixturePin.commit} (PF2e ${noticeFixturePin.systemVersion})`));
@@ -218,11 +225,12 @@ test('ZIP names are inspected without extraction; malformed ZIP fails', async (t
   const root = temporary(t), file = path.join(root, 'with spaces.zip');
   await writeZip(file, { 'atlas/name with spaces': 'contents', 'atlas/é.txt': 'text' });
   assert.deepEqual(await archiveEntries(file), ['atlas/name with spaces', 'atlas/é.txt']);
+  assert.equal(existsSync(path.join(root, 'atlas')), false);
   writeFileSync(file, 'not a ZIP');
   await assert.rejects(archiveEntries(file));
 });
 
-test('asset checks reject missing metadata, bad hashes, runtime data in archives and loose files', async (t) => {
+async function validRelease(t: TestContext) {
   const root = temporary(t), dist = path.join(root, 'dist'); mkdirSync(dist);
   const archiveRoot = path.join(root, 'atlas'); mkdirSync(archiveRoot); writeFileSync(path.join(archiveRoot, 'atlas'), 'stub');
   writeFileSync(path.join(archiveRoot, 'THIRD-PARTY-NOTICES.md'), 'fixture\n');
@@ -237,6 +245,11 @@ test('asset checks reject missing metadata, bad hashes, runtime data in archives
   writeFileSync(installer, 'verified installer');
   await generateManifest(rcTag, dist);
   await validateAssets(dist, rcTag);
+  return { root, dist, archiveRoot, installer };
+}
+
+test('asset checks reject missing metadata, bad hashes, runtime data in archives and loose files', async (t) => {
+  const { root, dist, archiveRoot, installer } = await validRelease(t);
   await assert.rejects(validateAssets(dist, 'v9.9.9-rc.2'), /version mismatch/i);
   for (const tag of ['v9.9.9', 'v9.9.9-nightly.20261115092300.gabcdef123456']) {
     const missing = temporary(t);
@@ -265,34 +278,34 @@ test('asset checks reject missing metadata, bad hashes, runtime data in archives
   writeFileSync(sumFile, sums + sums.split('\n').find((line) => line.endsWith(macosDmg)) + '\n');
   await assert.rejects(validateAssets(dist, rcTag), /checksum metadata mismatch for .*\.dmg/);
   writeFileSync(sumFile, sums + '0'.repeat(64) + '  extra.txt\n');
-  await assert.rejects(validateAssets(dist, rcTag));
+  await assert.rejects(validateAssets(dist, rcTag), /checksum metadata mismatch for extra\.txt/);
   writeFileSync(sumFile, sums.replace(/^.*  atlas-installer\.sh\n/m, ''));
-  await assert.rejects(validateAssets(dist, rcTag));
+  await assert.rejects(validateAssets(dist, rcTag), /checksum metadata mismatch for atlas-installer\.sh/);
   writeFileSync(sumFile, sums);
   const bad = path.join(root, 'bad');
-  async function reset(): Promise<void> { rmSync(bad, { recursive: true, force: true }); cpSync(dist, bad, { recursive: true }); }
-  await reset(); await fixture(['remove-target', path.join(bad, 'atlas-release-manifest.json')]);
+  function reset(): void { rmSync(bad, { recursive: true, force: true }); cpSync(dist, bad, { recursive: true }); }
+  reset(); await fixture(['remove-target', path.join(bad, 'atlas-release-manifest.json')]);
   await assert.rejects(validateAssets(bad, rcTag), /missing required target/);
-  await reset(); await fixture(['bad-manifest-checksum', path.join(bad, 'atlas-release-manifest.json')]);
+  reset(); await fixture(['bad-manifest-checksum', path.join(bad, 'atlas-release-manifest.json')]);
   await assert.rejects(validateAssets(bad, rcTag), /checksum metadata mismatch/);
-  await reset(); writeJson(path.join(bad, 'dist-manifest.json'), { artifacts: { 'missing.zip': { kind: 'executable-zip' } } });
+  reset(); writeJson(path.join(bad, 'dist-manifest.json'), { artifacts: { 'missing.zip': { kind: 'executable-zip' } } });
   await assert.rejects(validateAssets(bad, rcTag), /references missing asset/);
-  await reset(); await fixture(['bad-zip', path.join(bad, 'atlas-cli-x86_64-pc-windows-msvc.zip')]);
+  reset(); await fixture(['bad-zip', path.join(bad, 'atlas-cli-x86_64-pc-windows-msvc.zip')]);
   await generateManifest(rcTag, bad); // Hashes must pass before testing archive contents.
   await assert.rejects(validateAssets(bad, rcTag), /release archive contains runtime data.*zip/);
-  await reset(); writeFileSync(path.join(archiveRoot, 'model.onnx'), 'forbidden');
+  reset(); writeFileSync(path.join(archiveRoot, 'model.onnx'), 'forbidden');
   await fixture(['unix-archive', path.join(bad, 'atlas-cli-aarch64-apple-darwin.tar.xz'), archiveRoot]);
   await generateManifest(rcTag, bad);
   await assert.rejects(validateAssets(bad, rcTag), /release archive contains runtime data.*model.onnx/);
-  await reset(); writeFileSync(path.join(bad, 'pf2e-index.sqlite'), 'forbidden');
+  reset(); writeFileSync(path.join(bad, 'pf2e-index.sqlite'), 'forbidden');
   await assert.rejects(validateAssets(bad, rcTag), /release assets contain runtime data/);
-  await reset(); writeFileSync(path.join(bad, 'THIRD-PARTY-NOTICES.md'), 'stale');
+  reset(); writeFileSync(path.join(bad, 'THIRD-PARTY-NOTICES.md'), 'stale');
   await assert.rejects(validateAssets(bad, rcTag), /checksum metadata mismatch for THIRD-PARTY-NOTICES/);
-  await reset();
+  reset();
   await writeZip(path.join(bad, 'atlas-cli-x86_64-pc-windows-msvc.zip'), { 'atlas/atlas.exe': 'stub' });
   await generateManifest(rcTag, bad);
   await assert.rejects(validateAssets(bad, rcTag), /release archive is missing THIRD-PARTY-NOTICES/);
-  await reset();
+  reset();
   await writeZip(path.join(bad, 'atlas-cli-only-x86_64-pc-windows-msvc.zip'), {
     'atlas/atlas.exe': 'stub', 'atlas/THIRD-PARTY-NOTICES.md': 'fixture', ...windowsRuntimeFixture('wrong-directory'),
   });
@@ -319,7 +332,9 @@ test('CLI-only staging preserves cargo-dist archive contents and merges distinct
   await stageCliOnly(target, dist, extra);
   assert.equal(readFileSync(path.join(dist, renamed), 'utf8'), 'CLI-only binary archive');
   assert.equal(existsSync(path.join(dist, original)), false);
-  assert.equal(readFileSync(path.join(dist, `${renamed}.sha256`), 'utf8'), `${await sha256(path.join(dist, renamed))}  ${renamed}\n`);
+  assert.equal(existsSync(path.join(dist, `${original}.sha256`)), false);
+  const digest = createHash('sha256').update('CLI-only binary archive').digest('hex');
+  assert.equal(readFileSync(path.join(dist, `${renamed}.sha256`), 'utf8'), `${digest}  ${renamed}\n`);
   writeFileSync(path.join(dist, original), 'full binary archive');
   const full = path.join(dist, 'full.json');
   writeJson(full, { artifacts: { [original]: { kind: 'executable-zip', name: original } },
@@ -340,15 +355,15 @@ test('CLI-only staging preserves cargo-dist archive contents and merges distinct
 });
 
 test('asset validation requires one correctly named package per variant and legacy-compatible ordering', async (t) => {
-  const dist = temporary(t);
-  for (const variant of variants) for (const target of Object.keys(targets)) {
-    writeFileSync(path.join(dist, archiveName(target, variant)), 'stub');
-  }
-  for (const name of [macosDmg, windowsInstaller, 'atlas-installer.sh', 'atlas-installer.ps1', 'THIRD-PARTY-NOTICES.md', 'dist-manifest.json']) writeFileSync(path.join(dist, name), '{}');
-  await generateManifest(rcTag, dist);
+  const { dist } = await validRelease(t);
   const file = path.join(dist, 'atlas-release-manifest.json');
   const manifest = object(readJson(file));
   const assets = manifest.assets as import('../src/release-data.js').Json[];
+  const original = assets[0];
+  assets[0] = { ...object(original), name: 'unrelated.tar.xz' };
+  writeJson(file, manifest);
+  await assert.rejects(validateAssets(dist, rcTag), /missing required target asset/);
+  assets[0] = original;
   assets.push(assets[0]); writeJson(file, manifest);
   await assert.rejects(validateAssets(dist, rcTag), /duplicates/);
   assets.pop(); assets.reverse(); writeJson(file, manifest);

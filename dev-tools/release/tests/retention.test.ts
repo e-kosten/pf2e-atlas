@@ -76,7 +76,9 @@ test('protects unresolved nightlies while independently assessing release candid
 test('rolls back to the outgoing verified pointer and preserves the pair on interrupted retries', () => {
   const [a, b, c] = nightlies.map(({ tag_name }) => tag_name);
   assert.equal(previousNightly(b, a), a);
-  assert.equal(previousNightly(b, b, nightlyLink(a)), a);
+  const outgoing = '[Dated release notes and checksums](https://github.com/e-kosten/pf2e-atlas/releases/tag/nightly/20261001000000.gabcdef123456)';
+  assert.equal(nightlyLink(a), outgoing);
+  assert.equal(previousNightly(b, b, outgoing), a);
   assert.equal(previousNightly(b, b, nightlyLink(b) + '\n' + nightlyLink(a, true)), a);
   assert.equal(previousNightly(c, b, nightlyLink(a)), b);
   assert.equal(previousNightly(b, undefined, nightlyLink(a)), undefined);
@@ -96,20 +98,36 @@ test('loads both release pages and refuses malformed pins or inventory', (t) => 
   const profiles = (entry: object) => ({ 'bge-base': entry, embeddinggemma: entry });
   files('dev-tools/release/retention-holds.json', []);
   files('scripts/validation/schema-42-predecessor.json', pinned);
-  files('scripts/validation/embedding-baseline.json', profiles(pinned));
+  files('scripts/validation/embedding-baseline.json', profiles({ tag: nightlies[1].tag_name }));
   files('scripts/validation/embedding-fixtures-v2.json', Object.fromEntries(Object.keys(targets)
-    .map((target) => [target, profiles({ workspace: pinned, numerical: pinned })])));
-  files('crates/atlas-runtime/embedding-seeds.json', { profiles: profiles({ base: pinned }) });
+    .map((target) => [target, profiles({ workspace: { tag: nightlies[2].tag_name }, numerical: { tag: nightlies[3].tag_name } })])));
+  files('crates/atlas-runtime/embedding-seeds.json', { profiles: profiles({ base: { tag: nightlies[4].tag_name }, delta: { asset: { tag: nightlies[5].tag_name } } }) });
   const run = (program: string, args: string[]) => {
     assert.equal(program, 'gh');
-    if (args[0] === 'release') return current + '\n';
+    if (args[0] === 'release') {
+      assert.deepEqual(args, ['release', 'download', 'nightly/latest', '--pattern', 'nightly-version.txt', '--output', '-']);
+      return current + '\n';
+    }
     assert.deepEqual(args, ['api', '--paginate', '--slurp', 'repos/{owner}/{repo}/releases?per_page=100']);
     return JSON.stringify([[channel(nightlyLink(current) + '\n' + nightlyLink(previous, true)), ...nightlies.slice(0, 3)],
       nightlies.slice(3)]);
   };
   const report = collectRetentionReport(root, run);
   assert.equal(report.entries.length, 13);
-  assert.match(report.entries.find(({ id }) => id === held.id)?.reason ?? '', /Pinned by/);
+  assert.deepEqual(report.warnings, []);
+  for (const [index, source] of [
+    'scripts/validation/schema-42-predecessor.json', 'scripts/validation/embedding-baseline.json',
+    'scripts/validation/embedding-fixtures-v2.json', 'scripts/validation/embedding-fixtures-v2.json',
+    'crates/atlas-runtime/embedding-seeds.json', 'crates/atlas-runtime/embedding-seeds.json',
+  ].entries()) {
+    assert.equal(report.entries.find(({ id }) => id === nightlies[index].id)?.reason, 'Pinned by ' + source);
+  }
+  const unavailable = collectRetentionReport(root, (program, args) => {
+    if (args[0] === 'release') throw new Error('download failed');
+    return run(program, args);
+  });
+  assert.match(unavailable.warnings.join(' '), /could not be reconciled/);
+  assert.deepEqual(statuses(unavailable), []);
   assert.throws(() => collectRetentionReport(root, () => { throw new Error('GitHub API error'); }), /GitHub API error/);
   assert.throws(() => retentionReport([build(current, -1, now.toISOString())], current, new Map(), now),
     /Invalid identity or status/);

@@ -146,9 +146,10 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
   assert.equal(changes.mappingChanges[0].before.status, "missing");
   assert.equal(changes.mappingChanges[0].after.status, "present");
   assert.equal(changes.mappings[0].uses, 1);
-  assert.deepEqual(compare(after, after).links, []);
-  assert.deepEqual(compare(after, after).expressions, []);
-  assert.deepEqual(compare(after, after).mappingChanges, []);
+  const unchanged = compare(after, after);
+  assert.deepEqual(unchanged.links, []);
+  assert.deepEqual(unchanged.expressions, []);
+  assert.deepEqual(unchanged.mappingChanges, []);
 
   record.run(
     3,
@@ -161,7 +162,10 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
   );
   const competitor = compare(after, snapshot("competitor"));
   assert.deepEqual(competitor.links, []);
-  assert.equal(competitor.mappingChanges[0].after.candidates.length, 2);
+  assert.deepEqual(
+    competitor.mappingChanges[0].after.candidates.map(({ key }) => key).sort(),
+    ["classfeatures:shield-block", key],
+  );
 
   const spell = "spells-srd:sxQZ6yqTn0czJxVd";
   record.run(
@@ -261,9 +265,12 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     ].sort(),
   );
   db.exec("DELETE FROM progression_edges");
-  assert.ok(spellMappings().every(({ uses }) => uses === 0));
+  assert.deepEqual(spellMappings().map(({ uses }) => uses), [0, 0]);
   db.exec("UPDATE records SET source_type = 'feat' WHERE record_id = 8");
-  assert.ok(spellMappings().every(({ status }) => status === "ineligible"));
+  assert.deepEqual(
+    spellMappings().map(({ status }) => status),
+    ["ineligible", "ineligible"],
+  );
 
   const deity = "deities:example";
   record.run(

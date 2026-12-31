@@ -7,7 +7,6 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
-  readdirSync,
   writeFileSync,
 } from "node:fs";
 import { resolve, dirname } from "node:path";
@@ -47,6 +46,7 @@ if(args[1]==='init'){
  fs.writeFileSync(process.env.MUTABLE_APP,'#!/bin/sh\\nexit 91\\n');
 }else if(args[1]==='publish'){
  fs.appendFileSync(process.env.MAINTENANCE_LOG,JSON.stringify({index:get('--index'),binary:get('--binary'),profile:get('--build-profile'),commit:get('--build-commit')})+'\\n');
+ if(fs.readFileSync(get('--index'),'utf8')!=='upgraded controlled seed22')process.exit(95);
  if(process.env.FAIL_PUBLICATION)process.exit(17);
  if(crypto.createHash('sha256').update(fs.readFileSync(get('--binary'))).digest('hex')!==process.env.EXPECTED_APP_SHA)process.exit(92);
  const store=get('--store');fs.mkdirSync(path.join(store,'versions/new'),{recursive:true});fs.copyFileSync(get('--binary'),path.join(store,'versions/new/atlas'));
@@ -66,7 +66,7 @@ if(args[1]==='init'){
   const app = f.put(
     profile === "release" ? "target/release/atlas" : "target/debug/atlas",
     `#!${process.execPath}
-const fs=require('node:fs'),args=process.argv.slice(2);if(args[0]!=='setup')process.exit(94);const index=args[args.indexOf('--index')+1];fs.writeFileSync(index,'upgraded controlled seed22');
+const fs=require('node:fs'),args=process.argv.slice(2);if(args[0]!=='setup'||!args.includes('--offline'))process.exit(94);const index=args[args.indexOf('--index')+1];fs.writeFileSync(index,'upgraded controlled seed22');
 `,
   );
   chmodSync(app, 0o755);
@@ -119,7 +119,7 @@ for (const profile of ["dev", "release"])
             CALLER_SOURCE: resolve(f.root, "crates/atlas-dev/src/main.rs"),
             CALLER_RUNNER: resolve(f.root, "scripts/validation/run-check.mjs"),
             EXPECTED_APP_SHA: f.sha,
-            ...(fail ? { FAIL_PUBLICATION: "1" } : {}),
+            FAIL_PUBLICATION: fail ? "1" : "",
           },
           encoding: "utf8",
           timeout: 10000,
@@ -151,21 +151,25 @@ for (const profile of ["dev", "release"])
         );
     });
 
-test("maintenance defaults to release and never silently publishes the available dev build", (t) => {
-  const f = prepare(t);
+function assertRefused(f, reason) {
   const result = spawnSync(
     process.execPath,
     ["scripts/development/shared-refresh.mjs"],
     { cwd: f.root, env: process.env, encoding: "utf8" },
   );
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /release build receipt missing/);
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, reason);
   assert.match(result.stderr, /dev-build --profile release/);
   assert.equal(
     JSON.parse(readFileSync(resolve(f.store, "current.json"))).baseline,
     "seed",
   );
   assert.equal(existsSync(f.log), false);
+}
+
+test("maintenance defaults to release and never silently publishes the available dev build", (t) => {
+  const f = prepare(t);
+  assertRefused(f, /release build receipt missing/);
 });
 
 test("maintenance rejects a receipt for another build profile", (t) => {
@@ -174,16 +178,5 @@ test("maintenance rejects a receipt for another build profile", (t) => {
   const receipt = JSON.parse(readFileSync(path, "utf8"));
   receipt.profile = "dev";
   writeFileSync(path, JSON.stringify(receipt));
-  const result = spawnSync(
-    process.execPath,
-    ["scripts/development/shared-refresh.mjs"],
-    { cwd: f.root, env: process.env, encoding: "utf8" },
-  );
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /clean release build provenance required/);
-  assert.equal(
-    JSON.parse(readFileSync(resolve(f.store, "current.json"))).baseline,
-    "seed",
-  );
-  assert.equal(existsSync(f.log), false);
+  assertRefused(f, /clean release build provenance required/);
 });

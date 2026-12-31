@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,8 +16,8 @@ test("nightly, RC and stable tags map to numeric macOS versions", () => {
     assert.equal(config.bundle.macOS.bundleVersion, "12345678901");
     assert.equal(config.bundle.macOS.signingIdentity, "-");
   }
-  assert.throws(() => releaseConfig("v1.2.3-nightly.20261113000000.g000000000000", sha, "1", "/tmp"));
-  assert.throws(() => releaseConfig("v1.2.3", sha, "attempt.1", "/tmp"));
+  assert.throws(() => releaseConfig("v1.2.3-nightly.20261113000000.g000000000000", sha, "1", "/tmp"), /does not match the source commit/);
+  assert.throws(() => releaseConfig("v1.2.3", sha, "attempt.1", "/tmp"), /numeric build ID/);
 });
 
 test("the Windows installer template tracks the locked Tauri CLI", () => {
@@ -48,6 +48,8 @@ test("background smoke refuses unsupported cases and unverified bundles before l
 
       const unsupportedBinary = script("./smoke-bundle-receipt.mjs", bundle);
       assert.equal(unsupportedBinary.status, 1);
+      const receiptPath = `${bundle}.smoke.json`;
+      assert.equal(existsSync(receiptPath), false);
       const host = spawnSync("/usr/bin/clang", ["-x", "c", "-o", join(binaries, "atlas-desktop"), "-"], {
         encoding: "utf8",
         input: [
@@ -59,6 +61,10 @@ test("background smoke refuses unsupported cases and unverified bundles before l
       assert.equal(host.status, 0, host.stderr);
       const receipt = script("./smoke-bundle-receipt.mjs", bundle);
       assert.equal(receipt.status, 0, receipt.stderr);
+      const { executables } = JSON.parse(readFileSync(receiptPath, "utf8"));
+      for (const name of ["atlas", "atlas-desktop"]) {
+        assert.match(executables[name], /^[a-f0-9]{64}$/);
+      }
       const unsupported = smoke("history");
       assert.equal(unsupported.status, 1);
       assert.match(unsupported.stderr, /unsupported background smoke scenario/);

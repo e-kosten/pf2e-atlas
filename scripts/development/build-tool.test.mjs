@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
-  chmodSync,
   copyFileSync,
   mkdirSync,
   readFileSync,
@@ -10,13 +9,13 @@ import {
 } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fixture } from "./test-fixtures.mjs";
-import { digest } from "./preflight.mjs";
+import { createHash } from "node:crypto";
 
-for (const mode of [
-  "publish",
-  "source-drift",
-  "build-failure",
-  "bad-capabilities",
+for (const [mode, expectedStatus] of [
+  ["publish", 0],
+  ["source-drift", 78],
+  ["build-failure", 31],
+  ["bad-capabilities", 1],
 ])
   test(`retained-tool builder: ${mode}`, (t) => {
     const f = fixture(t);
@@ -56,17 +55,7 @@ for (const mode of [
         timeout: 10000,
       },
     );
-    assert.equal(
-      result.status,
-      mode === "publish"
-        ? 0
-        : mode === "source-drift"
-          ? 78
-          : mode === "build-failure"
-            ? 31
-            : 1,
-      result.stderr,
-    );
+    assert.equal(result.status, expectedStatus, result.stderr);
     assert.deepEqual(
       readFileSync(f.tool),
       override,
@@ -74,7 +63,8 @@ for (const mode of [
     );
     if (mode === "publish") {
       const receipt = JSON.parse(readFileSync(destination + ".json"));
-      assert.equal(receipt.binary_sha256, digest(readFileSync(destination)));
+      assert.deepEqual(readFileSync(destination), override);
+      assert.equal(receipt.binary_sha256, createHash("sha256").update(override).digest("hex"));
       assert.equal(receipt.capabilities.workspace_schema_version, 22);
       assert.match(receipt.toolchain, /1.95.0/);
     } else {
