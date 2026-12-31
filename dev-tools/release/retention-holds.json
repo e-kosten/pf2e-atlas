@@ -1,1 +1,7 @@
-[]
+[
+  {
+    "tag": "nightly/20261123213244.g4e2fbbf86d52",
+    "reason": "The Windows upgrade rehearsal needs this installer to test upgrades from before the draft guard.",
+    "remove_when": "desktop/qualify-windows.ps1 no longer downloads this installer"
+  }
+]
