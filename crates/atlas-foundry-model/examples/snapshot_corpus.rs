@@ -81,13 +81,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
     }
     println!("{}", serde_json::to_string_pretty(&counts)?);
+    // PF2e 8.7.0 adds Vaultlines and Feybound. Their three copies of
+    // Whispers of the Void each add one partial root with a heightening diagnostic.
     if (
         counts.packs,
         counts.roots,
         counts.partial,
         counts.diagnostics,
         counts.raw_only,
-    ) != (98, 29894, 237, 305, 0)
+    ) != (100, 30417, 240, 308, 0)
     {
         return Err("Pinned corpus loading outcomes changed".into());
     }
