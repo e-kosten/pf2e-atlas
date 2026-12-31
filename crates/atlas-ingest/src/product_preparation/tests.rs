@@ -422,7 +422,9 @@ fn production_admission_batches_count_real_sessions_and_bound_simultaneous_paylo
         let scratch = atlas_index::BuildScratch::new(&owner).unwrap();
         for subset in [false, true] {
             if subset {
-                for ordinal in (1..count).step_by(2) {
+                // With a single document, change it and exercise an empty reuse request.
+                let first_changed = usize::from(count > 1);
+                for ordinal in (first_changed..count).step_by(2) {
                     fixture.document(
                         &format!("root{ordinal:03}"),
                         &format!("{ordinal:016x}"),
@@ -441,8 +443,16 @@ fn production_admission_batches_count_real_sessions_and_bound_simultaneous_paylo
                 })
                 .unwrap();
             let prepared = prepared.unwrap();
-            let expected_records = if subset { count.div_ceil(2) } else { count };
-            let batches = count.div_ceil(PREPARATION_REUSE_BATCH);
+            let expected_records = match (count, subset) {
+                (1, true) => 0,
+                (_, true) => count.div_ceil(2),
+                (_, false) => count,
+            };
+            let batches = if expected_records == 0 {
+                0
+            } else {
+                count.div_ceil(PREPARATION_REUSE_BATCH)
+            };
             assert_eq!(prepared.work.reusable_record_read_calls, expected_records);
             assert_eq!(prepared.work.reusable_record_read_batches, batches);
             assert_eq!(prepared.work.reusable_layout_read_calls, 0);
@@ -992,7 +1002,12 @@ fn progression_reserves_an_excluded_namesake_before_resolving_plain_text() {
     let fixture = SourceFixture::new();
     fs::write(
         fixture.0.path().join("module.json"),
-        r#"{"id":"pf2e","version":"8.7.0","packs":[{"name":"items","label":"Items","type":"Item","path":"packs/items"}]}"#,
+        serde_json::json!({
+            "id": "pf2e",
+            "version": atlas_foundry_model::generated::REFERENCE_SOURCE_VERSION,
+            "packs": [{"name":"items","label":"Items","type":"Item","path":"packs/items"}],
+        })
+        .to_string(),
     )
     .unwrap();
     let write_feat = |name: &str, id: &str, title: &str, prerequisites: Vec<&str>| {

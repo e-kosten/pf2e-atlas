@@ -157,6 +157,7 @@ fn actual_loader_and_enrichment_account_for_fixture_files_without_source_loss() 
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/foundry-source/core-record-types");
     let loaded = crate::load_foundry_documents(&root, None).unwrap();
+    assert_eq!(loaded.report().counts.retained_documents, 5);
     let metadata = loaded.metadata.clone();
     let pack_metadata = loaded
         .packs
@@ -257,10 +258,12 @@ fn unavailable_roots_exclude_ambiguous_names_without_poisoning_exact_ids() {
                 prepared.references[0].resolution,
                 ContentReferenceResolution::Unresolved
             );
-            assert!(matches!(
+            assert_eq!(
                 prepared.references[1].resolution,
-                ContentReferenceResolution::Resolved(ContentReferenceTarget::Record { .. })
-            ));
+                ContentReferenceResolution::Resolved(ContentReferenceTarget::Record {
+                    key: "test:aaaaaaaaaaaaaaaa".parse().unwrap()
+                })
+            );
         }
     }
 }

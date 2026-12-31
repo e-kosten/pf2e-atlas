@@ -199,6 +199,11 @@ fn pinned_english_localize_references_have_resolvable_content() {
         "../../../tests/fixtures/english-localize-keys.json"
     ))
     .unwrap();
+    assert_eq!(
+        keys.iter().collect::<std::collections::BTreeSet<_>>().len(),
+        87,
+        "pinned localization fixtures"
+    );
     for key in keys {
         let content = prepare_source_content(
             SourceContentLocator {

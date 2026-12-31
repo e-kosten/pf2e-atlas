@@ -39,6 +39,24 @@ fn native_smoke_cache(model: EmbeddingModelId) -> PathBuf {
         .expect("these ignored native smoke tests require the pinned local model cache")
 }
 
+fn full_source_export() -> PathBuf {
+    let has_catalog = |root: &Path| root.join("static/lang/en.json").is_file();
+    if let Some(root) = std::env::var_os("ATLAS_PF2E_SOURCE") {
+        let root = PathBuf::from(root);
+        assert!(
+            has_catalog(&root),
+            "ATLAS_PF2E_SOURCE lacks static/lang/en.json beneath {}",
+            root.display()
+        );
+        return root;
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .map(|parent| parent.join("scratch/source-contracts-full/pf2e"))
+        .find(|root| has_catalog(root))
+        .expect("set ATLAS_PF2E_SOURCE to the pinned full export")
+}
+
 /// A thread-scoped observer keeps deterministic phase-boundary mutations inside
 /// the actual product path, without adding build hooks or production callbacks.
 struct BuildTraceObserver<F>(F);
@@ -88,6 +106,14 @@ fn captured_git_revision_matches_the_published_manifest_after_checkout_advances(
     let git = |args: &[&str]| {
         let output = std::process::Command::new("git")
             .current_dir(&fixture.0)
+            // A parent hook must never direct the fixture's writes to its own checkout.
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_COMMON_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .env_remove("GIT_INDEX_FILE")
+            .env_remove("GIT_OBJECT_DIRECTORY")
+            .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+            .env_remove("GIT_PREFIX")
             .args([
                 "-c",
                 "user.name=Atlas test",
@@ -265,7 +291,32 @@ fn captured_inputs_are_consumed_once_and_later_changes_belong_to_the_next_build(
                     } else {
                         let next = next.unwrap();
                         assert_ne!(next.source_fingerprint, report.source_fingerprint);
-                        assert_ne!(rows(&options.output_path), expected);
+                        let next_rows = rows(&options.output_path);
+                        assert_eq!(
+                            next_rows
+                                .iter()
+                                .filter(|(_, _, name)| name == "Next added document")
+                                .count(),
+                            2
+                        );
+                        if changed == "document" {
+                            assert_eq!(
+                                next_rows
+                                    .iter()
+                                    .filter(|(_, _, name)| name == "Next document")
+                                    .count(),
+                                if remove { 0 } else { 2 }
+                            );
+                            assert!(!next_rows.iter().any(|(_, _, name)| name == "Useful record"));
+                        } else {
+                            let reader =
+                                atlas_index::test_support::open_reader(&options.output_path)
+                                    .unwrap();
+                            assert_ne!(
+                                reader.context().english_catalog_sha256,
+                                before_context.english_catalog_sha256
+                            );
+                        }
                     }
                 } else {
                     assert!(
@@ -683,6 +734,14 @@ fn missing_null_and_invalid_names_preserve_root_and_nameless_owned_prose() {
             )
             .unwrap();
         assert_eq!(identity, key.to_string());
+        let content = reader.read_content_for_record(&key, 16).unwrap();
+        assert!(content.fields.iter().any(|field| {
+            field.locator.owners.is_empty()
+                && field
+                    .html
+                    .as_ref()
+                    .is_some_and(|html| html.contains("Still useful root prose."))
+        }));
         assert_eq!(
             atlas_index::validate_artifact(&report.output_path)
                 .unwrap()
@@ -702,6 +761,17 @@ fn missing_null_and_invalid_names_preserve_root_and_nameless_owned_prose() {
         )
         .unwrap();
     assert_eq!(label, "Nameless embedded definition");
+    let reader = atlas_index::test_support::open_reader(&report.output_path).unwrap();
+    let content = reader
+        .read_content_for_record(&"items:aaaaaaaaaaaaaaaa".parse().unwrap(), 16)
+        .unwrap();
+    assert!(content.fields.iter().any(|field| {
+        !field.locator.owners.is_empty()
+            && field
+                .html
+                .as_ref()
+                .is_some_and(|html| html.contains("Owned prose survives without an invented name."))
+    }));
     assert_eq!(
         db.query_row(
             "SELECT count(*) FROM lexical_units WHERE unit_kind='owned_name'",
@@ -722,19 +792,7 @@ fn missing_null_and_invalid_names_preserve_root_and_nameless_owned_prose() {
 #[ignore = "requires verified local tokenizer; run explicitly"]
 fn actual_tokenizer_prepares_identity_for_unavailable_authored_names() {
     let fixture = Fixture::new();
-    let cache = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .find_map(|ancestor| {
-            let cache = ancestor.join(".cache/hf-models");
-            cache
-                .join(format!(
-                    "BAAI/bge-base-en-v1.5/{}/onnx/model.onnx",
-                    embedding_model_spec(EmbeddingModelId::BgeBaseEnV15).model_revision
-                ))
-                .is_file()
-                .then_some(cache)
-        })
-        .unwrap();
+    let cache = native_smoke_cache(EmbeddingModelId::BgeBaseEnV15);
     let mut options = fixture.options();
     options.search_profiles = vec![EmbeddingRuntimeConfig::new(
         EmbeddingModelId::BgeBaseEnV15,
@@ -1020,13 +1078,7 @@ fn english_catalog_changes_reprepare_unchanged_documents_and_failures_preserve_p
 #[test]
 #[ignore = "requires the pinned full PF2e source export; run explicitly"]
 fn actual_complete_source_build_has_typed_projection_content_and_navigation_coverage() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .find_map(|ancestor| {
-            let path = ancestor.join("scratch/source-contracts-full/pf2e");
-            path.join("static/lang/en.json").is_file().then_some(path)
-        })
-        .unwrap();
+    let root = full_source_export();
     let evidence =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scratch/ingest-validation");
     fs::create_dir_all(&evidence).unwrap();
@@ -1056,13 +1108,7 @@ fn actual_complete_source_build_has_typed_projection_content_and_navigation_cove
 #[test]
 #[ignore = "requires the pinned source export and completed full lexical artifact; run explicitly"]
 fn complete_artifact_snapshots_equal_independently_reloaded_source_models() {
-    let source_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .find_map(|ancestor| {
-            let path = ancestor.join("scratch/source-contracts-full/pf2e");
-            path.join("static/lang/en.json").is_file().then_some(path)
-        })
-        .unwrap();
+    let source_root = full_source_export();
     let evidence =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scratch/ingest-validation");
     let reader =
@@ -1622,17 +1668,7 @@ fn gemma_only_cache(cache: &Path, fixture_root: &Path) -> EmbeddingRuntimeConfig
 #[test]
 #[ignore = "requires verified local Gemma assets; bounded fresh tiny source only"]
 fn actual_gemma_only_fresh_build_needs_baseline_tokenizer_but_no_base_weights() {
-    let cache = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .map(|p| p.join(".cache/hf-models"))
-        .find(|p| {
-            p.join(format!(
-                "onnx-community/embeddinggemma-300m-ONNX/{}/onnx/model.onnx_data",
-                embedding_model_spec(EmbeddingModelId::EmbeddingGemma300M).model_revision
-            ))
-            .is_file()
-        })
-        .unwrap();
+    let cache = native_smoke_cache(EmbeddingModelId::EmbeddingGemma300M);
     let fixture = Fixture::new();
     let mut options = fixture.options();
     options.search_profiles = vec![gemma_only_cache(&cache, &fixture.0)];
@@ -1711,7 +1747,7 @@ fn actual_model_reuse_rejects_corrupted_published_input_metadata() {
     }
     drop(db);
     // A mistaken cache miss would try to load unavailable weights. Requiring the
-    // matched-input token error proves rejection precedes inference and publish.
+    // published digest error proves rejection precedes inference and publish.
     let original = &options.search_profiles[0];
     let tokenizer_only =
         EmbeddingRuntimeConfig::new(original.model, fixture.0.join("tokenizer-only-rejection"));
@@ -1725,7 +1761,7 @@ fn actual_model_reuse_rejects_corrupted_published_input_metadata() {
     options.search_profiles = vec![tokenizer_only];
     let error = build_artifact(options.clone()).unwrap_err().to_string();
     assert!(
-        error.contains("native input token count mismatch"),
+        error.contains("published token-count digest mismatch"),
         "{error}"
     );
     let db = rusqlite::Connection::open(&options.output_path).unwrap();
@@ -1920,26 +1956,8 @@ fn verified_name_aliases_never_invent_legacy_record_pairs() {
 #[ignore = "requires pinned full source and verified local tokenizer; run explicitly"]
 fn actual_complete_source_semantic_preparation_covers_every_selected_body_and_identity() {
     let started = std::time::Instant::now();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .find_map(|ancestor| {
-            let root = ancestor.join("scratch/source-contracts-full/pf2e");
-            root.join("static/lang/en.json").is_file().then_some(root)
-        })
-        .unwrap();
-    let cache = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .find_map(|ancestor| {
-            let cache = ancestor.join(".cache/hf-models");
-            cache
-                .join(format!(
-                    "BAAI/bge-base-en-v1.5/{}/onnx/model.onnx",
-                    embedding_model_spec(EmbeddingModelId::BgeBaseEnV15).model_revision
-                ))
-                .is_file()
-                .then_some(cache)
-        })
-        .unwrap();
+    let root = full_source_export();
+    let cache = native_smoke_cache(EmbeddingModelId::BgeBaseEnV15);
     let temporary = tempfile::tempdir().unwrap();
     let options = BuildArtifactOptions {
         source_root: root,
@@ -2292,39 +2310,29 @@ fn captured_document_change_is_fatal_even_when_original_bytes_return() {
         use sha2::Digest;
         format!("{:x}", sha2::Sha256::digest(&original))
     });
-    fs::write(
-        &path,
-        r#"{"_id":"aaaaaaaaaaaaaaaa","name":"Transient","type":"effect"}"#,
-    )
-    .unwrap();
-    let result = capture.read(&path);
-    fs::write(&path, original).unwrap();
-    assert_eq!(
-        capture.fingerprint,
-        compute_source_fingerprint(&fixture.0, None).unwrap()
-    );
-    assert!(
-        result
-            .unwrap_err()
-            .to_string()
-            .contains("source changed after capture")
-    );
-}
-
-#[test]
-fn captured_document_read_rejects_temporarily_missing_document() {
-    let fixture = Fixture::new();
-    let capture = crate::source_fingerprint::SourceCapture::capture(&fixture.0, None).unwrap();
-    let path = fixture.0.join("packs/items/useful.json");
-    let original = fs::read(&path).unwrap();
-    fs::remove_file(&path).unwrap();
-    let result = capture.read(&path);
-    fs::write(&path, original).unwrap();
-    assert_eq!(
-        capture.fingerprint,
-        compute_source_fingerprint(&fixture.0, None).unwrap()
-    );
-    assert!(result.is_err());
+    let changed = r#"{"_id":"aaaaaaaaaaaaaaaa","name":"Transient","type":"effect"}"#;
+    for replacement in [Some(changed), None] {
+        match replacement {
+            Some(bytes) => fs::write(&path, bytes).unwrap(),
+            None => fs::remove_file(&path).unwrap(),
+        }
+        let result = capture.read(&path);
+        fs::write(&path, &original).unwrap();
+        assert_eq!(
+            capture.fingerprint,
+            compute_source_fingerprint(&fixture.0, None).unwrap()
+        );
+        let IngestError::SourceUnavailable(message) = result.unwrap_err() else {
+            panic!("expected unavailable captured input for {replacement:?}")
+        };
+        assert!(message.contains("useful.json"), "{message}");
+        if replacement.is_some() {
+            assert!(
+                message.contains("source changed after capture"),
+                "{message}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -2476,6 +2484,14 @@ fn trait_vocabulary_is_localized_persisted_and_keeps_exact_variants() {
         .unwrap()
         .unwrap();
     assert_ne!(d8.key, d12.key);
+    assert_eq!(d8.label, "Deadly d8");
+    assert_eq!(d12.label, "Deadly d12");
+    assert!(
+        d8.description_html
+            .as_deref()
+            .unwrap()
+            .contains("Shared exact authored definition.")
+    );
     assert_eq!(d8.description_html, d12.description_html);
     let amp = reader
         .trait_definition(&atlas_domain::TraitKey::new("amp").unwrap())
@@ -2596,7 +2612,7 @@ fn complete_empty_pack_and_intentional_removal_publish_and_returning_keys_reuse_
     build_artifact(fixture.options()).unwrap();
     assert_eq!(
         db.query_row(
-            "SELECT id FROM record_identity WHERE key='macros:bbbbbbbbbbbbbbbb'",
+            "SELECT id FROM record_identity WHERE key='macros:bbbbbbbbbbbbbbbb' AND availability='available'",
             [],
             |r| r.get::<_, i64>(0)
         )
@@ -2683,15 +2699,20 @@ fn unreadable_declared_pack_fails_with_pack_identity_and_preserves_publication()
     if cannot_read {
         let error = result.unwrap_err().to_string();
         assert!(error.contains("macros"), "{error}");
-        assert_eq!(
-            atlas_index::test_support::open_reader(fixture.options().output_path)
-                .unwrap()
-                .statistics()
-                .unwrap()
-                .records,
-            2
+    } else {
+        eprintln!(
+            "Process can still read the mode-000 pack. Checking accessible-pack behavior only."
         );
+        assert_eq!(result.unwrap().record_count, 2);
     }
+    assert_eq!(
+        atlas_index::test_support::open_reader(fixture.options().output_path)
+            .unwrap()
+            .statistics()
+            .unwrap()
+            .records,
+        2
+    );
 }
 
 #[test]
