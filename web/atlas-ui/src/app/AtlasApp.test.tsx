@@ -240,18 +240,15 @@ describe("AtlasApp routing", () => {
     },
   );
 
+  afterEach(() => {
+    atlasRouter.history.destroy();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
-    installLocalStorage();
     Element.prototype.scrollIntoView = vi.fn();
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
     window.localStorage.clear();
     window.sessionStorage.clear();
     history.replaceState(null, "", "/search");
@@ -507,7 +504,9 @@ describe("AtlasApp routing", () => {
     fireEvent(window, new Event("atlas-reference-updated"));
 
     await waitFor(() => expect(apiMocks.getReadiness).toHaveBeenCalledTimes(2));
-    expect(input).toHaveValue("Unsubmitted idea");
+    expect(screen.getByRole("combobox", { name: "Search records" })).toHaveValue(
+      "Unsubmitted idea",
+    );
     expect(location.pathname).toBe("/search");
   });
 
@@ -745,7 +744,7 @@ describe("AtlasApp routing", () => {
     await waitFor(() =>
       expect(new URLSearchParams(location.search).get("q")).toBe("frost"),
     );
-    expect(next).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
     expect(input).toHaveValue("frost");
     fireEvent.change(input, { target: { value: "" } });
     await act(async () => readiness.resolve(ready));
@@ -802,23 +801,9 @@ describe("AtlasApp routing", () => {
   it("waits for metadata before searching and gives the URL priority over preference and launch default", async () => {
     history.replaceState(null, "", "/search?q=heal&search_profile=embeddinggemma");
     localStorage.setItem(SEARCH_PROFILE_PREFERENCE_KEY, "bge-base");
-    let finish!: (value: AppReadinessView) => void;
-    apiMocks.getReadiness.mockReturnValue(
-      new Promise<AppReadinessView>((resolve) => {
-        finish = resolve;
-      }),
-    );
-    apiMocks.searchPage.mockImplementation((request: SearchResultsRequest) =>
-      Promise.resolve({
-        ...searchResultsPage(),
-        search_profile: request.search_profile,
-        sort:
-          request.sort ??
-          (request.criteria.kind === "list_records"
-            ? { kind: "attributes", rules: [{ field: "name", direction: "asc" }] }
-            : { kind: "relevance" }),
-      }),
-    );
+    const { promise, resolve: finish } = pendingReadiness();
+    apiMocks.getReadiness.mockReturnValue(promise);
+    mockProfileSearch();
     render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(apiMocks.getReadiness).toHaveBeenCalledTimes(1));
@@ -872,33 +857,18 @@ describe("AtlasApp routing", () => {
       });
       history.replaceState(null, "", "/search/records/spell:heal?" + params);
       localStorage.setItem(SEARCH_PROFILE_PREFERENCE_KEY, "bge-base");
-      let finish!: (value: AppReadinessView) => void;
-      apiMocks.getReadiness.mockReturnValue(
-        new Promise<AppReadinessView>((resolve) => {
-          finish = resolve;
-        }),
-      );
+      const { promise, resolve: finish } = pendingReadiness();
+      apiMocks.getReadiness.mockReturnValue(promise);
       apiMocks.getRecordDetail.mockImplementation((request: RecordDetailRequest) => {
         const key = request.record_key;
         const detail = recordDetailFixture(key);
-        if (!request) return Promise.resolve(detail);
         const { fields, ...address } = request;
         return Promise.resolve({
           ...detail,
           selected: { ...address, field: fields?.[0] ?? null },
         });
       });
-      apiMocks.searchPage.mockImplementation((request: SearchResultsRequest) =>
-        Promise.resolve({
-          ...searchResultsPage(),
-          search_profile: request.search_profile,
-          sort:
-            request.sort ??
-            (request.criteria.kind === "list_records"
-              ? { kind: "attributes", rules: [{ field: "name", direction: "asc" }] }
-              : { kind: "relevance" }),
-        }),
-      );
+      mockProfileSearch();
       const first = render(<AtlasApp router={atlasRouter} />, {
         wrapper: queryClientWrapper(),
       });
@@ -931,6 +901,7 @@ describe("AtlasApp routing", () => {
       ).toEqual(landing);
       expect(apiMocks.searchPage).not.toHaveBeenCalled();
       first.unmount();
+      atlasRouter.history.destroy();
       atlasRouter = createAtlasRouter();
       history.replaceState(null, "", copied);
       render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
@@ -1023,23 +994,9 @@ describe("AtlasApp routing", () => {
         "/search/records/spell:heal?search_profile=embeddinggemma",
       );
       localStorage.setItem(SEARCH_PROFILE_PREFERENCE_KEY, "bge-base");
-      let finish!: (value: AppReadinessView) => void;
-      apiMocks.getReadiness.mockReturnValue(
-        new Promise<AppReadinessView>((resolve) => {
-          finish = resolve;
-        }),
-      );
-      apiMocks.searchPage.mockImplementation((request: SearchResultsRequest) =>
-        Promise.resolve({
-          ...searchResultsPage(),
-          search_profile: request.search_profile,
-          sort:
-            request.sort ??
-            (request.criteria.kind === "list_records"
-              ? { kind: "attributes", rules: [{ field: "name", direction: "asc" }] }
-              : { kind: "relevance" }),
-        }),
-      );
+      const { promise, resolve: finish } = pendingReadiness();
+      apiMocks.getReadiness.mockReturnValue(promise);
+      mockProfileSearch();
       const reader = render(<AtlasApp router={atlasRouter} />, {
         wrapper: queryClientWrapper(),
       });
@@ -1060,6 +1017,7 @@ describe("AtlasApp routing", () => {
         expect(fireEvent.click(link, nativeClick)).toBe(true);
       expect(window.location.pathname).toBe("/search/records/spell:heal");
       reader.unmount();
+      atlasRouter.history.destroy();
       atlasRouter = createAtlasRouter();
       history.replaceState(null, "", copied.pathname + copied.search);
       render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
@@ -1095,22 +1053,12 @@ describe("AtlasApp routing", () => {
   );
 
   it("switches the shared model without submitting the keyword draft or closing the reader", async () => {
-    const breakpoint = vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ lg: true });
+    vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ lg: true });
     history.replaceState(null, "", "/search/records/spell:heal?q=heal");
     apiMocks.discoverFilterEditor.mockResolvedValue(
       editorFixture([fieldFixture("defenses.hp.maximum", "number", "Maximum HP")]),
     );
-    apiMocks.searchPage.mockImplementation((request: SearchResultsRequest) =>
-      Promise.resolve({
-        ...searchResultsPage(["spell:heal"]),
-        search_profile: request.search_profile,
-        sort:
-          request.sort ??
-          (request.criteria.kind === "list_records"
-            ? { kind: "attributes", rules: [{ field: "name", direction: "asc" }] }
-            : { kind: "relevance" }),
-      }),
-    );
+    mockProfileSearch(["spell:heal"]);
     render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     expect(await screen.findByRole("heading", { name: "heal" })).toBeVisible();
     const input = screen.getByRole("combobox", { name: "Search records" });
@@ -1152,7 +1100,6 @@ describe("AtlasApp routing", () => {
     expect(
       await screen.findAllByRole("combobox", { name: "Add condition" }),
     ).toHaveLength(2);
-    breakpoint.mockRestore();
   });
 
   it("uses a single stored profile without showing a model chooser", async () => {
@@ -1171,6 +1118,12 @@ describe("AtlasApp routing", () => {
     expect(screen.queryByRole("combobox", { name: "Search model" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Search settings" }));
     const settings = screen.getByRole("dialog", { name: "Search settings" });
+    fireEvent.click(
+      within(settings).getByRole("button", { name: /Advanced settings/ }),
+    );
+    expect(
+      await within(settings).findByRole("combobox", { name: "Search ranking" }),
+    ).toBeEnabled();
     expect(
       within(settings).queryByRole("combobox", { name: "Search model" }),
     ).toBeNull();
@@ -1239,6 +1192,12 @@ describe("AtlasApp routing", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Search settings" }));
     const settings = screen.getByRole("dialog", { name: "Search settings" });
+    fireEvent.click(
+      within(settings).getByRole("button", { name: /Advanced settings/ }),
+    );
+    expect(
+      await within(settings).findByRole("combobox", { name: "Search ranking" }),
+    ).toBeEnabled();
     expect(
       within(settings).queryByRole("combobox", { name: "Search model" }),
     ).toBeNull();
@@ -1349,24 +1308,14 @@ describe("AtlasApp routing", () => {
   });
 
   it("can launch and switch retrieval when optional browser storage is denied", async () => {
-    vi.mocked(localStorage.getItem).mockImplementation(() => {
+    const deny = () => {
       throw new Error("Storage denied");
-    });
-    vi.mocked(localStorage.setItem).mockImplementation(() => {
-      throw new Error("Storage denied");
-    });
+    };
+    const getItem = vi.fn(deny);
+    const setItem = vi.fn(deny);
+    vi.stubGlobal("localStorage", { getItem, setItem, removeItem: deny });
     history.replaceState(null, "", "/search?q=heal");
-    apiMocks.searchPage.mockImplementation((request: SearchResultsRequest) =>
-      Promise.resolve({
-        ...searchResultsPage(),
-        search_profile: request.search_profile,
-        sort:
-          request.sort ??
-          (request.criteria.kind === "list_records"
-            ? { kind: "attributes", rules: [{ field: "name", direction: "asc" }] }
-            : { kind: "relevance" }),
-      }),
-    );
+    mockProfileSearch();
     render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     await waitFor(() => expect(apiMocks.searchPage).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: "Search settings" }));
@@ -1377,6 +1326,8 @@ describe("AtlasApp routing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(apiMocks.searchPage).toHaveBeenCalledTimes(2));
     expect(apiMocks.searchPage.mock.calls[1][0].search_profile).toBe("embeddinggemma");
+    expect(getItem).toHaveBeenCalled();
+    expect(setItem).toHaveBeenCalled();
   });
 
   it("opens the search side-detail record as a full-page record route", async () => {
@@ -1562,26 +1513,16 @@ describe("AtlasApp routing", () => {
   );
 });
 
-function installLocalStorage() {
-  const store = new Map<string, string>();
-  const storage = {
-    clear: vi.fn(() => store.clear()),
-    getItem: vi.fn((key: string) => store.get(key) ?? null),
-    key: vi.fn((index: number) => Array.from(store.keys())[index] ?? null),
-    removeItem: vi.fn((key: string) => store.delete(key)),
-    setItem: vi.fn((key: string, value: string) => store.set(key, value)),
-    get length() {
-      return store.size;
-    },
-  };
-  Object.defineProperty(window, "localStorage", {
-    configurable: true,
-    value: storage,
-  });
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: storage,
-  });
+function mockProfileSearch(keys: string[] = []) {
+  apiMocks.searchPage.mockImplementation(async (request: SearchResultsRequest) => ({
+    ...searchResultsPage(keys),
+    search_profile: request.search_profile,
+    sort:
+      request.sort ??
+      (request.criteria.kind === "list_records"
+        ? { kind: "attributes", rules: [{ field: "name", direction: "asc" }] }
+        : { kind: "relevance" }),
+  }));
 }
 
 function pendingReadiness() {

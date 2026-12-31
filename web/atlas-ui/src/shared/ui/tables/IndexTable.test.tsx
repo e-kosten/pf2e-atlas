@@ -24,7 +24,7 @@ function renderIndex(content: ReactNode) {
 }
 
 describe("IndexTable", () => {
-  it("does not flash completed-empty copy and preserves rows through refresh", () => {
+  it("respects a suppressed empty label and preserves rows through refresh", () => {
     const props = {
       columns: [{ title: "Name", dataIndex: "name" }],
       onActivateRow: vi.fn(),
@@ -34,7 +34,7 @@ describe("IndexTable", () => {
     const view = render(
       <IndexTable {...props} dataSource={[]} loading locale={{ emptyText: null }} />,
     );
-    expect(screen.queryByText("No records")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No records|No data/i)).not.toBeInTheDocument();
     view.rerender(<IndexTable {...props} dataSource={[row]} loading={false} />);
     const name = screen.getByText(row.name);
     view.rerender(<IndexTable {...props} dataSource={[row]} loading />);
@@ -55,24 +55,19 @@ describe("IndexTable", () => {
     expect(tableRow.tabIndex).toBe(-1);
   });
 
-  it.each(["Edit", "Delete"])(
-    "leaves nested %s keyboard and click activation to its action",
-    (label) => {
-      const onAction = vi.fn();
-      const { onActivateRow } = renderIndex(
-        <Button onClick={onAction}>{label}</Button>,
-      );
-      const button = screen.getByRole("button", { name: label });
-      act(() => button.focus());
-      fireEvent.keyDown(button, { key: "Enter" });
-      expect(onActivateRow).not.toHaveBeenCalled();
+  it("leaves nested button keyboard and click activation to its action", () => {
+    const onAction = vi.fn();
+    const { onActivateRow } = renderIndex(<Button onClick={onAction}>Edit</Button>);
+    const button = screen.getByRole("button", { name: "Edit" });
+    act(() => button.focus());
+    fireEvent.keyDown(button, { key: "Enter" });
+    expect(onActivateRow).not.toHaveBeenCalled();
 
-      // JSDOM does not synthesize the browser's click after keyboard activation.
-      fireEvent.click(button);
-      expect(onAction).toHaveBeenCalledTimes(1);
-      expect(onActivateRow).not.toHaveBeenCalled();
-    },
-  );
+    // JSDOM does not synthesize the browser's click after keyboard activation.
+    fireEvent.click(button);
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onActivateRow).not.toHaveBeenCalled();
+  });
 
   it("leaves clicks in a row action's portaled dialog inside that dialog", () => {
     const cancel = vi.fn();

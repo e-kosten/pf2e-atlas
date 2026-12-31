@@ -23,8 +23,12 @@ describe("reference query retirement", () => {
   it("retires production raw, inventory and contextual query definitions at unknown and concrete generations", async () => {
     const queryClient = client();
     const seed = { kind: "record" as const, record_key: "hazards:brown-mold" };
-    const inventories = [undefined, null, "generation-a"].map((generation) =>
-      cache(queryClient, similarityPartsQueryOptions(seed, "bge-base", generation)),
+    // Null and undefined hash identically in array keys. Give each case its own session.
+    const inventories = [undefined, null, "generation-a"].map((generation, reload) =>
+      cache(
+        queryClient,
+        similarityPartsQueryOptions(seed, "bge-base", generation, reload),
+      ),
     );
     const raw = cache(queryClient, recordDetailQueryOptions("spells:heal"));
     const contextual = cache(
