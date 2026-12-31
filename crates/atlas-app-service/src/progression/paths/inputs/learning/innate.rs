@@ -133,11 +133,3 @@ pub(super) fn questions(
     }
     Ok(())
 }
-
-pub(super) fn bind(result: &mut Resolution) {
-    if let Some(spell) = result.controls.iter().find(|input| input.key == SPELL) {
-        if result.contributions.spell_input.is_some() {
-            result.contributions.prior_spell_terms = spell.origin.clone();
-        }
-    }
-}

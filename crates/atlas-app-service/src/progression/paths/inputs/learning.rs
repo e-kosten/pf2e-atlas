@@ -117,7 +117,6 @@ pub(super) fn restrict(
                 .find(|t| answer(answers, TRADITION) == Some(t.as_str()))
                 .copied();
         }
-        SpellDependency::AncestryInnate => innate::bind(result),
         SpellDependency::OtherTradition => {
             if let (Some(spell), Some(from), Some(cast_as)) = (
                 selected_key(CANTRIP),
