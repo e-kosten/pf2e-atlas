@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -10,14 +11,6 @@ import {
   referenceQueryMeta,
   retireReferenceQueries,
 } from "../queries/referenceQueries";
-
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
 
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -39,7 +32,7 @@ describe("reference generation sessions", () => {
       if (generation)
         act(() => result.current.adopt(result.current.capture(), generation));
       client.setQueryData(["readiness"], { artifact_generation: "B" });
-      const prepare = deferred();
+      const prepare = deferred<void>();
       let adoption!: Promise<void>;
       act(() => {
         adoption = result.current.applyGeneration("B", () => prepare.promise);
@@ -61,8 +54,8 @@ describe("reference generation sessions", () => {
     const { result, client } = setup();
     act(() => result.current.adopt(result.current.capture(), "A"));
     client.setQueryData(["readiness"], { artifact_generation: "B" });
-    const cancellation = deferred();
-    const started = deferred();
+    const cancellation = deferred<void>();
+    const started = deferred<void>();
     const cancel = client.cancelQueries.bind(client);
     vi.spyOn(client, "cancelQueries").mockImplementationOnce(
       async (filters, options) => {
@@ -129,7 +122,7 @@ describe("reference generation sessions", () => {
     expect(result.current.acceptsWorkspaceGeneration("A")).toBe(false);
     expect(result.current.acceptsWorkspaceGeneration("B")).toBe(true);
 
-    const prepare = deferred();
+    const prepare = deferred<void>();
     let initial!: Promise<void>;
     act(() => {
       initial = result.current.applyGeneration("B", () => prepare.promise);
@@ -185,7 +178,7 @@ describe("reference generation sessions", () => {
   it("fences suspended reads while completing recovery for the retained Search session", async () => {
     const { result, rerender } = setup();
     const ticket = result.current.capture();
-    const prepare = deferred();
+    const prepare = deferred<void>();
     let recovery!: Promise<void>;
     act(() => {
       recovery = result.current.refresh(() => prepare.promise);
@@ -207,8 +200,8 @@ describe("reference generation sessions", () => {
   it("does not complete an obsolete settings replacement into a closed and reopened picker", async () => {
     const { result, rerender, client } = setup();
     act(() => result.current.adopt(result.current.capture(), "prior generation"));
-    const cancellation = deferred();
-    const started = deferred();
+    const cancellation = deferred<void>();
+    const started = deferred<void>();
     const cancel = client.cancelQueries.bind(client);
     vi.spyOn(client, "cancelQueries").mockImplementation(async (filters, options) => {
       await cancel(filters, options);
@@ -241,7 +234,7 @@ describe("reference generation sessions", () => {
 
   it("does not begin obsolete retirement when a picker resets during preparation", async () => {
     const { result, client } = setup();
-    const prepare = deferred();
+    const prepare = deferred<void>();
     const cancel = vi.spyOn(client, "cancelQueries");
     let recovery!: Promise<void>;
     act(() => {

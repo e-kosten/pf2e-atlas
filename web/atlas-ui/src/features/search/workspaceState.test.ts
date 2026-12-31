@@ -28,7 +28,7 @@ describe("workspaceInteractionReducer", () => {
     expect(next.activeSearch).toBe(state.activeSearch);
   });
 
-  it("commits execution without owning URL pagination", () => {
+  it("activates the current draft on execution commitment", () => {
     const nextSearch = {
       ...DEFAULT_SEARCH_STATE,
       query: "fireball",
@@ -94,11 +94,14 @@ describe("workspaceInteractionReducer", () => {
   });
 
   it("tracks result and record interactions explicitly", () => {
-    const selected = workspaceInteractionReducer(baseState(), {
+    const state = baseState({ search: { ...DEFAULT_SEARCH_STATE, query: "heal" } });
+    const selected = workspaceInteractionReducer(state, {
       type: "record.selected",
       recordKey: "spell:heal",
     });
     expect(selected.selectedRecordKey).toBe("spell:heal");
+    expect(selected.search).toBe(state.search);
+    expect(selected.activeSearch).toBe(state.activeSearch);
   });
 });
 
@@ -196,34 +199,35 @@ describe("remembered Kind default precedence", () => {
     history.replaceState(null, "", "/search");
     expect(initialWorkspaceInteractionState().search.filter).toBeNull();
   });
-});
 
-it("resets restored paging before executing a recovered URL without adding a remembered Kind", () => {
-  localStorage.setItem(
-    KIND_PREFERENCE_KEY,
-    JSON.stringify({ kind: "in", field: "kind", values: ["creature"] }),
-  );
-  history.replaceState(null, "", "/search?filter=2.obsolete&page=9");
-  const state = initialWorkspaceInteractionState();
-  expect(state).not.toHaveProperty("pageNumber");
-  expect(state.search.filter).toBeNull();
-  expect(state.search.filterWasReset).toBe(true);
-  localStorage.clear();
+  it("keeps a recovered URL idle despite a valid remembered Kind", () => {
+    rememberKindPreference(predicate, field);
+    history.replaceState(null, "", "/search");
+    expect(initialWorkspaceInteractionState().activeSearch.filter).toMatchObject(
+      predicate,
+    );
+    history.replaceState(null, "", "/search?filter=2.obsolete&page=9");
+    const state = initialWorkspaceInteractionState();
+    expect(state.search.filter).toBeNull();
+    expect(state.activeSearch).toEqual({
+      ...DEFAULT_SEARCH_STATE,
+      filterWasReset: true,
+    });
+  });
+
+  it("suppresses remembered Kind defaults for an empty recovery entry", () => {
+    localStorage.setItem(
+      KIND_PREFERENCE_KEY,
+      JSON.stringify({ include: ["creature"], exclude: [] }),
+    );
+    history.replaceState({ atlasSearchReset: "recovery-entry" }, "", "/search");
+    const state = initialWorkspaceInteractionState();
+    expect(state.search.filter).toBeNull();
+    expect(state.activeSearch.filter).toBeNull();
+  });
 });
 
 function initialWorkspaceInteractionState() {
   atlasRouter.updateLatestLocation();
   return readInitialState(undefined, atlasRouter);
 }
-
-it("suppresses remembered Kind defaults for an empty recovery entry", () => {
-  localStorage.setItem(
-    KIND_PREFERENCE_KEY,
-    JSON.stringify({ include: ["creature"], exclude: [] }),
-  );
-  history.replaceState({ atlasSearchReset: "recovery-entry" }, "", "/search");
-  const state = initialWorkspaceInteractionState();
-  expect(state.search.filter).toBeNull();
-  expect(state.activeSearch.filter).toBeNull();
-  localStorage.clear();
-});

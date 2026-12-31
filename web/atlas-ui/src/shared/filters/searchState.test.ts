@@ -277,14 +277,15 @@ describe("source query state", () => {
       "list_records",
     );
   });
-  it("blocks malformed filter transport until empty Search recovery", () => {
+  it.each(["bad", "1.old"])("resets unusable filter %s to idle Search", (filter) => {
     const state = decodeSearchStateFromParams(
-      new URLSearchParams("filter=bad&q=dragon"),
+      new URLSearchParams({ q: "dragon", filter }),
     );
     expect(state.filterError).toBeNull();
     expect(state.filterWasReset).toBe(true);
     expect(hasExecutableSearch(state)).toBe(false);
     expect(state.query).toBe("");
+    expect(() => buildSearchRequest(state, 1)).toThrow("must be reset");
   });
   it("bounds page sizes without changing valid zero-valued filters", () => {
     const state = decodeSearchStateFromParams(
@@ -380,16 +381,6 @@ it("carries the selected profile through text and Similar deep links and context
     search_profile: "embeddinggemma",
     criteria: { kind: "similar_records", seed_record_key: "actors:seed" },
   });
-});
-
-it("recovers obsolete filter links without retaining a legacy decoder", () => {
-  const state = decodeSearchStateFromParams(
-    new URLSearchParams({ q: "fire", filter: "1.old" }),
-  );
-  expect(state.filterError).toBeNull();
-  expect(state.filterWasReset).toBe(true);
-  expect(hasExecutableSearch(state)).toBe(false);
-  expect(state.query).toBe("");
 });
 
 it("carries complete relationship constraints in browse and saved-list discovery contexts", () => {

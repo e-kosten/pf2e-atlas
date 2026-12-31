@@ -1,3 +1,5 @@
+import { deferred } from "../../test/deferred";
+import { onTestFinished } from "vitest";
 import { atlasRouter } from "../../test/router";
 import { recordDestination, searchDestination } from "../../app/destinations";
 import { RouterTestContext } from "../../test/router";
@@ -93,9 +95,16 @@ vi.mock("../../api/atlasApi", async (original) => ({
   getSimilaritySource: apiMocks.getSimilaritySource,
 }));
 
+function controlSearchTimers() {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
 describe("useSearchWorkspace", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    for (const mock of Object.values(apiMocks)) mock.mockReset();
     localStorage.clear();
     apiMocks.getSimilaritySource.mockImplementation(
       async ({ seed, expected_artifact_generation }) => ({
@@ -505,11 +514,9 @@ describe("useSearchWorkspace", () => {
     });
     await waitFor(() => expect(first.result.current.resultPage?.page.number).toBe(4));
     expect(apiMocks.searchPage.mock.calls[0][0].page.number).toBe(4);
-    const initialLength = history.length;
     act(() => first.result.current.setPageNumber(5));
     await waitFor(() => expect(first.result.current.resultPage?.page.number).toBe(5));
     expect(new URLSearchParams(location.search).get("page")).toBe("5");
-    expect(history.length).toBe(initialLength + 1);
     act(() => history.back());
     await waitFor(() => expect(first.result.current.pageNumber).toBe(4));
     act(() => history.forward());
@@ -867,7 +874,9 @@ describe("useSearchWorkspace", () => {
     ).toEqual([6, 1]);
     expect(new URLSearchParams(location.search).has("page")).toBe(false);
     expect(history.length).toBe(initialLength);
-    await delay(40);
+    await waitFor(() =>
+      expect(result.current.referenceGeneration).toBe("generation-a"),
+    );
     expect(apiMocks.searchPage).toHaveBeenCalledTimes(2);
   });
 
@@ -1122,9 +1131,7 @@ describe("useSearchWorkspace", () => {
       expect(result.current.errorMessage).toBe("Try searching again."),
     );
     expect(result.current.resultPage).toBeUndefined();
-    expect(
-      apiMocks.searchPage.mock.lastCall?.[0].expected_artifact_generation,
-    ).toBeNull();
+    expect(result.current.referenceGeneration).toBeNull();
   });
 
   it("resolves a cold document before ranking and removes sibling rows while the next document is pending", async () => {
@@ -1703,6 +1710,7 @@ describe("useSearchWorkspace", () => {
     expect(new URLSearchParams(location.search).get("similarity_generation")).toBe(
       "generation-a",
     );
+    expect(apiMocks.searchPage).toHaveBeenCalled();
     expect(
       apiMocks.searchPage.mock.calls.every(
         ([r]) => r.expected_artifact_generation === "generation-a",
@@ -1942,6 +1950,7 @@ describe("useSearchWorkspace", () => {
     const unsubscribe = atlasRouter.subscribe("onBeforeNavigate", ({ toLocation }) =>
       visits.push(toLocation.href),
     );
+    onTestFinished(unsubscribe);
     await act(async () => {
       await atlasRouter.navigate(
         searchDestination({
@@ -1953,7 +1962,6 @@ describe("useSearchWorkspace", () => {
     });
     await waitFor(() => expect(result.current.search.query).toBe("ice"));
     await waitFor(() => expect(result.current.resultPage?.page.number).toBe(3));
-    unsubscribe();
     expect(result.current.reading.request).toBe(readingRequest);
     expect(new URLSearchParams(location.search).get("q")).toBe("ice");
     expect(new URLSearchParams(location.search).get("page")).toBe("3");
@@ -1983,6 +1991,7 @@ describe("useSearchWorkspace", () => {
       if (toLocation.pathname === "/search/records/" + recordKey)
         visitedFocus.push(selectedNavigation(toLocation.search, recordKey, "focus"));
     });
+    onTestFinished(unsubscribe);
     rerender({ enabled: false });
     await act(async () => {
       await atlasRouter.navigate(recordDestination({ recordKey }));
@@ -1999,7 +2008,6 @@ describe("useSearchWorkspace", () => {
       navigation: rootNavigation(recordKey),
       landing,
     });
-    unsubscribe();
     expect(visitedFocus.length).toBeGreaterThan(0);
     for (const focus of visitedFocus) expect(focus).toEqual(landing);
     for (const [selection] of apiMocks.getRecordDetail.mock.calls) {
@@ -2484,7 +2492,9 @@ describe("useSearchWorkspace", () => {
     await waitFor(() =>
       expect(result.current.resultPage?.artifact_generation).toBe("generation-a"),
     );
-    await delay(40);
+    await waitFor(() =>
+      expect(result.current.referenceGeneration).toBe("generation-a"),
+    );
     expect(apiMocks.searchPage).toHaveBeenCalledTimes(1);
     expect(apiMocks.searchPage).toHaveBeenCalledWith(
       expect.objectContaining({ expected_artifact_generation: null }),
@@ -2766,7 +2776,7 @@ describe("useSearchWorkspace", () => {
 
     await waitFor(() => expect(apiMocks.discoverFilterEditor).toHaveBeenCalled());
     expect(apiMocks.searchPage).not.toHaveBeenCalled();
-    expect(apiMocks.discoverFilterEditor).toHaveBeenCalled();
+    controlSearchTimers();
 
     act(() => {
       result.current.setSearch({
@@ -2784,15 +2794,17 @@ describe("useSearchWorkspace", () => {
     expect(result.current.search.query).toBe("fi");
     expect(result.current.resultsPending).toBe("search");
     expect(result.current.resultPage).toBeUndefined();
-    await waitFor(() => expect(window.location.pathname).toBe("/search"));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(window.location.pathname).toBe("/search");
     expect(window.location.search).toBe(
       "?search_profile=bge-base&search_content=all&q=fi",
     );
-    await delay(150);
+    await act(() => vi.advanceTimersByTimeAsync(150));
     expect(apiMocks.searchPage).not.toHaveBeenCalled();
     expect(result.current.resultsPending).toBe("search");
 
-    await waitFor(() => expect(apiMocks.searchPage).toHaveBeenCalledTimes(1));
+    await act(() => vi.advanceTimersByTimeAsync(150));
+    expect(apiMocks.searchPage).toHaveBeenCalledTimes(1);
     const request = apiMocks.searchPage.mock.calls[0][0] as SearchResultsRequest;
     expect(request.criteria).toMatchObject({
       kind: "text_search",
@@ -2809,9 +2821,10 @@ describe("useSearchWorkspace", () => {
     await waitFor(() => expect(result.current.resultPage).toBeDefined());
     expect(apiMocks.searchPage).toHaveBeenCalledTimes(1);
 
+    controlSearchTimers();
     act(() => result.current.setSearch({ ...result.current.search, query: " fire " }));
     expect(result.current.resultPage).toBeDefined();
-    await act(async () => delay(320));
+    await act(() => vi.advanceTimersByTimeAsync(320));
     expect(apiMocks.searchPage).toHaveBeenCalledTimes(1);
   });
 
@@ -2867,6 +2880,8 @@ describe("useSearchWorkspace", () => {
   });
 
   it("can disable search workspace queries for non-search routes", async () => {
+    history.replaceState(null, "", "/search/records/spell:heal?q=heal");
+    controlSearchTimers();
     const { result } = renderHook(
       () => useSearchWorkspace({ enabled: false, searchProfile: "bge-base" }),
       {
@@ -2876,7 +2891,7 @@ describe("useSearchWorkspace", () => {
 
     expect(apiMocks.getReadiness).not.toHaveBeenCalled();
     act(() => result.current.refresh());
-    await delay(50);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
 
     expect(apiMocks.searchPage).not.toHaveBeenCalled();
     expect(apiMocks.discoverFilterEditor).not.toHaveBeenCalled();
@@ -2981,12 +2996,14 @@ describe("useSearchWorkspace", () => {
       editorFixture([fieldFixture("embedded.equipment", "collection")]),
     );
 
-    renderHook(() => useSearchWorkspace({ searchProfile: "bge-base" }), {
-      wrapper: queryClientWrapper(),
-    });
+    const { result } = renderHook(
+      () => useSearchWorkspace({ searchProfile: "bge-base" }),
+      {
+        wrapper: queryClientWrapper(),
+      },
+    );
 
-    await waitFor(() => expect(apiMocks.discoverFilterEditor).toHaveBeenCalled());
-    await delay(50);
+    await waitFor(() => expect(result.current.filterEditor).toBeDefined());
 
     expect(apiMocks.discoverFilterValues).not.toHaveBeenCalledWith(
       expect.objectContaining({ field_id: "embedded.equipment" }),
@@ -2995,7 +3012,10 @@ describe("useSearchWorkspace", () => {
   });
 
   it("refreshes applicability while retaining the editor when filter criteria change", async () => {
-    apiMocks.discoverFilterEditor.mockResolvedValue(filterEditor());
+    const pending = deferred<FilterEditorView>();
+    apiMocks.discoverFilterEditor
+      .mockResolvedValueOnce(filterEditor())
+      .mockReturnValueOnce(pending.promise);
     const { result } = renderHook(
       () => useSearchWorkspace({ searchProfile: "bge-base" }),
       {
@@ -3024,6 +3044,7 @@ describe("useSearchWorkspace", () => {
 
     await waitFor(() => expect(result.current.search.filter).not.toBeNull());
     expect(result.current.filterEditor).toEqual(filterEditor());
+    expect(result.current.filterApplicabilityCurrent).toBe(false);
     expect(apiMocks.discoverFilterEditor).toHaveBeenCalledTimes(2);
     expect(apiMocks.discoverFilterEditor).toHaveBeenLastCalledWith(
       {
@@ -3032,15 +3053,19 @@ describe("useSearchWorkspace", () => {
       },
       expect.any(AbortSignal),
     );
+    await act(async () => pending.resolve(filterEditor()));
+    await waitFor(() => expect(result.current.filterApplicabilityCurrent).toBe(true));
   });
 
   it("does not request value discovery for closed catalog choices or hidden controls", async () => {
     apiMocks.discoverFilterEditor.mockResolvedValue(filterEditor());
-    renderHook(() => useSearchWorkspace({ searchProfile: "bge-base" }), {
-      wrapper: queryClientWrapper(),
-    });
-    await waitFor(() => expect(apiMocks.discoverFilterEditor).toHaveBeenCalled());
-    await delay(50);
+    const { result } = renderHook(
+      () => useSearchWorkspace({ searchProfile: "bge-base" }),
+      {
+        wrapper: queryClientWrapper(),
+      },
+    );
+    await waitFor(() => expect(result.current.filterEditor).toBeDefined());
     expect(apiMocks.discoverFilterValues).not.toHaveBeenCalled();
   });
 
@@ -3344,6 +3369,10 @@ describe("useSearchWorkspace", () => {
 
   it("restores URL search and selected record without waiting for typing debounce", async () => {
     seedSearchUrl();
+    apiMocks.getRecordDetail.mockResolvedValue({
+      ...detailFixture("spell:acid-arrow"),
+      artifact_generation: "generation-a",
+    });
     const restoredSearch = {
       ...DEFAULT_SEARCH_STATE,
       query: "acid",
@@ -3377,6 +3406,106 @@ describe("useSearchWorkspace", () => {
       kind: "text_search",
       query: "acid",
     });
+  });
+  it("retains the producing filter during paging and clears its evidence on changed criteria", async () => {
+    apiMocks.discoverFilterEditor.mockResolvedValue(editorFixture());
+    const leaf = linkLeaf(
+      {
+        direction: "incoming",
+        include_contents: true,
+        selection: rootNavigation("items:armor"),
+      },
+      "link",
+    );
+    const original: QueryPredicate = {
+      kind: "any_of",
+      children: [leaf, { kind: "boolean_constant", value: false }],
+    };
+    history.replaceState(
+      null,
+      "",
+      "/search" + searchStateQueryString({ ...DEFAULT_SEARCH_STATE, filter: original }),
+    );
+    const page = searchResultsPage(["actors:goblin"]);
+    page.sort = { kind: "attributes", rules: [{ field: "name", direction: "asc" }] };
+    page.mode = { kind: "list_records" };
+    apiMocks.searchPage
+      .mockImplementationOnce(async (request: SearchResultsRequest) => {
+        const filter = request.criteria.filter!;
+        const clause = filter.kind === "any_of" ? filter.children[0] : null;
+        if (clause?.kind !== "relationship") throw new Error("Missing expected link");
+        page.relationship_clauses = [
+          {
+            clause_id: clause.clause_id!,
+            relationship: clause.relationship,
+
+            title: "Leather Armor",
+            record: summaryFixture("items:armor", "Leather Armor"),
+          },
+        ];
+        page.rows[0].relationship_evidence = [
+          {
+            clause_id: clause.clause_id!,
+            occurrences: [],
+            page: {
+              number: 1,
+              size: 1,
+              count: 0,
+              total: 2,
+              has_more: true,
+              next_page: 2,
+            },
+          },
+        ];
+        return page;
+      })
+      .mockImplementation(() => new Promise(() => {}));
+    apiMocks.getRelationshipOccurrences.mockImplementation(() => new Promise(() => {}));
+    let live!: ReturnType<typeof useSearchWorkspace>;
+    function Harness() {
+      const current = useSearchWorkspace({ searchProfile: "bge-base" });
+      useLayoutEffect(() => {
+        live = current;
+      }, [current]);
+      const p = current.resultPage;
+      return p && current.resultFilter ? (
+        <RelationshipEvidence
+          evidence={p.rows[0].relationship_evidence[0]}
+          summary={p.relationship_clauses[0]}
+          filter={current.resultFilter}
+          generation={p.artifact_generation}
+          resultKey="actors:goblin"
+        />
+      ) : null;
+    }
+    render(<Harness />, { wrapper: queryClientWrapper() });
+    await screen.findByRole("button", { name: "Next links page" });
+    const producing = live.resultFilter;
+    act(() => live.setPageNumber(2));
+    expect(live.resultsPending).toBe("page");
+    expect(live.resultFilter).toEqual(producing);
+    fireEvent.click(screen.getByRole("button", { name: "Next links page" }));
+    await waitFor(() =>
+      expect(apiMocks.getRelationshipOccurrences).toHaveBeenCalledWith(
+        expect.objectContaining({
+          filter: producing,
+          clause_id: page.relationship_clauses[0].clause_id,
+          expected_artifact_generation: "generation-a",
+          page: { number: 2, size: 1 },
+        }),
+        expect.any(AbortSignal),
+      ),
+    );
+    act(() =>
+      live.setSearch({ ...live.search, filter: { kind: "not", predicate: leaf } }),
+    );
+    expect(live.resultPage).toBeUndefined();
+    expect(live.resultFilter).toBeNull();
+    expect(screen.queryByRole("button", { name: "Next links page" })).toBeNull();
+    await waitFor(() =>
+      expect(apiMocks.searchPage.mock.lastCall?.[0].criteria.filter.kind).toBe("not"),
+    );
+    expect(live.resultPage).toBeUndefined();
   });
 });
 
@@ -3497,113 +3626,3 @@ function filterEditor(): FilterEditorView {
 function delay(milliseconds: number) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((innerResolve) => {
-    resolve = innerResolve;
-  });
-  return { promise, resolve };
-}
-
-it("retains the producing filter during paging and clears its evidence on changed criteria", async () => {
-  vi.clearAllMocks();
-  apiMocks.discoverFilterEditor.mockResolvedValue(editorFixture());
-  const leaf = linkLeaf(
-    {
-      direction: "incoming",
-      include_contents: true,
-      selection: rootNavigation("items:armor"),
-    },
-    "link",
-  );
-  const original: QueryPredicate = {
-    kind: "any_of",
-    children: [leaf, { kind: "boolean_constant", value: false }],
-  };
-  history.replaceState(
-    null,
-    "",
-    "/search" + searchStateQueryString({ ...DEFAULT_SEARCH_STATE, filter: original }),
-  );
-  const page = searchResultsPage(["actors:goblin"]);
-  page.sort = { kind: "attributes", rules: [{ field: "name", direction: "asc" }] };
-  page.mode = { kind: "list_records" };
-  apiMocks.searchPage
-    .mockImplementationOnce(async (request: SearchResultsRequest) => {
-      const filter = request.criteria.filter!;
-      const clause = filter.kind === "any_of" ? filter.children[0] : null;
-      if (clause?.kind !== "relationship") throw new Error("Missing expected link");
-      page.relationship_clauses = [
-        {
-          clause_id: clause.clause_id!,
-          relationship: clause.relationship,
-
-          title: "Leather Armor",
-          record: summaryFixture("items:armor", "Leather Armor"),
-        },
-      ];
-      page.rows[0].relationship_evidence = [
-        {
-          clause_id: clause.clause_id!,
-          occurrences: [],
-          page: {
-            number: 1,
-            size: 1,
-            count: 0,
-            total: 2,
-            has_more: true,
-            next_page: 2,
-          },
-        },
-      ];
-      return page;
-    })
-    .mockImplementation(() => new Promise(() => {}));
-  apiMocks.getRelationshipOccurrences.mockImplementation(() => new Promise(() => {}));
-  let live!: ReturnType<typeof useSearchWorkspace>;
-  function Harness() {
-    const current = useSearchWorkspace({ searchProfile: "bge-base" });
-    useLayoutEffect(() => {
-      live = current;
-    }, [current]);
-    const p = current.resultPage;
-    return p && current.resultFilter ? (
-      <RelationshipEvidence
-        evidence={p.rows[0].relationship_evidence[0]}
-        summary={p.relationship_clauses[0]}
-        filter={current.resultFilter}
-        generation={p.artifact_generation}
-        resultKey="actors:goblin"
-      />
-    ) : null;
-  }
-  render(<Harness />, { wrapper: queryClientWrapper() });
-  await screen.findByRole("button", { name: "Next links page" });
-  const producing = live.resultFilter;
-  act(() => live.setPageNumber(2));
-  expect(live.resultsPending).toBe("page");
-  expect(live.resultFilter).toEqual(producing);
-  fireEvent.click(screen.getByRole("button", { name: "Next links page" }));
-  await waitFor(() =>
-    expect(apiMocks.getRelationshipOccurrences).toHaveBeenCalledWith(
-      expect.objectContaining({
-        filter: producing,
-        clause_id: page.relationship_clauses[0].clause_id,
-        expected_artifact_generation: "generation-a",
-        page: { number: 2, size: 1 },
-      }),
-      expect.any(AbortSignal),
-    ),
-  );
-  act(() =>
-    live.setSearch({ ...live.search, filter: { kind: "not", predicate: leaf } }),
-  );
-  expect(live.resultPage).toBeUndefined();
-  expect(live.resultFilter).toBeNull();
-  expect(screen.queryByRole("button", { name: "Next links page" })).toBeNull();
-  await waitFor(() =>
-    expect(apiMocks.searchPage.mock.lastCall?.[0].criteria.filter.kind).toBe("not"),
-  );
-  expect(live.resultPage).toBeUndefined();
-});

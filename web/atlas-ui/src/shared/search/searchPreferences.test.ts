@@ -64,19 +64,6 @@ it("remembers general preferences across browser-owner launches", () => {
   expect(readSearchPreferences()).toEqual(preferences);
 });
 
-it("uses contextual display defaults without losing existing browser preferences", () => {
-  localStorage.setItem(
-    SEARCH_PREFERENCES_KEY,
-    JSON.stringify({ version: 1, model: "embeddinggemma", ranking: "rrf" }),
-  );
-  expect(readSearchPreferences()).toMatchObject({
-    model: "embeddinggemma",
-    ranking: "rrf",
-    matchDisplay: null,
-    showSmallerWeights: false,
-  });
-});
-
 it("migrates the existing model preference without losing its choice", () => {
   localStorage.setItem(LEGACY_SEARCH_PROFILE_KEY, "embeddinggemma");
   expect(readSearchPreferences().model).toBe("embeddinggemma");
@@ -107,7 +94,11 @@ it("recovers malformed optional preferences without accepting invalid decay", ()
       version: 1,
       model: "bge-base",
       ranking: "unknown",
-      recordSimilarity: { method: "passages", decay: -1, candidateParts: "unknown" },
+      recordSimilarity: {
+        method: "content-average",
+        decay: -1,
+        candidateParts: "corresponding",
+      },
       traitSimilarity: {
         method: "baseline",
         decay: 1,
@@ -118,6 +109,24 @@ it("recovers malformed optional preferences without accepting invalid decay", ()
   expect(readSearchPreferences()).toEqual({
     ...DEFAULT_SEARCH_PREFERENCES,
     model: "bge-base",
+    recordSimilarity: {
+      method: "content-average",
+      decay: 0.5,
+      candidateParts: "corresponding",
+    },
+  });
+
+  localStorage.setItem(
+    SEARCH_PREFERENCES_KEY,
+    JSON.stringify({
+      version: 1,
+      recordSimilarity: { method: "baseline", decay: 0.75, candidateParts: "unknown" },
+    }),
+  );
+  expect(readSearchPreferences().recordSimilarity).toEqual({
+    method: "baseline",
+    decay: 0.75,
+    candidateParts: "any",
   });
 });
 
@@ -195,6 +204,7 @@ it.each([
   );
   expect(readSearchPreferences()).toMatchObject({
     matchDisplay: expected,
+    showSmallerWeights: false,
     model: "embeddinggemma",
     ranking: "rrf",
   });
