@@ -330,13 +330,7 @@ fn resolve(
     inputs::spells::restrict(reader, &owner, &path.answers, &mut result);
 
     forward::bind(reader, &owner, &path.answers, &mut result.excluded);
-    inputs::restrict(
-        reader,
-        &owner,
-        &questions,
-        &path.answers,
-        &mut result.excluded,
-    );
+    inputs::restrict(reader, &owner, &questions, &path.answers, &mut result);
     // Every read of this record, including a reverse provider count, must
     // exclude the same answers. Other subjects have their own domains.
     if matches!(path.target, ProgressionSubject::Record { .. }) && !result.excluded.is_empty() {

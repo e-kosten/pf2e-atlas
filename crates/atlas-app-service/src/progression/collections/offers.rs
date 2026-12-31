@@ -110,7 +110,6 @@ impl RecordOffers {
             && route.decision.via.is_none()
             && atlas_record::progression::SpellAdvancementPreparation::covers_literal(
                 &route.provider,
-                &route.candidates,
                 route.decision.picks,
             )
         {

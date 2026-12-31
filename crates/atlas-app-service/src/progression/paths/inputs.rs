@@ -279,7 +279,7 @@ pub(super) fn restrict(
     owner: &RecordKey,
     questions: &[Question],
     answers: &Answers,
-    excluded: &mut BTreeSet<RecordKey>,
+    result: &mut Resolution,
 ) {
     for route in reader
         .catalog
@@ -299,17 +299,12 @@ pub(super) fn restrict(
                     if picks.contains(&candidate.to_string()) {
                         return true;
                     }
-                    excluded.insert(candidate.clone());
+                    result.excluded.insert(candidate.clone());
                     false
                 });
             }
             continue;
         }
-        local::restrict(
-            std::sync::Arc::make_mut(route),
-            questions,
-            answers,
-            excluded,
-        );
+        local::restrict(std::sync::Arc::make_mut(route), questions, answers, result);
     }
 }

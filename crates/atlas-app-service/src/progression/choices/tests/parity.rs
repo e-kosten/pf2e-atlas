@@ -581,12 +581,150 @@ fn verify_records(
     }
 }
 
+// The reviewed decisions identify the source members independently of the
+// spell declarations that replace these seven literal pickers with awards.
+fn named_spell_providers(catalog: &BuildCatalog) -> BTreeSet<RecordKey> {
+    let mut providers = BTreeSet::new();
+    for (id, count, picks) in [
+        ("feats-srd:Ekk2iEYMAXYT3EK2", 6, 1), // Merge with the Source
+        ("feats-srd:Dq4JSejEdCzGNeTc", 7, 1), // Arcane Tattoos
+        ("feats-srd:UsJtnrqWOs7puRZa", 4, 1), // Dragon Spit
+        ("feats-srd:esKk5XrnlqRayDPG", 6, 2), // Celestial Magic
+        ("feats-srd:UKYO5kiOnCY1hgCD", 6, 2), // Fiendish Magic
+        ("feats-srd:IJa7dQvH3HLCBUhC", 6, 2), // Methodical Magic
+        ("heritages:RXn2y7QVHVB0XHr8", 8, 1), // Born of Elements
+    ] {
+        let provider = key(id);
+        let targets = atlas_record::progression::decisions::literal_candidates(&provider).unwrap();
+        assert_eq!(targets.len(), count, "{provider}");
+        let mut routes = catalog.from_provider(&provider);
+        let route = routes.next().unwrap();
+        assert!(routes.next().is_none(), "{provider}");
+        assert_eq!(route.decision.mode, Terms::Literal, "{provider}");
+        assert!(route.decision.choice.is_none() && route.decision.via.is_none());
+        assert_eq!(route.decision.picks, picks, "{provider}");
+        assert_eq!(
+            route.candidates,
+            targets.keys().cloned().collect::<BTreeSet<_>>(),
+            "{provider}"
+        );
+        assert!(providers.insert(provider.clone()));
+    }
+    providers
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn audit_named_spell_choices() {
+    let reader = super::super::super::qualification_audit::audit_reader(
+        std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
+    );
+    let projection = ChoiceProjection::new(&reader).unwrap();
+    let named = named_spell_providers(&projection.catalog);
+    let (members, _) = check_providers(named.iter().collect(), &BTreeMap::new(), true);
+    assert_eq!(members, 43);
+}
+
+type NamedAwards = BTreeMap<RecordKey, (String, atlas_domain::Receipt)>;
+
+fn collect_named_awards(
+    page: &ProgressionGraphPageView,
+    provider: &RecordKey,
+    awards: &mut NamedAwards,
+) {
+    let provider = provider.to_string();
+    let links = page.links.iter().filter_map(|link| match &link.route {
+        ProgressionPathAccessView::Access(route) => Some(route.as_ref()),
+        ProgressionPathAccessView::Relation(_) => None,
+    });
+    for route in links.chain(page.record_routes.iter().flat_map(|row| &row.routes)) {
+        let Some(award) = &route.award else { continue };
+        if route.provider != provider {
+            continue;
+        }
+        let target = key(&route.target);
+        assert_eq!(award.receipt.target, target, "{provider}");
+        assert_eq!(
+            award.receipt.role,
+            atlas_domain::ReceiptRole::Offer,
+            "{provider}"
+        );
+        assert!(
+            awards
+                .insert(target.clone(), (route.id.clone(), award.receipt.clone()))
+                .is_none(),
+            "duplicate spell award {provider} → {target}"
+        );
+    }
+}
+
+fn graph_page(
+    projection: &ChoiceProjection<'_>,
+    id: &RecordKey,
+    scope: Option<&str>,
+    direction: ProgressionPathDirection,
+    offset: usize,
+    options: graph::Options<'_>,
+) -> ProgressionGraphPageView {
+    let raw = graph::record_paths(
+        projection,
+        id,
+        direction,
+        offset,
+        None,
+        progression::PAGE_SIZE,
+        options,
+    )
+    .unwrap();
+    let view = ProgressionResult::Graph {
+        subject: ProgressionSubject::Record {
+            record_key: id.to_string(),
+        },
+        direction,
+        offset,
+        scope: None,
+        page: raw,
+    };
+    let ProgressionResult::Graph { page, .. } = project(projection, id, scope, view) else {
+        unreachable!()
+    };
+    page
+}
+
+// A spell's broad tradition pools intentionally differ between List and Graph.
+// Compare the named offer itself, including its original occurrence and receipt.
+fn check_named_reverse(
+    projection: &ChoiceProjection<'_>,
+    provider: &RecordKey,
+    target: &RecordKey,
+    forward: &(String, atlas_domain::Receipt),
+) {
+    let options = graph::Options {
+        choices: Some(&projection.catalog),
+        browse_selections: true,
+        ..Default::default()
+    };
+    let mut reverse = NamedAwards::new();
+    let mut offset = 0;
+    loop {
+        let page = graph_page(projection, target, None, Incoming, offset, options);
+        verify_records(projection, target, Incoming, offset, false, &page);
+        collect_named_awards(&page, provider, &mut reverse);
+        let Some(next) = page.next_offset else { break };
+        assert!(next > offset);
+        offset = next;
+    }
+    assert_eq!(reverse.len(), 1, "{provider} → {target}");
+    assert_eq!(&reverse[target], forward, "{provider} → {target}");
+}
+
 fn compare_views(
     projection: &ChoiceProjection<'_>,
     id: &RecordKey,
     scope: Option<&str>,
     expected: Option<&ProgressionAccessEntryView>,
-) -> (ProgressionDecisionsView, BTreeSet<(RecordKey, u8)>) {
+    named: bool,
+) -> (ProgressionDecisionsView, NamedAwards) {
     let binding = scope.map(|raw| RecordBinding::resolve(projection, id, raw).unwrap());
     let mut access = progression::access::Projection::new(
         projection,
@@ -645,34 +783,13 @@ fn compare_views(
             list.qualifications[..workspace_header.qualifications.len()]
         );
     }
-    let mut named_choices = BTreeSet::new();
+    let mut named_choices = NamedAwards::new();
     let mut scoped_grants = Vec::new();
     let mut pages = |direction| {
         let mut offset = 0;
         let mut result = None;
         loop {
-            let raw = graph::record_paths(
-                projection,
-                id,
-                direction,
-                offset,
-                None,
-                progression::PAGE_SIZE,
-                access.graph,
-            )
-            .unwrap();
-            let view = ProgressionResult::Graph {
-                subject: ProgressionSubject::Record {
-                    record_key: id.to_string(),
-                },
-                direction,
-                offset,
-                scope: None,
-                page: raw,
-            };
-            let ProgressionResult::Graph { page, .. } = project(projection, id, scope, view) else {
-                unreachable!()
-            };
+            let page = graph_page(projection, id, scope, direction, offset, access.graph);
             if ancestry_only && direction == Outgoing {
                 assert!(
                     page.record_routes.is_empty()
@@ -691,17 +808,8 @@ fn compare_views(
                 );
             }
             if direction == Outgoing {
-                if expected.is_none() {
-                    for link in &page.links {
-                        if let ProgressionPathAccessView::Access(route) = &link.route
-                            && let Some(award) = &route.award
-                            && let Some(atlas_domain::SpellBenefit::Rule { rule }) =
-                                award.receipt.spell
-                            && let Some(picks) = rule.picks()
-                        {
-                            named_choices.insert((key(&route.target), picks));
-                        }
-                    }
+                if named {
+                    collect_named_awards(&page, id, &mut named_choices);
                 }
                 scoped_grants.extend(
                     page.links
@@ -789,7 +897,7 @@ fn check_reverse(
     let member = key(&row.navigation.record_key);
     let binding = answer_scope(row);
     let scope = binding.as_deref();
-    compare_views(projection, &member, scope, Some(row));
+    compare_views(projection, &member, scope, Some(row), false);
     let forward = &row.routes[0];
     assert_eq!(forward.target, row.navigation.record_key);
     assert_eq!(forward.provider, route.provider.to_string());
@@ -845,10 +953,12 @@ fn audit_published_choice_relations() {
         }
     }
     assert_eq!(spells.len(), 126);
+    let named = named_spell_providers(catalog);
     let providers = catalog
         .routes
         .iter()
         .map(|r| &r.provider)
+        .filter(|provider| !named.contains(provider))
         .chain(spells.keys())
         .collect::<BTreeSet<_>>();
     // Keep each reader on one worker and distribute the largest catalogs.
@@ -873,7 +983,7 @@ fn audit_published_choice_relations() {
                     .copied()
                     .collect::<Vec<_>>();
                 let spells = &spells;
-                threads.spawn(move || check_providers(keys, spells))
+                threads.spawn(move || check_providers(keys, spells, false))
             })
             .collect();
         for worker in workers {
@@ -895,6 +1005,7 @@ fn audit_published_choice_relations() {
 fn check_providers(
     providers: Vec<&RecordKey>,
     spells: &BTreeMap<RecordKey, BTreeSet<RecordKey>>,
+    is_named: bool,
 ) -> (usize, BTreeMap<BuildChoice, usize>) {
     let reader = super::super::super::qualification_audit::audit_reader(
         std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
@@ -905,7 +1016,7 @@ fn check_providers(
     let mut counts = BTreeMap::new();
     let generation = reader.artifact_generation().unwrap();
     for provider in providers {
-        let (projected, named_choices) = compare_views(&projection, provider, None, None);
+        let (projected, named_choices) = compare_views(&projection, provider, None, None, is_named);
         let mut local = BTreeSet::new();
         let offers = reader
             .progression_pools(catalog, atlas_search::PoolQuery::Provider(provider))
@@ -1050,23 +1161,22 @@ fn check_providers(
             .filter(|r| !r.candidates.is_empty())
         {
             let Some(choice) = route.decision.choice else {
-                // A named spell choice replaces the generic picker. Check every
-                // outgoing award and its allowance before excluding the duplicate.
-                if route.decision.mode == Terms::Literal
-                    && route.decision.via.is_none()
-                    && atlas_record::progression::SpellAdvancementPreparation::covers_literal(
-                        provider,
-                        &route.candidates,
-                        route.decision.picks,
-                    )
-                {
-                    let expected = route
-                        .candidates
-                        .iter()
-                        .map(|k| (k.clone(), route.decision.picks))
-                        .collect::<BTreeSet<_>>();
-                    assert_eq!(named_choices, expected, "{provider}");
-                    checked += expected.len();
+                if is_named {
+                    assert_eq!(named_choices.len(), route.candidates.len(), "{provider}");
+                    for target in &route.candidates {
+                        let forward = &named_choices[target];
+                        let Some(atlas_domain::SpellBenefit::Rule { rule }) = forward.1.spell
+                        else {
+                            panic!("missing spell rule {provider} → {target}")
+                        };
+                        assert_eq!(
+                            rule.picks(),
+                            Some(route.decision.picks),
+                            "{provider} → {target}"
+                        );
+                        check_named_reverse(&projection, provider, target, forward);
+                        checked += 1;
+                    }
                     continue;
                 }
                 // Unmodified spell schools already expose their offers as

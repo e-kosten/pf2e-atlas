@@ -78,20 +78,20 @@ impl SpellAdvancementPreparation {
         Ok(())
     }
     /// A literal decision may already be represented by its typed awards.
-    /// Match the entire allowance, never a partial member overlap.
-    pub fn covers_literal(
-        key: &RecordKey,
-        candidates: &std::collections::BTreeSet<RecordKey>,
-        picks: u8,
-    ) -> bool {
-        let Some(row) = sources::source(key) else {
+    /// Compare the full authored allowance. A prior answer can narrow a
+    /// visit without creating another picker for the remaining spells.
+    pub fn covers_literal(key: &RecordKey, picks: u8) -> bool {
+        let (Some(row), Some(candidates)) = (
+            sources::source(key),
+            super::decisions::literal_candidates(key),
+        ) else {
             return false;
         };
         row.kind == sources::Kind::Benefit
             && !row.spells.is_empty()
             && row.spells.len() == candidates.len()
             && row.spells.iter().all(|spell| {
-                candidates.contains(spell)
+                candidates.contains_key(spell)
                     && row
                         .member(spell)
                         .is_some_and(|(rule, _)| rule.picks() == Some(picks))

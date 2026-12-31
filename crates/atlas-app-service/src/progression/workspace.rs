@@ -789,24 +789,31 @@ mod tests {
 
     #[test]
     fn a_renamed_spell_is_findable_under_both_names_with_its_access_condition() {
+        // The abbreviated prerequisite fixture also owns a pinned spell benefit.
+        let mut dedication = record(
+            "feats-srd",
+            "Item",
+            json!({
+                "_id":"5Cm2TYHzoO2DbQNM","type":"feat","name":"Reanimator Dedication",
+                "system":{"category":"class",
+                    "description":{"value":"<p>@UUID[Compendium.pf2e.spells-srd.Item.Summon Undead]</p>"},
+                    "prerequisites":{"value":[
+                    {"value":"able to cast animate dead with a spell slot"}
+                ]}}
+            }),
+        );
+        dedication.content_hash =
+            "d92e3a84a1a34042229708c5bcf4c7a31710c3ff0add545361030bae3dff2cef".into();
         let (mut reader, _artifact) = open_graph_fixture(vec![
             record(
                 "spells-srd",
                 "Item",
                 json!({
-                    "_id":"9WGeBwIIbbUuWKq0","type":"spell","name":"Summon Undead","system":{}
+                    "_id":"9WGeBwIIbbUuWKq0","type":"spell","name":"Summon Undead",
+                    "system":{"level":{"value":1},"traits":{"value":["concentrate","manipulate","summon"],"traditions":["arcane","divine","occult"]}}
                 }),
             ),
-            record(
-                "feats-srd",
-                "Item",
-                json!({
-                    "_id":"5Cm2TYHzoO2DbQNM","type":"feat","name":"Reanimator Dedication",
-                    "system":{"category":"class","prerequisites":{"value":[
-                        {"value":"able to cast animate dead with a spell slot"}
-                    ]}}
-                }),
-            ),
+            dedication,
             record(
                 "feats-srd",
                 "Item",

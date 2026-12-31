@@ -180,9 +180,6 @@ fn local_conditions_use_their_checked_prior_domain() {
             .is_err()
     );
 
-    let source = "feats-srd:Ekk2iEYMAXYT3EK2";
-    let green = selected(source, "centaur-speaker", Set, "greenspeaker");
-    assert_eq!(members(&atlas, source, &green).len(), 2);
     let hag = "feats-srd:t6GBBIwX7hvvxYyV";
     let sea = members(&atlas, hag, &selected(hag, "mother-hag", Set, "sea"));
     assert_eq!(sea.len(), 8);
@@ -319,5 +316,70 @@ fn named_choices_retain_the_same_member_actions_on_every_page() {
             offset = next;
         }
         assert_eq!(seen.len(), count);
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn earlier_speaker_narrows_named_awards_without_a_second_picker() {
+    let atlas = Atlas::open();
+    let source = "feats-srd:Ekk2iEYMAXYT3EK2";
+    let green = ["spells-srd:1K6AYGisvo9gqdhs", "spells-srd:zCcfPS4y5SrZzU2x"];
+    let faith = [
+        "spells-srd:E3zIZ4pjlOuWeGRz",
+        "spells-srd:aSDfGcUOUVGU5m1g",
+        "spells-srd:dKbv80rlAWVpz83C",
+        "spells-srd:dR53f0p15EW7D0xC",
+    ];
+    let all = [green.as_slice(), faith.as_slice()].concat();
+    let mut scope = None;
+    for (change, expected) in [
+        (None, all.as_slice()),
+        (
+            Some(("centaur-speaker", Set, "greenspeaker")),
+            green.as_slice(),
+        ),
+        (
+            Some(("centaur-speaker", Set, "faithspeaker")),
+            faith.as_slice(),
+        ),
+        (Some(("centaur-speaker", Clear, "")), all.as_slice()),
+    ] {
+        let context = atlas.context(source, scope.as_deref(), change).unwrap();
+        assert_eq!(context.option_count, Some(expected.len()));
+        scope = context.visit_scope;
+        let ProgressionResult::Overview(list) = atlas.record(
+            source,
+            scope.as_deref(),
+            ProgressionRead::Overview {
+                include_entry_requirements: true,
+                include_ancestry_evidence: true,
+                include_first_pool: true,
+                include_workspace_header: true,
+            },
+        ) else {
+            panic!()
+        };
+        assert!(list.direct_options.is_none());
+        let mut expected = expected.to_vec();
+        expected.sort();
+        for page in [
+            list.outgoing.unwrap(),
+            atlas.graph(source, scope.as_deref(), Outgoing),
+        ] {
+            assert!(
+                page.decisions
+                    .as_ref()
+                    .is_none_or(|d| d.direct_options.is_none())
+            );
+            let mut spells = page
+                .record_routes
+                .iter()
+                .flat_map(|row| &row.routes)
+                .filter_map(|r| r.award.as_ref().map(|_| r.target.as_str()))
+                .collect::<Vec<_>>();
+            spells.sort();
+            assert_eq!(spells, expected);
+        }
     }
 }

@@ -153,7 +153,7 @@ pub(super) fn restrict(
     route: &mut BuildRoute,
     questions: &[Question],
     answers: &Answers,
-    excluded: &mut BTreeSet<RecordKey>,
+    result: &mut Resolution,
 ) {
     let Some(name) = local_key(&route.provider, &route.decision) else {
         return;
@@ -172,7 +172,10 @@ pub(super) fn restrict(
         if rule.permits(candidate, values) {
             return true;
         }
-        excluded.insert(candidate.clone());
+        result.excluded.insert(candidate.clone());
+        if matches!(rule, Restriction::Spells(_)) {
+            result.contributions.exclude_spell(candidate.clone());
+        }
         false
     });
 }
