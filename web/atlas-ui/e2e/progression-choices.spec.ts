@@ -209,7 +209,19 @@ for (const mode of ["list", "graph", "explore"] as const) {
       await field.click();
       await expect(popup.getByText("Aiuvarin", { exact: true })).toBeVisible();
       const start = await field.boundingBox();
+      // Graph pages members when quick-add opens. The other two views
+      // continue paging behind the active ancestry field.
+      const nextPage =
+        mode !== "graph" &&
+        page.waitForResponse((response) => {
+          if (!response.url().endsWith("/api/progression/subject") || !response.ok())
+            return false;
+          const { read }: ProgressionSubjectRequest = response.request().postDataJSON();
+          return read.kind === "choice_options" && read.offset > 0;
+        });
       later.resolve();
+      if (nextPage) await (await nextPage).finished();
+      await expect(popup).toBeVisible();
       await expect
         .poll(async () => Math.abs((await field.boundingBox())!.y - start!.y))
         .toBeLessThan(8);
@@ -1359,6 +1371,7 @@ test("a shared decision loads its own members and remembers manual reading on re
   await expect(later).toBeInViewport();
   await expect(title).not.toBeInViewport();
   await page.reload();
+  await expect(title).toBeVisible();
   await expect(title).not.toBeFocused();
 });
 
