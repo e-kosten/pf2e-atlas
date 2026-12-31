@@ -312,9 +312,9 @@ export function ProgressionCasting({
             aria-pressed={l === selected}
             onClick={() => change({ level, offer: l.step!.offer })}
           >
-            {classes
-              ? classes[index]
-              : isCantrip(l) && s.picks != null
+            {classes?.[index] ??
+              s.casting_branch ??
+              (isCantrip(l) && s.picks != null
                 ? "Cantrips · " + s.picks
                 : level === 1 &&
                     active.length === 2 &&
@@ -322,7 +322,7 @@ export function ProgressionCasting({
                     s.picks != null &&
                     s.rank_label === "1"
                   ? "Rank 1 · " + s.picks
-                  : s.summary}
+                  : s.summary)}
           </Button>
         );
       })}

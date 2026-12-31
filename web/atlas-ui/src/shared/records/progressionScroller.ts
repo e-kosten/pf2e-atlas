@@ -48,7 +48,14 @@ export function trackProgressionReading(
     node.getBoundingClientRect().top -
     (inspector ? 0 : progressionScrollBounds(pane).top);
   let anchor:
-    { node: Element; pane: Element; offset: number; adjustedTop?: number } | undefined;
+    | {
+        node: Element;
+        pane: Element;
+        offset: number;
+        top: number;
+        adjustedTop?: number;
+      }
+    | undefined;
   const capture = (event: Event) => {
     if (event.type === "scroll") {
       const source = progressionScrollTarget(event);
@@ -96,7 +103,8 @@ export function trackProgressionReading(
               ),
             ].find(visible)
           : undefined;
-    if (node) anchor = { node, pane, offset: position(node, pane) };
+    if (node)
+      anchor = { node, pane, offset: position(node, pane), top: pane.scrollTop };
   };
   const observer = new MutationObserver(() => {
     if (!anchor) return;
@@ -105,11 +113,18 @@ export function trackProgressionReading(
       anchor = undefined;
       return;
     }
-    const delta = position(node, pane) - offset;
-    if (Math.abs(delta) > 1) {
+    const current = position(node, pane);
+    const delta = current - offset;
+    // A mutation can run before the browser dispatches a pending scroll event.
+    // When the anchor moved only by that scroll, preserve the new position.
+    const scrolled = pane.scrollTop - anchor.top;
+    if (!inspector && scrolled && Math.abs(delta + scrolled) <= 1) {
+      anchor.offset = current;
+    } else if (Math.abs(delta) > 1) {
       pane.scrollTop += delta;
       anchor.adjustedTop = pane.scrollTop;
     }
+    anchor.top = pane.scrollTop;
     if (inspector && !pending()) anchor = undefined;
   });
   observer.observe(body, { childList: true, subtree: true, characterData: true });

@@ -83,7 +83,7 @@
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
-.spell-browse a.ant-typography {
+.spell-browse a.ant-typography[href] {
   display: inline-flex;
   align-items: center;
   padding: var(--space-control) var(--space-group);

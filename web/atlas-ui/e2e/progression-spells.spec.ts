@@ -36,6 +36,22 @@ async function sourceDetails(page: Page) {
   return details;
 }
 
+test("equal cantrip counts distinguish prior casting and show the matching benefit", async ({
+  page,
+}) => {
+  await page.goto(progression("feats-srd:dkuY22d3yLUBcqhq"));
+  for (const [label, detail] of [
+    ["Prepared caster", "Prepare it in addition to your usual cantrips each day."],
+    ["Spontaneous caster", "Add it to your repertoire."],
+    ["No existing spell slots", "Choose 1 arcane cantrip for your repertoire."],
+  ] as const) {
+    const button = page.getByRole("button", { name: label, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(detail, { exact: false })).toBeVisible();
+  }
+});
+
 test("Parallel Breakthrough uses a different mind and excludes the deeper cantrip", async ({
   page,
 }) => {
@@ -814,7 +830,15 @@ test("a pending, failed or superseded spell read cannot move the picker or reuse
       });
     } else await route.continue();
   });
-  await page.locator(".progression-page__main").evaluate((el) => (el.scrollTop = 112));
+  await section.evaluate((el) => {
+    el.closest(".progression-page__main")!.scrollTop = 112;
+    // Force a list mutation before the browser dispatches its queued scroll event.
+    const marker = document.createComment("pending scroll");
+    el.append(marker);
+    marker.remove();
+  });
+  const pane = page.locator(".progression-page__main");
+  expect(await pane.evaluate((el) => el.scrollTop)).toBe(112);
   const position = () =>
     section.evaluate((el) => [
       el.querySelector(".spell-picker")!.getBoundingClientRect().top,
@@ -1058,7 +1082,21 @@ test("class-specific acquisition keeps the right scope and shared benefits", asy
     page.getByText(/one additional slot at each archetype rank/i),
   ).toHaveCount(1);
   await page.goto(progression("feats-srd:gc24C5CyWgqn1Lbl"));
-  await expect(page.locator(".spell-capacity")).toContainText("no divine font");
+  const casting = page.getByRole("region", { name: "Spellcasting", exact: true });
+  await expect(casting).toContainText(
+    "prepare your deity’s spells as divine spells in archetype slots of the appropriate rank",
+  );
+  await expect(casting.locator(".spell-capacity tbody th")).toHaveText([
+    "On acquisition",
+    "6",
+    "8",
+  ]);
+  await expect(casting.locator(".spell-capacity tbody td")).toHaveText([
+    "1 rank-1 slot",
+    "1 rank-2 slot",
+    "1 rank-3 slot",
+  ]);
+  await expect(casting).not.toContainText(/divine font/i);
   await expect(page.locator(".spell-offer")).toHaveCount(0);
 });
 

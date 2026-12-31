@@ -31,7 +31,8 @@
 }
 @container progression-canvas (max-width: 17rem) {
   .progression-graph__tools {
-    --graph-control-size: 30px;
+    /* Fit all eight controls even before Isolate branch becomes available. */
+    --graph-control-size: clamp(26px, 11cqi, 30px);
     gap: 2px;
   }
 }
@@ -76,6 +77,7 @@
 }
 .graph-find {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: min(22rem, calc(100% - 16px));
   padding: 6px;
   container: graph-find / inline-size;
@@ -177,7 +179,7 @@
 /* Reserve one cell for isolation in both states. The count shares
    the cell on touch widths so opening a branch never adds a toolbar row. */
 @container progression-canvas (max-width: 23rem) {
-  .progression-graph__toolbar:has(.graph-branch) {
+  .progression-graph__toolbar:has(.graph-navigation) {
     --graph-control-size: 35px;
   }
   .progression-graph__controls .graph-branch[aria-pressed="true"] {
@@ -194,7 +196,7 @@
   }
 }
 @container progression-canvas (max-width: 20rem) {
-  .progression-graph__toolbar:has(.graph-branch) {
+  .progression-graph__toolbar:has(.graph-navigation) {
     --graph-control-size: clamp(28px, 10.6cqi, 34px);
     column-gap: 2px;
   }

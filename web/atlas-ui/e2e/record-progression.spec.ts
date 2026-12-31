@@ -1096,6 +1096,8 @@ test("closes an unrelated line without losing the card's reading position", asyn
   )
     .getByRole("button", { name: "Draw direct line for Trained in Medicine" })
     .click();
+  const line = graphConnection(canvas, /All of is required by Medic Dedication/);
+  await expect(line).toHaveCount(1);
   await page.keyboard.press("Escape");
   await graphCard(page, "Battle Medicine").press("Enter");
   const entry = graphEntry(page);
@@ -1117,7 +1119,6 @@ test("closes an unrelated line without losing the card's reading position", asyn
   });
   expect(offset).toBeGreaterThan(0);
   const list = await scroller.elementHandle();
-  const line = graphConnection(canvas, /All of is required by Medic Dedication/);
   await line.focus();
   const camera = await graphCamera(canvas);
   await page.keyboard.press("Enter");
