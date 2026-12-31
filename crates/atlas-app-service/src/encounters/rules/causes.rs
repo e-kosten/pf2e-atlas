@@ -540,6 +540,11 @@ mod tests {
     use atlas_foundry_model::generated::condition_definitions::CONDITION_DEFINITIONS;
     #[test]
     fn overridden_causes_cannot_supply_an_effective_suppressor() {
+        assert!(suppresses(ConditionRule::Blinded, ConditionRule::Dazzled));
+        assert!(suppresses(
+            ConditionRule::Restrained,
+            ConditionRule::Grabbed
+        ));
         for definition in CONDITION_DEFINITIONS {
             for target in definition
                 .overrides
@@ -577,21 +582,29 @@ mod tests {
 
     #[test]
     fn every_persistent_grant_has_an_explicit_atlas_lifetime() {
-        let mut count = 0;
+        use ConditionRule::{Blinded, Dying, Prone, Unconscious};
+        let mut lifetimes = Vec::new();
         for definition in CONDITION_DEFINITIONS {
             for grant in definition
                 .grants
                 .iter()
                 .filter(|grant| grant.in_memory_only != Some(true))
             {
-                assert!(
-                    maintained(definition.id, grant)
-                        || (definition.id == ConditionRule::Unconscious
-                            && grant.target == ConditionRule::Prone)
-                );
-                count += 1;
+                lifetimes.push((
+                    definition.id,
+                    grant.target,
+                    maintained(definition.id, grant),
+                ));
             }
         }
-        assert_eq!(count, 3);
+        lifetimes.sort_unstable();
+        assert_eq!(
+            lifetimes,
+            [
+                (Dying, Unconscious, true),
+                (Unconscious, Blinded, true),
+                (Unconscious, Prone, false)
+            ]
+        );
     }
 }

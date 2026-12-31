@@ -243,11 +243,22 @@ mod tests {
             vec![(ModifierType::Status, Some(-2))]
         );
         let skill = StatisticTarget::Skill("performance".into());
-        let context = Context {
-            target: Target::Statistic(&skill),
-            auditory: None,
-            ..context
-        };
+        let mut context = Context::statistic(&skill, Some(Ability::Charisma));
+        assert_eq!(
+            modifiers(ConditionRule::Deafened, None, None, &context).count(),
+            0
+        );
+        context.auditory = Some(true);
+        assert_eq!(
+            modifiers(ConditionRule::Deafened, None, None, &context).collect::<Vec<_>>(),
+            vec![(ModifierType::Status, Some(-2))]
+        );
+        context.auditory = None;
+        assert_eq!(
+            modifiers(ConditionRule::Deafened, None, None, &context).collect::<Vec<_>>(),
+            vec![(ModifierType::Status, None)]
+        );
+        context.initiative = true;
         assert_eq!(
             modifiers(ConditionRule::Deafened, None, None, &context).collect::<Vec<_>>(),
             vec![(ModifierType::Status, None)]

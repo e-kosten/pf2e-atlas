@@ -233,6 +233,8 @@ mod tests {
             hardness: 8,
         };
         assert_eq!(protections.apply(10), 12);
+        assert_eq!(protections.apply(1), 3);
+        assert_eq!(protections.apply(i64::MAX), i64::MAX - 3);
         assert_eq!(protections.apply(0), 0);
         assert_eq!(
             DamageProtection {

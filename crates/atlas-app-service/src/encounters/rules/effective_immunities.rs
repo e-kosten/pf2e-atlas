@@ -266,6 +266,12 @@ mod tests {
                 .iter()
                 .find(|definition| definition.slug == actor["expected_condition"].as_str().unwrap())
                 .unwrap();
+            let grants = generated(&record);
+            assert!(
+                grants.iter().any(|kind| kind == condition.slug),
+                "{}",
+                actor["source_file"]
+            );
             let facts = super::super::source_applicability(&record, false);
             let definition =
                 crate::encounters::conditions::modeled_condition_by_rule(condition.id).unwrap();
@@ -283,6 +289,7 @@ mod tests {
                 actor["source_file"]
             );
             if condition.slug == "unconscious" {
+                assert!(grants.iter().any(|kind| kind == "bleed"));
                 let protection = super::super::damage::persistent_protection(
                     Some(&record),
                     &participant,
