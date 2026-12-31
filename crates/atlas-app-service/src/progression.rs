@@ -2016,6 +2016,23 @@ pub(crate) fn graph_preparation() -> atlas_search::test_support::ReferencePrepar
 }
 
 #[cfg(test)]
+pub(crate) fn open_graph_fixture(
+    records: Vec<atlas_search::test_support::SourceArtifactRecordInput>,
+) -> (
+    AtlasRetrievalService,
+    atlas_search::test_support::FixtureArtifact,
+) {
+    use atlas_search::test_support::{input, open_input_fixture};
+    let mut input = input(records, false);
+    input.context.reference_preparation = Some(graph_preparation());
+    let preparation = input.context.preparation_sha256().unwrap();
+    for entry in &mut input.records {
+        entry.preparation_context_hash.clone_from(&preparation);
+    }
+    open_input_fixture(input).unwrap()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use atlas_record::progression::TextRange;
@@ -2089,42 +2106,87 @@ mod tests {
     }
 
     #[test]
-    fn record_hint_requires_a_verified_scheduled_grant() {
+    fn record_hint_includes_admitted_declarations_but_only_verified_classes_schedule_grants() {
         use atlas_search::{
             GetRecordRequest,
             test_support::{open_source_fixture, record},
         };
         use serde_json::json;
 
-        let class = record(
-            "classes",
-            "Item",
-            json!({
-                "_id": "8zn3cD6GSmoo1LW4", "name": "Fighter", "type": "class",
-                "system": {"items": {"feature": {
-                    "uuid": "Compendium.pf2e.classfeatures.Item.grantedfeat00001",
-                    "level": 1
-                }}}
-            }),
-        );
-        let feature = record(
-            "classfeatures",
-            "Item",
-            json!({
-                "_id": "grantedfeat00001", "name": "Fixture Feature", "type": "feat",
-                "system": {"category": "classfeature", "level": {"value": 1}}
-            }),
-        );
-        let (retrieval, _artifact) = open_source_fixture(vec![class, feature], false).unwrap();
-        let key = "classfeatures:grantedfeat00001".parse().unwrap();
-        let detail = retrieval
-            .get_record(GetRecordRequest {
-                record_key: &key,
-                selected_content: &[],
-            })
-            .unwrap()
+        let fighter = atlas_record::progression::class_sources::CLASSES
+            .iter()
+            .find(|class| class.slug == "fighter")
             .unwrap();
-        assert!(record_hint(&retrieval, &detail.source).unwrap().is_none());
+        for (admitted, verified) in [(false, false), (true, false), (true, true)] {
+            let mut class = record(
+                "classes",
+                "Item",
+                json!({
+                    "_id": fighter.id, "name": "Fighter", "type": "class",
+                    "system": {"items": {"feature": {
+                        "uuid": "Compendium.pf2e.classfeatures.Item.grantedfeat00001",
+                        "level": 1
+                    }}}
+                }),
+            );
+            let feature = record(
+                "classfeatures",
+                "Item",
+                json!({
+                    "_id": "grantedfeat00001", "name": "Fixture Feature", "type": "feat",
+                    "system": {"category": "classfeature", "level": {"value": 1}}
+                }),
+            );
+            if verified {
+                // Simulate the reviewed class identity at the indexed-reader boundary.
+                class.content_hash = fighter.sha256.into();
+            }
+            let isolated = record(
+                "classfeatures",
+                "Item",
+                json!({
+                    "_id": "isolatedfeat0001", "name": "Isolated Feature", "type": "feat",
+                    "system": {"category": "classfeature", "level": {"value": 1}}
+                }),
+            );
+            let records = vec![class, feature, isolated];
+            let (retrieval, _artifact) = if admitted {
+                open_graph_fixture(records)
+            } else {
+                open_source_fixture(records, false).unwrap()
+            };
+            let has_hint = |key: &RecordKey| {
+                let detail = retrieval
+                    .get_record(GetRecordRequest {
+                        record_key: key,
+                        selected_content: &[],
+                    })
+                    .unwrap()
+                    .unwrap();
+                record_hint(&retrieval, &detail.source).unwrap().is_some()
+            };
+            let key = "classfeatures:grantedfeat00001".parse().unwrap();
+            assert!(!has_hint(
+                &"classfeatures:isolatedfeat0001".parse().unwrap()
+            ));
+            // A declared award is sufficient for a hint, but does not establish a schedule.
+            assert_eq!(
+                has_hint(&key),
+                admitted,
+                "PF2e declared {admitted}, reviewed class {verified}"
+            );
+            if admitted {
+                use atlas_search::SourceRelationshipDirection::Incoming;
+                let checked = retrieval
+                    .checked_progression_grants(&key, Incoming)
+                    .unwrap();
+                let declared = retrieval
+                    .read_declared_grant_paths(&key, Incoming, 0, 2)
+                    .unwrap();
+                assert_eq!(checked.len(), usize::from(verified));
+                assert_eq!(declared.entries.len(), usize::from(!verified));
+            }
+        }
     }
 
     #[test]
@@ -2350,7 +2412,26 @@ mod tests {
             page_costs[0], page_costs[1],
             "a full page and one remaining dependent use the same batched reads"
         );
-        assert!(list(ProgressionRead::RequiredBy { offset: 12 }).is_err());
+        assert_eq!(
+            list(ProgressionRead::RequiredBy { offset: 12 })
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::InvalidRequest
+        );
+        assert_eq!(
+            service
+                .read_progression(
+                    ProgressionRecordInput::Key(key),
+                    ProgressionRead::RequiredBy { offset: PAGE_SIZE },
+                    Some("stale".into()),
+                    &ReadExecutionContext::uncancellable()
+                )
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::ArtifactGenerationChanged
+        );
     }
 
     #[test]
@@ -2360,11 +2441,20 @@ mod tests {
             offset,
         };
         for (list, limit) in [(true, 72), (false, 12)] {
-            for offset in [0, limit, limit * 2] {
+            // The largest aligned offset still fits u32 but leaves no room for a full page.
+            let last_aligned = u32::MAX as usize / limit * limit;
+            for offset in [0, limit, limit * 2, last_aligned - limit] {
                 assert_eq!(progression_page_limit(&read(offset), list).unwrap(), limit);
             }
-            for invalid in [limit / 2, usize::MAX] {
-                assert!(progression_page_limit(&read(invalid), list).is_err());
+            for invalid in [limit / 2, usize::MAX, last_aligned] {
+                assert_eq!(
+                    progression_page_limit(&read(invalid), list)
+                        .unwrap_err()
+                        .into_app_error()
+                        .code,
+                    AppErrorCode::InvalidRequest,
+                    "limit {limit}, offset {invalid}"
+                );
             }
         }
     }

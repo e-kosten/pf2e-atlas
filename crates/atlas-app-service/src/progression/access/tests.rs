@@ -49,7 +49,7 @@ fn multiclass(owner: RecordKey, class: &RecordKey, maximum: Option<u8>) -> FeatA
 
 fn reverse_provider_fixture(
     extra_offers: Vec<FeatAccess>,
-) -> (AtlasRetrievalService, FixtureArtifact, Vec<FeatAccess>) {
+) -> (AtlasRetrievalService, FixtureArtifact) {
     let bard = CLASSES.iter().find(|class| class.slug == "bard").unwrap();
     let class_key = key(&format!("classes:{}", bard.id));
     let mut class = record(
@@ -194,7 +194,7 @@ fn reverse_provider_fixture(
         .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
         .unwrap();
     for (ordinal, offer) in offers.iter().enumerate() {
-        write.connection().execute(
+        let inserted = write.connection().execute(
             "INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_record_id,field_path,ordinal,mechanism_json)
              SELECT 'feat_access',s.record_id,s.record_id,t.record_id,?3,?4,?5
              FROM records s CROSS JOIN records t WHERE s.key=?1 AND t.key=?2",
@@ -206,6 +206,7 @@ fn reverse_provider_fixture(
                 serde_json::to_string(&offer.mechanism).unwrap(),
             ],
         ).unwrap();
+        assert_eq!(inserted, 1, "missing endpoint for offer {ordinal}");
     }
     write.commit().unwrap();
     let runtime = atlas_runtime::AtlasRuntime::resolve(atlas_runtime::AtlasRuntimeOptions {
@@ -220,12 +221,12 @@ fn reverse_provider_fixture(
         runtime.open_index().unwrap(),
         atlas_domain::SearchProfileId::new("bge-base"),
     );
-    (reader, fixture, offers)
+    (reader, fixture)
 }
 
 #[test]
 fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
-    let (reader, _fixture, _) = reverse_provider_fixture(Vec::new());
+    let (reader, _fixture) = reverse_provider_fixture(Vec::new());
     for (index, advertised) in [(0, true), (10, false), (14, false)] {
         let owner = selector(index);
         let summary = reader
@@ -266,14 +267,18 @@ fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
             assert!(exhausted.entries.is_empty());
             assert_eq!(exhausted.next_offset, None);
         } else {
-            assert!(first.is_err(), "pool was available for selector {index}");
+            assert_eq!(
+                first.unwrap_err().into_app_error().code,
+                atlas_app_model::AppErrorCode::InvalidRequest,
+                "selector {index}"
+            );
         }
     }
 }
 
 #[test]
 fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
-    let (reader, _fixture, _) = reverse_provider_fixture(Vec::new());
+    let (reader, _fixture) = reverse_provider_fixture(Vec::new());
     let member = key(MEMBER);
     let summary = reader
         .get_records(GetRecordsRequest {
@@ -347,6 +352,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
         .iter()
         .map(|entry| &entry.id)
         .collect::<BTreeSet<_>>();
+    assert_eq!(multiclass.len(), 15);
     assert_eq!(ids.len(), 15);
     assert!(
         multiclass
@@ -376,7 +382,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
 
 #[test]
 fn full_access_matches_the_displayed_record_and_preserves_route_answers() {
-    let (reader, _fixture, _) = reverse_provider_fixture(Vec::new());
+    let (reader, _fixture) = reverse_provider_fixture(Vec::new());
     let summary = |name| {
         reader
             .get_records(GetRecordsRequest {
@@ -473,7 +479,7 @@ fn full_access_matches_the_displayed_record_and_preserves_route_answers() {
 
 #[test]
 fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
-    let (reader, _fixture, _) = reverse_provider_fixture(Vec::new());
+    let (reader, _fixture) = reverse_provider_fixture(Vec::new());
     let expected = [
         (MEMBER, 15),
         (ABOVE_CAP, 1),
@@ -540,7 +546,7 @@ fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
 #[test]
 fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
     use atlas_app_model::ProgressionPathDirection;
-    let (reader, _fixture, _) = reverse_provider_fixture(vec![]);
+    let (reader, _fixture) = reverse_provider_fixture(vec![]);
     let member = key(MEMBER);
     let selector_summary = reader
         .get_records(GetRecordsRequest {
@@ -691,7 +697,7 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
             },
         });
     }
-    let (reader, _fixture, _) = reverse_provider_fixture(offers);
+    let (reader, _fixture) = reverse_provider_fixture(offers);
     let owner = key(DEDICATION);
     let summary = reader
         .get_records(GetRecordsRequest {
@@ -714,6 +720,19 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
     let selection = row.selector.as_ref().unwrap();
     assert_eq!(selection.evidence.location.record, selector(0));
     assert_ne!(row.routes[0].id, row.routes[1].id);
+    assert_eq!(
+        row.routes
+            .iter()
+            .map(|r| (
+                r.evidence[0].occurrence.as_deref().unwrap(),
+                r.notes[0].as_str()
+            ))
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([
+            ("/offer/first", "First source"),
+            ("/offer/second", "Second source")
+        ]),
+    );
     for route in &row.routes {
         assert_eq!(route.evidence[0].location.record, owner);
         assert!(matches!(route.mechanism, Mechanism::ArchetypeFeat { .. }));
@@ -775,7 +794,7 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
         },
     })
     .collect();
-    let (reader, _fixture, _) = reverse_provider_fixture(routes);
+    let (reader, _fixture) = reverse_provider_fixture(routes);
     let read = |level| {
         super::super::collections::tests::level_page(
             &reader,
@@ -794,6 +813,16 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
     );
     let first = read(Some(Some(4)));
     let second = read(Some(Some(6)));
+    assert_eq!(first.entries[0].routes, entry.routes[..2]);
+    assert_eq!(second.entries[0].routes, entry.routes[2..]);
+    assert_eq!(
+        first.entries[0]
+            .routes
+            .iter()
+            .map(|r| r.evidence[0].occurrence.as_deref().unwrap())
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from(["ordinary", "skill"])
+    );
     for page in [&first, &second] {
         assert_eq!(page.entries.len(), 1);
         assert_eq!(page.entries[0].navigation, entry.navigation);
@@ -829,7 +858,7 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
 
 #[test]
 fn class_collection_matches_exact_partitions_and_keeps_unlisted_last() {
-    let (reader, _fixture, _) = reverse_provider_fixture(Vec::new());
+    let (reader, _fixture) = reverse_provider_fixture(Vec::new());
     let bard = CLASSES.iter().find(|class| class.slug == "bard").unwrap();
     let class = key(&format!("classes:{}", bard.id));
     let read = |level| {
@@ -933,14 +962,7 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
             json!([]),
         ),
     ];
-    let mut input = input(records, false);
-    let preparation = super::super::graph_preparation();
-    input.context.reference_preparation = Some(preparation);
-    let hash = input.context.preparation_sha256().unwrap();
-    for record in &mut input.records {
-        record.preparation_context_hash.clone_from(&hash);
-    }
-    let (reader, _fixture) = open_input_fixture(input).unwrap();
+    let (reader, _fixture) = super::super::open_graph_fixture(records);
     let owner = reader
         .get_records(GetRecordsRequest {
             record_keys: &[class_key],
@@ -1015,18 +1037,24 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
 
 #[test]
 fn a_spell_rank_is_not_a_printed_progression_level() {
-    let (reader, _artifact, _) = reverse_provider_fixture(vec![]);
-    let mut summary = reader
-        .get_records(GetRecordsRequest {
-            record_keys: &[key(MEMBER)],
-        })
-        .unwrap()
-        .records
-        .pop()
-        .unwrap();
-    assert_eq!(display_level(&summary), Some(4));
-    summary.level_basis = Some(atlas_domain::SourceLevelBasis::SpellRank);
-    assert_eq!(display_level(&summary), None);
+    let (reader, _artifact) = atlas_search::test_support::open_source_fixture(
+    vec![
+        record("feats-srd", "Item", json!({"_id":"memberFeat000001", "name":"Feat", "type":"feat", "system":{"level":{"value":4}}})),
+        record("spells-srd", "Item", json!({"_id":"memberRank000001", "name":"Spell", "type":"spell", "system":{"level":{"value":4}}})),
+    ],
+    false,
+).unwrap();
+    for (name, expected) in [(MEMBER, Some(4)), ("spells-srd:memberRank000001", None)] {
+        let summary = reader
+            .get_records(GetRecordsRequest {
+                record_keys: &[key(name)],
+            })
+            .unwrap()
+            .records
+            .remove(0);
+        assert_eq!(summary.level.as_value().unwrap().as_u64(), Some(4));
+        assert_eq!(display_level(&summary), expected, "{name}");
+    }
 }
 
 #[test]
@@ -1041,7 +1069,7 @@ fn selector_exclusions_precede_pagination_reverse_access_and_search() {
         unreachable!()
     };
     excluded_traits.push("flourish".into());
-    let (reader, _fixture, _) = reverse_provider_fixture(vec![offer]);
+    let (reader, _fixture) = reverse_provider_fixture(vec![offer]);
     let offers = reader.feat_access_from(&key(DEDICATION)).unwrap();
     let selector = multiclass_pool(&offers).unwrap();
     let selection = ClassFeatSelection::Multiclass(selector);
@@ -1553,13 +1581,7 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
             }),
         ));
     }
-    let mut input = input(records, false);
-    input.context.reference_preparation = Some(super::super::graph_preparation());
-    let hash = input.context.preparation_sha256().unwrap();
-    for entry in &mut input.records {
-        entry.preparation_context_hash.clone_from(&hash);
-    }
-    let (reader, _fixture) = open_input_fixture(input).unwrap();
+    let (reader, _fixture) = super::super::open_graph_fixture(records);
     let get = |value: &str| {
         reader
             .get_records(GetRecordsRequest {
@@ -1676,7 +1698,11 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
         next.entries[0].routes[0].target,
         "feats-srd:PickCandidate002"
     );
-    let first_key = &picks[0].target;
+    let first_key = "feats-srd:PickCandidate001";
+    assert_eq!(picks[0].target, first_key);
+    let basic = read("classfeatures:8g6HzARbhfcgilP8", 0);
+    assert_eq!(basic.next_offset, None);
+    assert_eq!(basic.entries[0].navigation.record_key, first_key);
     let providers = reverse(
         &mut Projection::new(&reader, true, Default::default()),
         &get(first_key),
