@@ -37,7 +37,7 @@ fn three_psychic_offers_do_not_import_the_class_roster() {
         ("spells-srd", "spells/spells/cantrip/figment"),
         ("spells-srd", "spells/spells/cantrip/shield"),
     ];
-    let (_dir, path) = build(&pinned_input(&files, false));
+    let (_dir, path) = build(&pinned_input(&files, None));
     crate::validate_artifact(&path).unwrap();
     let reader = crate::test_support::open_reader(&path).unwrap();
     let mind = "classfeatures:8dAm3ULUqaK4N5a7";
@@ -47,10 +47,10 @@ fn three_psychic_offers_do_not_import_the_class_roster() {
         &reader,
         &format!("progression_from('{mind}', ['grants'], 'direct')"),
     );
-    assert_eq!(class.len(), 5);
-    assert!(class.iter().any(|r| r == rain));
+    let cage = "spells-srd:wykbu2KW9tMBRySr";
     let figment = "spells-srd:0zU8CPejjQFnhZFI";
     let shield = "spells-srd:TVKNbcgTee19PXZR";
+    assert_eq!(class, [rain, figment, cage, weapon, shield]);
     for (provider, expected) in [
         ("feats-srd:OW3W2vMARiojda7e", &[figment, shield][..]),
         ("feats-srd:HkbP5zbN2meRiP7w", &[figment, shield, weapon]),
@@ -70,7 +70,10 @@ fn three_psychic_offers_do_not_import_the_class_roster() {
                     "progression_from('{provider}', ['offers','grants','conditional_grants'], '{depth}')"
                 ),
             );
-            assert!(!from.iter().any(|r| r == rain));
+            assert!(
+                !from.iter().any(|r| r == rain || r == cage),
+                "{provider} {depth}"
+            );
             if depth == "direct" {
                 assert_eq!(
                     from.into_iter()
@@ -83,11 +86,14 @@ fn three_psychic_offers_do_not_import_the_class_roster() {
         // Psychic Dedication also grants training. It may occupy the first
         // display unit, while all spell options stay together on the next.
         let mut choices = Vec::new();
+        let mut seen = BTreeSet::new();
         for offset in 0.. {
             let page = reader
                 .read_outcome_paths(Some(&provider.parse().unwrap()), None, offset, 1)
                 .unwrap();
-            for grant in page.grants.values() {
+            assert_eq!(page.grants.len(), 1, "{provider} offset {offset}");
+            for (&part, grant) in &page.grants {
+                assert!(seen.insert(part), "{provider} repeated part {part}");
                 for group in grant.contributions() {
                     assert_eq!(page.entries.len(), group.members.len());
                     choices.push(group.members.len());
@@ -128,7 +134,7 @@ fn browse_membership_never_expands_a_pool_and_only_deity_lists_supply_offers() {
     let deity = "deities:BNycwu3I21dTh4D9";
     let input = |phase: usize| {
         let end = files.len() - usize::from(phase == 0);
-        let mut source = pinned_input(&files[..end], false);
+        let mut source = pinned_input(&files[..end], None);
         let mut mutate = |index: usize, field: &str, value: serde_json::Value| {
             let (pack, name) = files[index];
             let mut item: serde_json::Value =
@@ -177,7 +183,14 @@ fn browse_membership_never_expands_a_pool_and_only_deity_lists_supply_offers() {
             &reader,
             "kind == 'cantrip' && 'occult' in spell.traditions && spell.focus == false",
         );
-        assert_eq!(spells.len(), [1, 2, 1, 1, 1][phase]);
+        let detect = "spells-srd:gpzpAAAJ1Lza2JVl";
+        let figment = "spells-srd:0zU8CPejjQFnhZFI";
+        let expected = match phase {
+            0 => vec![detect],
+            1 => vec![detect, figment],
+            _ => vec![figment],
+        };
+        assert_eq!(spells, expected, "phase {phase}");
         // A fixed list and a variable list share one target. Neither requires a
         // daily schedule (the chapter is absent) or expands with list membership.
         let druid = "classfeatures:b8pnRxGuNzG0buuh";
@@ -209,6 +222,14 @@ fn browse_membership_never_expands_a_pool_and_only_deity_lists_supply_offers() {
                 .unwrap();
             assert!(!reverse.has_more);
             assert_eq!(reverse.entries.len(), 2);
+            assert_eq!(
+                reverse
+                    .entries
+                    .iter()
+                    .filter(|route| route.condition.is_some())
+                    .count(),
+                1
+            );
             for route in &reverse.entries {
                 assert_eq!(route.subject, path.subject);
                 assert_eq!(
