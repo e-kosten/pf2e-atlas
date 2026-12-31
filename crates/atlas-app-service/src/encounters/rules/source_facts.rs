@@ -761,6 +761,18 @@ mod tests {
             rows.extend(rank.outcomes());
         }
         assert_eq!(rows.len(), 18);
+        for (rank, level) in [(Trained, None), (Expert, Some(5))] {
+            assert!(
+                rows.iter().any(|r| matches!(
+                    &r.effect.subject,
+                    ProficiencySubject::SkillGroup {
+                        group: atlas_domain::SkillGroup::AnyLore
+                    }
+                ) && r.effect.rank == rank
+                    && r.effect.level == level),
+                "missing {rank:?} Lore grant"
+            );
+        }
         for &skill in STANDARD_SKILLS {
             let eligible = matches!(
                 skill_ability(&skill.to_ascii_lowercase()).unwrap(),
@@ -803,6 +815,11 @@ mod tests {
             rows.extend(rank.outcomes());
         }
         assert_eq!(rows.len(), 12);
+        assert!(
+            rows.iter()
+                .all(|r| r.effect.rank == atlas_domain::ProficiencyRank::Trained
+                    && !r.effect.lifetime.supports_permanent_training())
+        );
         for &skill in STANDARD_SKILLS {
             let ability = skill_ability(&skill.to_ascii_lowercase()).unwrap();
             let offered = rows
@@ -982,22 +999,25 @@ mod strike_default_tests {
     #[test]
     fn strength_damage_uses_the_first_classifiable_ordinary_component() {
         use super::super::super::stat_block::{Ability, AbilityDomain};
-        for (actor_type, first_damage, expected, first_ordinal) in [
+        for (actor_type, first_damage, first_ability, expected, first_ordinal) in [
             (
                 "npc",
                 json!({"damage":"1d6","damageType":"bleed"}),
+                AbilityDomain::Absent,
                 AbilityDomain::Known(Ability::Strength),
                 0,
             ),
             (
                 "npc",
                 json!({"damage":"1d6","damageType":"cold","category":"precision"}),
+                AbilityDomain::Absent,
                 AbilityDomain::Known(Ability::Strength),
                 0,
             ),
             (
                 "npc",
                 json!({"damage":"1d6","damageType":"cold","category":"invalid"}),
+                AbilityDomain::Unknown,
                 AbilityDomain::Absent,
                 0,
             ),
@@ -1005,11 +1025,13 @@ mod strike_default_tests {
                 "npc",
                 json!({"damageType":"cold"}),
                 AbilityDomain::Absent,
+                AbilityDomain::Absent,
                 1,
             ),
             (
                 "hazard",
                 json!({"damage":"1d6","damageType":"bleed"}),
+                AbilityDomain::Absent,
                 AbilityDomain::Absent,
                 0,
             ),
@@ -1039,6 +1061,11 @@ mod strike_default_tests {
             };
             assert_eq!(activity.attack_ability, attack);
             assert_eq!(activity.damage[0].source_ordinal, first_ordinal);
+            assert_eq!(
+                activity.damage[0].ability, first_ability,
+                "{actor_type}: {first_damage}"
+            );
+            assert_eq!(activity.damage.last().unwrap().damage_id, "third");
             assert_eq!(
                 activity
                     .damage

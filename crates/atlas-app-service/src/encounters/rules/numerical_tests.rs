@@ -474,11 +474,54 @@ fn fascination_requires_its_subject() {
     use super::action_context::{
         ActionContext, ActionFact, ActionIssue, ActionKind, KnownActionFact, evaluate_action,
     };
-    let actor = participant();
-    let mut fascinated = actor;
+    let mut fascinated = participant();
     fascinated.conditions = vec![condition(3, ConditionRule::Fascinated, None)];
     let facts = [KnownActionFact {
         fact: ActionFact::Concentrate,
+        value: true,
+    }];
+    let evaluate = |participant: &EncounterParticipant| {
+        evaluate_action(
+            participant,
+            crate::encounters::rules::source_conditions::SourceConditions::empty(),
+            &ActionContext {
+                kind: ActionKind::Cast,
+                reaction: Some(false),
+                other_participant: None,
+                facts: &facts,
+            },
+        )
+    };
+    assert!(matches!(
+        evaluate(&fascinated).issues.as_slice(),
+        [ActionIssue::NeedsContext {
+            source_id: super::causes::ConditionSourceKey::Saved(3),
+            ..
+        }]
+    ));
+    fascinated.conditions[0].parameters = ConditionParameters::Fascinated {
+        subject: Some(ConditionSubject::Other {
+            description: "the glowing mirror".into(),
+        }),
+    };
+    assert!(matches!(
+        evaluate(&fascinated).issues.as_slice(),
+        [ActionIssue::NeedsFact {
+            source_id: super::causes::ConditionSourceKey::Saved(3),
+            fact: ActionFact::RelatesToFascination
+        }]
+    ));
+}
+
+#[test]
+fn fleeing_requires_its_explicit_subject() {
+    use super::action_context::{
+        ActionContext, ActionFact, ActionIssue, ActionKind, KnownActionFact, evaluate_action,
+    };
+    let mut actor = participant();
+    actor.conditions = vec![condition(1, ConditionRule::Fleeing, None)];
+    let facts = [KnownActionFact {
+        fact: ActionFact::FurthersEscape,
         value: true,
     }];
     let evaluate = |participant: &EncounterParticipant| {
@@ -494,50 +537,7 @@ fn fascination_requires_its_subject() {
         )
     };
     assert!(
-        evaluate(&fascinated)
-            .issues
-            .iter()
-            .any(|issue| matches!(issue, ActionIssue::NeedsContext { .. }))
-    );
-    fascinated.conditions[0].parameters = ConditionParameters::Fascinated {
-        subject: Some(ConditionSubject::Other {
-            description: "the glowing mirror".into(),
-        }),
-    };
-    assert!(evaluate(&fascinated).issues.iter().any(|issue| matches!(
-        issue,
-        ActionIssue::NeedsFact {
-            fact: ActionFact::RelatesToFascination,
-            ..
-        }
-    )));
-}
-
-#[test]
-fn fleeing_requires_its_explicit_subject() {
-    use super::action_context::{
-        ActionContext, ActionFact, ActionIssue, ActionKind, KnownActionFact, evaluate_action,
-    };
-    let mut actor = participant();
-    actor.conditions = vec![condition(1, ConditionRule::Fleeing, None)];
-    let facts = [KnownActionFact {
-        fact: ActionFact::FurthersEscape,
-        value: true,
-    }];
-    let evaluate = |participant: &EncounterParticipant, kind| {
-        evaluate_action(
-            participant,
-            crate::encounters::rules::source_conditions::SourceConditions::empty(),
-            &ActionContext {
-                kind,
-                reaction: Some(false),
-                other_participant: None,
-                facts: &facts,
-            },
-        )
-    };
-    assert!(
-        evaluate(&actor, ActionKind::Retch)
+        evaluate(&actor)
             .issues
             .iter()
             .any(|issue| matches!(issue, ActionIssue::NeedsContext { .. }))
@@ -547,15 +547,20 @@ fn fleeing_requires_its_explicit_subject() {
             description: "the spreading fire".into(),
         }),
     };
-    assert!(evaluate(&actor, ActionKind::Retch).issues.is_empty());
-    let issue = crate::encounters::action_projection::issue_view(
+    assert!(evaluate(&actor).issues.is_empty());
+    let sources = super::source_conditions::SourceConditions::empty();
+    let missing = super::super::retch::evaluate(&actor, sources);
+    let [issue] = missing.issues.as_slice() else {
+        panic!("one outstanding escape decision")
+    };
+    assert!(matches!(
+        issue,
         ActionIssue::NeedsFact {
             source_id: super::causes::ConditionSourceKey::Saved(1),
-            fact: ActionFact::FurthersEscape,
-        },
-        &actor,
-        crate::encounters::rules::source_conditions::SourceConditions::empty(),
-    );
+            fact: ActionFact::FurthersEscape
+        }
+    ));
+    let issue = crate::encounters::action_projection::issue_view(issue.clone(), &actor, sources);
     assert!(
         matches!(issue.subject, Some(atlas_app_model::ConditionSubjectView::Other { description }) if description == "the spreading fire")
     );
@@ -571,20 +576,19 @@ fn explicit_table_flanking_cause_is_scoped_to_one_attacker_without_erasing_other
     flanking.note = Some("Flanking".into());
     defender.conditions = vec![flanking];
     let baseline = source_baseline();
-    let armor = |opponent| {
-        super::project_participant(&defender, &baseline, true, &[])
+    let projected = super::project_participant(&defender, &baseline, true, &[]);
+    let armor = |opponent: &str| {
+        projected
             .contextual_armor_class
-            .into_iter()
+            .iter()
             .find(|ac| ac.opponent_key == opponent)
-            .and_then(|ac| ac.value.value)
+            .and_then(|ac| ac.value.value.as_ref())
+            .and_then(serde_json::Number::as_i64)
     };
+    assert_eq!(armor("attacker-a"), Some(18));
+    assert_eq!(armor("attacker-b"), None);
     assert_eq!(
-        armor("attacker-a"),
-        Some(json!(18).as_number().unwrap().clone())
-    );
-    assert_eq!(armor("attacker-b"), None); // No special AC for an unaffected attacker.
-    assert_eq!(
-        super::project_participant(&defender, &baseline, true, &[])
+        projected
             .effective_stat(&StatisticTarget::ArmorClass)
             .and_then(serde_json::Number::as_i64),
         Some(20)
@@ -724,50 +728,33 @@ fn controller_instructions_derive_from_active_sources_and_conflicts_stay_unknown
     controlled.source_participant_key = Some("controller".into());
     controlled.note = Some("Defend the door".into());
     actor.conditions.push(controlled.clone());
-    assert_eq!(
+    let direction = |p: &EncounterParticipant| {
         control_direction(
-            &actor,
+            p,
             &controlled,
-            crate::encounters::rules::source_conditions::SourceConditions::empty()
-        ),
+            super::source_conditions::SourceConditions::empty(),
+        )
+    };
+    assert_eq!(
+        direction(&actor),
         Some(("controller".into(), Some("Defend the door".into())))
     );
     let mut competing = controlled.clone();
     competing.condition_id = 2;
     actor.conditions.push(competing);
     assert_eq!(
-        control_direction(
-            &actor,
-            &controlled,
-            crate::encounters::rules::source_conditions::SourceConditions::empty()
-        ),
+        direction(&actor),
         Some(("controller".into(), Some("Defend the door".into())))
     );
     actor.conditions[1].note = Some("Leave the door".into());
-    assert!(
-        control_direction(
-            &actor,
-            &controlled,
-            crate::encounters::rules::source_conditions::SourceConditions::empty()
-        )
-        .is_none()
-    );
+    assert!(direction(&actor).is_none());
     actor.conditions[1].source_participant_key = None;
-    assert!(
-        control_direction(
-            &actor,
-            &controlled,
-            crate::encounters::rules::source_conditions::SourceConditions::empty()
-        )
-        .is_none()
-    );
+    assert!(direction(&actor).is_none());
+    actor.conditions[1].note = controlled.note.clone();
+    assert!(direction(&actor).is_none());
     actor.conditions.pop();
     assert_eq!(
-        control_direction(
-            &actor,
-            &controlled,
-            crate::encounters::rules::source_conditions::SourceConditions::empty()
-        ),
+        direction(&actor),
         Some(("controller".into(), Some("Defend the door".into())))
     );
 }
@@ -1416,6 +1403,15 @@ fn child_immunity_keeps_the_parent_and_independent_saved_causes() {
     ] {
         let mut p = participant();
         p.conditions = vec![condition(1, parent, None)];
+        let unopposed = super::causes::condition_causes(
+            &p,
+            None,
+            super::source_conditions::SourceConditions::empty(),
+        );
+        assert!(
+            unopposed.known_presence(child).unwrap(),
+            "{parent:?} must grant {child:?}"
+        );
         let sources = super::source_conditions::SourceConditions {
             immunities: vec![ConditionImmunity {
                 slug: child.definition().slug.into(),
@@ -1425,8 +1421,14 @@ fn child_immunity_keeps_the_parent_and_independent_saved_causes() {
             ..Default::default()
         };
         let resolved = super::causes::condition_causes(&p, None, &sources);
-        assert!(resolved.known_presence(parent).unwrap());
-        assert!(!resolved.known_presence(child).unwrap());
+        assert!(
+            resolved.known_presence(parent).unwrap(),
+            "{child:?} immunity removed {parent:?}"
+        );
+        assert!(
+            !resolved.known_presence(child).unwrap(),
+            "{parent:?} granted immune {child:?}"
+        );
         let mut independent = condition(2, child, child.definition().default_value);
         independent.immunity_override = true;
         p.conditions.push(independent);
@@ -1473,6 +1475,20 @@ fn relationship_off_guard_uses_the_observers_immunity() {
         &source_sets,
     );
     let mut baseline = source_baseline();
+    let check_contextual_ac = |block: &super::super::stat_block::StatBlockView, expected| {
+        let [ac] = block.contextual_armor_class.as_slice() else {
+            panic!("expected only the hidden attacker")
+        };
+        assert_eq!(ac.opponent_key, "attacker");
+        assert_eq!(
+            ac.value.value.as_ref().and_then(serde_json::Number::as_i64),
+            Some(expected)
+        );
+    };
+    check_contextual_ac(
+        &project_participant(&observer, &baseline, true, &additional),
+        18,
+    );
     baseline.source_conditions.immunities = vec![ConditionImmunity {
         slug: "off-guard".into(),
         coverage: ImmunityCoverage::Unconditional,
@@ -1485,14 +1501,7 @@ fn relationship_off_guard_uses_the_observers_immunity() {
             .and_then(serde_json::Number::as_i64),
         Some(20)
     );
-    assert!(
-        projected.contextual_armor_class.iter().all(|ac| ac
-            .value
-            .value
-            .as_ref()
-            .and_then(serde_json::Number::as_i64)
-            == Some(20))
-    );
+    check_contextual_ac(&projected, 20);
 }
 
 #[test]
@@ -1557,16 +1566,7 @@ fn possible_restrained_demotes_grabbed_but_keeps_independent_known_off_guard() {
         condition(1, ConditionRule::Grabbed, None),
         condition(2, ConditionRule::OffGuard, None),
     ];
-    let record = atlas_search::test_support::record("actors","Actor",json!({
-        "_id":"aaaaaaaaaaaaaaaa","type":"npc","system":{"traits":{"value":[]},"attributes":{"immunities":[]}},
-        "items":[{"_id":"bbbbbbbbbbbbbbbb","type":"action","system":{"actionType":{"value":"passive"},"rules":[
-            {"key":"GrantItem","inMemoryOnly":true,"uuid":"fixture:restrained","predicate":["unknown-context"]}
-        ]}}]
-    })).record;
-    let sources = super::source_conditions::source_conditions(&record, |_| {
-        Ok(Some(ConditionRule::Restrained))
-    })
-    .unwrap();
+    let sources = uncertain_source(ConditionRule::Restrained, None);
     let resolved = super::causes::condition_causes(&p, None, &sources);
     assert!(resolved.known_presence(ConditionRule::Grabbed).is_err());
     assert!(resolved.known_presence(ConditionRule::OffGuard).unwrap());

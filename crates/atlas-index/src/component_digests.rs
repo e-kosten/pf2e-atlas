@@ -622,15 +622,18 @@ mod retained_payload_tests {
         let revision: u64 = c
             .query_row("SELECT reference_revision FROM workspace", [], |r| r.get(0))
             .unwrap();
-        let proofs = c
-            .prepare(
+        let read_proofs = || {
+            c.prepare(
                 "SELECT record_id,digests_json FROM reference_component_digests ORDER BY record_id",
             )
             .unwrap()
             .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
             .unwrap()
             .collect::<Result<Vec<_>, _>>()
-            .unwrap();
+            .unwrap()
+        };
+        let proofs = read_proofs();
+        assert_eq!(proofs.len(), input.records.len());
         let workspace = atlas_storage::Workspace::at(&path).unwrap();
         let error = crate::ensure_reference_projections(
             &workspace,
@@ -653,16 +656,7 @@ mod retained_payload_tests {
                 .unwrap(),
             json
         );
-        let after = c
-            .prepare(
-                "SELECT record_id,digests_json FROM reference_component_digests ORDER BY record_id",
-            )
-            .unwrap()
-            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        assert_eq!(after, proofs);
+        assert_eq!(read_proofs(), proofs);
         assert_eq!(
             c.query_row("SELECT name FROM saved_lists WHERE id=1", [], |r| r
                 .get::<_, String>(0))

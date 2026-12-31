@@ -643,28 +643,33 @@ mod tests {
 
     #[test]
     fn structured_grants_keep_owner_identity_without_matching_creature_or_ability_names() {
-        let result = facts(json!([ability(
-            json!([{"key":"GrantItem","inMemoryOnly":true,
-            "uuid":"Compendium.pf2e.conditionitems.Item.Slowed"}])
-        )]));
-        assert_eq!(result.entries.len(), 1);
-        let condition = &result.entries[0];
-        assert_eq!(condition.rule, ConditionRule::Slowed);
-        assert_eq!(condition.value, Some(1));
-        assert_eq!(condition.grant_ordinal, Some(0));
-        assert_eq!(
-            condition.owner.identity,
-            atlas_domain::OwnedContentIdentity::Stable("bbbbbbbbbbbbbbbb".into())
-        );
-    }
-
-    #[test]
-    fn non_zombie_quickened_grant_uses_the_same_adapter() {
-        let result = facts(json!([ability(
-            json!([{"key":"GrantItem","inMemoryOnly":true,
-            "uuid":"Compendium.pf2e.conditionitems.Item.Quickened"}])
-        )]));
-        assert_eq!(result.entries[0].rule, ConditionRule::Quickened);
+        for (uuid, rule, value) in [
+            (
+                "Compendium.pf2e.conditionitems.Item.Slowed",
+                ConditionRule::Slowed,
+                Some(1),
+            ),
+            (
+                "Compendium.pf2e.conditionitems.Item.Quickened",
+                ConditionRule::Quickened,
+                None,
+            ),
+        ] {
+            let result = facts(json!([ability(
+                json!([{"key":"GrantItem","inMemoryOnly":true,"uuid":uuid}])
+            )]));
+            let [condition] = result.entries.as_slice() else {
+                panic!("expected one grant for {uuid}")
+            };
+            assert_eq!(condition.rule, rule, "{uuid}");
+            assert_eq!(condition.value, value, "{uuid}");
+            assert_eq!(condition.grant_ordinal, Some(0), "{uuid}");
+            assert_eq!(
+                condition.owner.identity,
+                atlas_domain::OwnedContentIdentity::Stable("bbbbbbbbbbbbbbbb".into()),
+                "{uuid}"
+            );
+        }
     }
 
     #[test]
@@ -724,11 +729,12 @@ mod tests {
     }
     #[test]
     fn known_condition_activates_a_source_grant_and_removal_restores_the_forecast() {
-        let result = facts(json!([
-            {"_id":"cccccccccccccccc","type":"condition","system":{"slug":"deafened"}},
-            ability(json!([{"key":"GrantItem","inMemoryOnly":true,
-                "uuid":"Compendium.pf2e.conditionitems.Item.Slowed","predicate":["self:condition:deafened"]}]))
-        ]));
+        let grant = ability(
+            json!([{"key":"GrantItem","inMemoryOnly":true,"uuid":"Compendium.pf2e.conditionitems.Item.Slowed","predicate":["self:condition:deafened"]}]),
+        );
+        let result = facts(
+            json!([{"_id":"cccccccccccccccc","type":"condition","system":{"slug":"deafened"}},grant]),
+        );
         let participant = super::super::numerical_tests::participant();
         assert_eq!(
             super::super::capabilities::action_budget(&participant, &result)
@@ -736,10 +742,7 @@ mod tests {
                 .adjusted_value,
             Some(2)
         );
-        let without = facts(json!([ability(
-            json!([{"key":"GrantItem","inMemoryOnly":true,
-            "uuid":"Compendium.pf2e.conditionitems.Item.Slowed","predicate":["self:condition:deafened"]}])
-        )]));
+        let without = facts(json!([grant]));
         assert_eq!(
             super::super::capabilities::action_budget(&participant, &without)
                 .actions
