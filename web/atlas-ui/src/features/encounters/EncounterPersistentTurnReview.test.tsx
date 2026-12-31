@@ -81,27 +81,12 @@ it("keeps every source and queues a table recovery without dropping its damage f
     })),
   };
   api.getEncounterPersistentReview.mockResolvedValue(review);
-  const onRecover = vi.fn().mockImplementation(async () => {
-    api.getEncounterPersistentReview.mockResolvedValue({
-      ...review,
-      encounter_revision: 2,
-      damage_groups: [bleed],
-    });
-    return {
-      encounter_key: "encounter",
-      request_id: "clear",
-      episode_id: "fire",
-      damage_type: "fire",
-      success: true,
-      roll: null,
-      dc: null,
-    };
-  });
+  const onRecover = vi.fn();
   const onApply = vi.fn().mockResolvedValue({
     encounter_key: "encounter",
     request_id: "damage",
     groups: [],
-    total: 3,
+    total: 5,
     hardness_absorbed: 0,
   });
   render(
@@ -147,9 +132,11 @@ it("keeps every source and queues a table recovery without dropping its damage f
   expect(screen.getAllByText("Damage taken")).toHaveLength(2);
   fireEvent.click(await screen.findByRole("button", { name: "Apply 5 damage" }));
   await waitFor(() =>
-    expect(onApply).toHaveBeenCalledWith(
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         expected_encounter_revision: 1,
+        participant_key: "actor",
+        boundary_key: "outgoing",
         recoveries: [{ kind: "clear", episode_id: "fire", draft: null }],
         groups: [
           { episode_id: "fire", damage: { kind: "table_result", amount: 2 } },
@@ -161,4 +148,5 @@ it("keeps every source and queues a table recovery without dropping its damage f
       }),
     ),
   );
+  expect(onRecover).not.toHaveBeenCalled();
 });

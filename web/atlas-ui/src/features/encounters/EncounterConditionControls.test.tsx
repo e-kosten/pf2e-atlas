@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { EncounterConditionControls } from "./EncounterConditionControls";
@@ -6,10 +7,7 @@ import { encounterParticipant, renderEncounter } from "./encounterTestFixtures";
 it.each([true, false])(
   "retires the committed editor after controls re-enable without reopening on later writes (refresh=%s)",
   async (refreshed) => {
-    let resolveSave!: (value: boolean) => void;
-    const saved = new Promise<boolean>((resolve) => {
-      resolveSave = resolve;
-    });
+    const saved = deferred<boolean>();
     const props: ComponentProps<typeof EncounterConditionControls> = {
       disabled: false,
       pending: false,
@@ -50,7 +48,7 @@ it.each([true, false])(
       ],
       onAddCondition: vi.fn(),
       onRemoveCondition: vi.fn(),
-      onUpdateCondition: vi.fn().mockReturnValue(saved),
+      onUpdateCondition: vi.fn().mockReturnValue(saved.promise),
       onPreviewCondition: vi.fn().mockResolvedValue({
         encounter_key: "encounter",
         encounter_revision: 1,
@@ -67,9 +65,18 @@ it.each([true, false])(
     const apply = within(dialog).getByRole("button", { name: "Apply" });
     await waitFor(() => expect(apply).toBeEnabled());
     fireEvent.click(apply);
-    await waitFor(() => expect(props.onUpdateCondition).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(props.onUpdateCondition).toHaveBeenCalledExactlyOnceWith(
+        "actor",
+        expect.objectContaining({
+          condition_id: 1,
+          expected_encounter_revision: 1,
+          event_intent: "correction",
+        }),
+      ),
+    );
     rerender(<EncounterConditionControls {...props} disabled pending />);
-    await act(async () => resolveSave(refreshed));
+    await act(async () => saved.resolve(refreshed));
     expect(dialog).toBeVisible();
     expect(edit).toBeDisabled();
     rerender(<EncounterConditionControls {...props} />);

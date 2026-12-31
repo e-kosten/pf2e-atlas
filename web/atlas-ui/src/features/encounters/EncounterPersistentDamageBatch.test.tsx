@@ -1,3 +1,4 @@
+import { encounterParticipant } from "./encounterTestFixtures";
 import { renderWithAtlas as render } from "../../test/render";
 import { ConfigProvider } from "antd";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -29,6 +30,7 @@ const api = vi.hoisted(() => ({ prepareEncounterPersistentDamage: vi.fn() }));
 vi.mock("../../api/atlasApi", () => api);
 afterEach(() => vi.restoreAllMocks());
 beforeEach(() => {
+  api.prepareEncounterPersistentDamage.mockReset();
   vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
     media: query,
     matches: query.includes("prefers-reduced-motion"),
@@ -66,27 +68,9 @@ beforeEach(() => {
     },
   }));
 });
-const participant: EncounterParticipantView = {
-  participant_key: "actor",
-  display_name: "Actor",
+const participant: EncounterParticipantView = encounterParticipant({
   participant_kind: "creature",
-  revision: 1,
-  hp_origin: "explicit",
-  variant_origin: "explicit",
-  participant_variant: "normal",
-  status: "active",
   side: "enemy",
-  temporary_hp: 0,
-  defeated: false,
-  hazard_disabled: false,
-  cast_unavailable_reason: null,
-  hidden: false,
-  conditions: [],
-  track_dying: true,
-  mortality: "alive",
-  base_death_threshold: 4,
-  manual_trackers: [],
-  knockout_options: [],
   effective_max_hp: { state: "value", value: 20, adjustment: null },
   persistent_damage_groups: [
     {
@@ -125,7 +109,7 @@ const participant: EncounterParticipantView = {
       ],
     },
   ],
-};
+});
 const result: PersistentDamageResultView = {
   encounter_key: "encounter",
   request_id: "receipt",
@@ -151,9 +135,13 @@ const result: PersistentDamageResultView = {
   ],
 };
 it("submits all damage types together and retains table totals across an uncertain retry", async () => {
+  let firstRequest: unknown;
   const onApply = vi
     .fn()
-    .mockRejectedValueOnce(new Error("Connection lost"))
+    .mockImplementationOnce(async (request) => {
+      firstRequest = structuredClone(request);
+      throw new Error("Connection lost");
+    })
     .mockResolvedValue(result);
   render(
     <ConfigProvider theme={{ token: { motion: false } }}>
@@ -216,7 +204,7 @@ it("submits all damage types together and retains table totals across an uncerta
   );
   fireEvent.click(await screen.findByRole("button", { name: "Apply 8 damage" }));
   await waitFor(() => expect(onApply).toHaveBeenCalledTimes(2));
-  expect(onApply.mock.calls[0][0]).toEqual(onApply.mock.calls[1][0]);
+  expect(firstRequest).toEqual(onApply.mock.calls[1][0]);
   expect(onApply).toHaveBeenLastCalledWith({
     boundary_key: null,
     expected_encounter_revision: 6,
@@ -437,7 +425,7 @@ it("shows immunity before damage and retains the recorded reason when reference 
         episode_id: "fire",
         damage_type: "fire",
         source_condition_id: 7,
-        roll: null,
+        roll: fireRoll,
         amount: 0,
         table_resolved: false,
         protection,
@@ -495,6 +483,11 @@ it("shows immunity before damage and retains the recorded reason when reference 
   fireEvent.click(screen.getByRole("button", { name: "Roll Fire damage" }));
   fireEvent.click(await screen.findByRole("button", { name: "Apply 0 damage" }));
   await screen.findByText("Total: 0 damage applied");
+  expect(onApply).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      groups: [{ episode_id: "fire", damage: { kind: "prepared", draft: fireDraft } }],
+    }),
+  );
   rerender(
     <EncounterPersistentDamageBatch
       encounterRef="encounter"
@@ -513,7 +506,12 @@ it("shows immunity before damage and retains the recorded reason when reference 
 });
 
 it("explains unresolved protections and starts with an editable table amount", async () => {
-  const onApply = vi.fn().mockResolvedValue({ ...result, total: 3 });
+  const fireOnly = {
+    ...result,
+    total: 3,
+    groups: [{ ...result.groups[0], amount: 3 }],
+  };
+  const onApply = vi.fn().mockResolvedValue(fireOnly);
   render(
     <EncounterPersistentDamageBatch
       encounterRef="encounter"
@@ -534,14 +532,15 @@ it("explains unresolved protections and starts with an editable table amount", a
   );
   expect(screen.getByText("Resolve silver at the table.")).toBeVisible();
   const amount = await screen.findByRole("spinbutton", { name: "Fire damage amount" });
-  fireEvent.change(amount, { target: { value: "3" } });
+
   api.prepareEncounterPersistentDamage.mockResolvedValue({
     complete: true,
     recovery: null,
     damage_draft: null,
     recovery_draft: null,
-    damage: { ...result, total: 3 },
+    damage: fireOnly,
   });
+  fireEvent.change(amount, { target: { value: "3" } });
   fireEvent.click(await screen.findByRole("button", { name: "Apply 3 damage" }));
   await waitFor(() =>
     expect(onApply).toHaveBeenCalledWith(
@@ -623,9 +622,18 @@ it("prepares recovery after one type while another amount is unresolved, then ap
     ).toBeVisible(),
   );
   fireEvent.click(await screen.findByRole("button", { name: "Roll Fire recovery" }));
+  const dc = await screen.findByRole("spinbutton", { name: "Recovery DC" });
+  expect(dc).toHaveValue("15");
+  fireEvent.change(dc, {
+    target: { value: "0" },
+  });
   fireEvent.click(await screen.findByRole("button", { name: /^Roll$/ }));
   await waitFor(() =>
     expect(screen.getAllByText("Clears after Apply").length).toBeGreaterThan(0),
+  );
+  expect(api.prepareEncounterPersistentDamage).toHaveBeenCalledWith(
+    "encounter",
+    expect.objectContaining({ recovery: { episode_id: "fire", dc_override: 0 } }),
   );
   expect(screen.getByText("Clear Fire")).toBeVisible();
   expect(onApply).not.toHaveBeenCalled();
@@ -636,6 +644,7 @@ it("prepares recovery after one type while another amount is unresolved, then ap
   });
   fireEvent.click(await screen.findByRole("button", { name: "Apply 8 damage" }));
   await waitFor(() => expect(onApply).toHaveBeenCalledOnce());
+  expect(onRecover).not.toHaveBeenCalled();
   expect(onApply.mock.calls[0][0]).toMatchObject({
     recoveries: [
       {
@@ -680,7 +689,19 @@ it("shows the backend's refreshed protections and amount while retaining prepare
       },
     };
   });
-  const onApply = vi.fn().mockResolvedValue({ ...result, total: 0 });
+  const onApply = vi.fn().mockResolvedValue({
+    ...result,
+    total: 0,
+    groups: [
+      {
+        ...result.groups[0],
+        amount: 0,
+        roll: fireRoll,
+        table_resolved: false,
+        protection: { immune: true, weakness: 0, resistance: 0 },
+      },
+    ],
+  });
   render(
     <EncounterPersistentDamageBatch
       encounterRef="encounter"
@@ -714,9 +735,15 @@ it("shows the backend's refreshed protections and amount while retaining prepare
   );
 });
 
-it.each([null, { ...issuedFireDraft, episode_id: "acid" }])(
-  "does not stage damage when the issued draft is missing or for another episode",
-  async (damageDraft) => {
+it.each([
+  { reason: "missing", damageDraft: null },
+  {
+    reason: "issued for Acid",
+    damageDraft: { ...issuedFireDraft, episode_id: "acid" },
+  },
+])(
+  "does not stage Fire damage with a draft that is $reason",
+  async ({ damageDraft }) => {
     const original = api.prepareEncounterPersistentDamage.getMockImplementation()!;
     api.prepareEncounterPersistentDamage.mockImplementation(async (ref, request) => {
       const preview = await original(ref, request);

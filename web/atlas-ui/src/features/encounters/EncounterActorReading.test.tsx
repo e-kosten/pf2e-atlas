@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { AtlasConnectionError } from "../../api/availability";
 import { AtlasCompatibilityError } from "../../api/compatibility";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -101,19 +102,14 @@ beforeEach(() => {
   api.getEncounterEmbeddedReading.mockReset();
 });
 it("adds authored rules without replacing runtime controls or fetching again on value edits", async () => {
-  let resolve!: (value: EmbeddedReadingBatchView) => void;
-  api.getEmbeddedReading.mockImplementationOnce(
-    () =>
-      new Promise((r) => {
-        resolve = r;
-      }),
-  );
+  const load = deferred<EmbeddedReadingBatchView>();
+  api.getEmbeddedReading.mockReturnValueOnce(load.promise);
   const { renderReading } = setup();
   const { rerender } = render(renderReading());
   const hp = screen.getByRole("textbox", { name: "Current HP" });
   hp.focus();
   fireEvent.change(hp, { target: { value: "51" } });
-  await act(async () => resolve(batch()));
+  await act(async () => load.resolve(batch()));
   expect(await screen.findByText("Three authored strikes")).toBeVisible();
   expect(screen.getByRole("textbox", { name: "Current HP" })).toBe(hp);
   expect(hp).toHaveFocus();
@@ -123,10 +119,14 @@ it("adds authored rules without replacing runtime controls or fetching again on 
     updated.body.value.actor.armor_class = numberFact(42);
   rerender(renderReading(reading, updated));
   expect(screen.getByRole("textbox", { name: "Current HP" })).toBe(hp);
-  expect(api.getEmbeddedReading).toHaveBeenCalledTimes(1);
-  expect(api.getEmbeddedReading.mock.calls[0][0].selection).toEqual({
-    kind: "actor_content",
-  });
+  expect(api.getEmbeddedReading).toHaveBeenCalledExactlyOnceWith(
+    {
+      selection: { kind: "actor_content" },
+      parent: { record_key: "hazards:pillar" },
+      artifact_generation: "generation-a",
+    },
+    expect.any(AbortSignal),
+  );
 });
 it("keeps failures local and retries; retains same-generation text after a failed refresh", async () => {
   api.getEmbeddedReading.mockRejectedValueOnce(new Error("offline"));
@@ -182,7 +182,21 @@ it("does not lend text across different actor identities or generations", async 
     }),
   );
   expect(screen.queryByText("Three authored strikes")).not.toBeInTheDocument();
+  expect(api.getEmbeddedReading).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      parent: { record_key: "hazards:other" },
+      artifact_generation: "generation-a",
+    }),
+    expect.any(AbortSignal),
+  );
   rerender(renderReading({ ...reading, generation: "generation-b" }));
+  expect(api.getEmbeddedReading).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      parent: { record_key: "hazards:pillar" },
+      artifact_generation: "generation-b",
+    }),
+    expect.any(AbortSignal),
+  );
   expect(screen.queryByText("Three authored strikes")).not.toBeInTheDocument();
 });
 
@@ -217,6 +231,9 @@ it.each([
     render(renderReading());
     await waitFor(() => expect(api.getEmbeddedReading).toHaveBeenCalledOnce());
     await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(
+      screen.queryByText(/private (connection|schema) detail|old contract/),
+    ).toBeNull();
     expect(screen.queryByText("Rules text unavailable.")).toBeNull();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     expect(screen.getByRole("textbox", { name: "Current HP" })).toBeEnabled();
@@ -257,13 +274,8 @@ it("uses the matching encounter DC and keeps printed rules and focus during a fa
     ],
   };
   api.getEncounterEmbeddedReading.mockResolvedValueOnce(current);
-  let reject!: (error: Error) => void;
-  api.getEncounterEmbeddedReading.mockImplementationOnce(
-    () =>
-      new Promise((_, failure) => {
-        reject = failure;
-      }),
-  );
+  const refresh = deferred<EmbeddedReadingBatchView>();
+  api.getEncounterEmbeddedReading.mockReturnValueOnce(refresh.promise);
   const { renderReading } = setup();
   const { rerender } = render(renderReading(atRevision(4)));
   const check = await screen.findByRole("button", {
@@ -288,7 +300,10 @@ it("uses the matching encounter DC and keeps printed rules and focus during a fa
       expect.any(AbortSignal),
     ),
   );
-  await act(async () => reject(new Error("Read failed")));
+  await act(async () => refresh.reject(new Error("Read failed")));
+  expect(
+    await screen.findByText("Could not update rules text. Previous text shown."),
+  ).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Check details: DC 28 basic Will save" }),
   ).toBe(check);

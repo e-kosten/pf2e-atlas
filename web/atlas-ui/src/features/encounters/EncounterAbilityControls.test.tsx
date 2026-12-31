@@ -25,7 +25,7 @@ it("spends explicitly and retains the control through a canonical update", async
   use.focus();
   fireEvent.click(use);
   await waitFor(() =>
-    expect(onChange).toHaveBeenCalledWith(ability, { kind: "spend_use" }),
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(ability, { kind: "spend_use" }),
   );
   rerender(
     <EncounterAbilityControls
@@ -64,7 +64,7 @@ it("keeps a failed update local and allows the same action to be retried", async
   ]);
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
-it("changes the authored switch without losing its selected option", async () => {
+it("toggles an option without choices while retaining focus", async () => {
   const onChange = vi.fn().mockResolvedValue(true);
   const option: EncounterAbilityStateView = {
     ...ability,
@@ -87,7 +87,7 @@ it("changes the authored switch without losing its selected option", async () =>
   fireEvent.click(control);
   await waitFor(() => expect(control).toHaveFocus());
   await waitFor(() =>
-    expect(onChange).toHaveBeenCalledWith(option, {
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(option, {
       kind: "set_option",
       active: false,
       selection: null,
@@ -95,7 +95,7 @@ it("changes the authored switch without losing its selected option", async () =>
   );
 });
 
-it("selects an authored choice directly from Off in one update", async () => {
+it("selects an authored choice directly from Off and preserves it when disabled", async () => {
   const onChange = vi.fn().mockResolvedValue(true);
   const option = {
     ...ability,
@@ -172,6 +172,20 @@ it("selects an authored choice directly from Off in one update", async () => {
   } finally {
     vi.useRealTimers();
   }
+  fireEvent.click(selected);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Off" }));
+  await waitFor(() =>
+    expect(onChange).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ label: "Go Dark" }),
+      {
+        kind: "set_option",
+        active: false,
+        selection: "Compendium.pf2e.conditionitems.Item.Hidden",
+      },
+    ),
+  );
+  expect(onChange).toHaveBeenCalledTimes(2);
 });
 
 it("identifies each inline switch and sends its exact authored ordinal", async () => {
@@ -236,6 +250,28 @@ it("omits the ability states section when no configurable ability is supplied", 
     />,
   );
   expect(screen.queryByRole("region", { name: "Ability states" })).toBeNull();
+  rerender(
+    <EncounterAbilityStates
+      participantKey="participant"
+      abilities={[
+        ability,
+        {
+          ...ability,
+          rule_ordinal: 0,
+          state: {
+            kind: "option",
+            active: true,
+            always_active: true,
+            selection: null,
+            choices: [],
+          },
+        },
+      ]}
+      disabled={false}
+      onReference={vi.fn()}
+    />,
+  );
+  expect(screen.queryByRole("region", { name: "Ability states" })).toBeNull();
 });
 
 it("keeps a state available and synchronized with its ability after a canonical update", async () => {
@@ -273,6 +309,13 @@ it("keeps a state available and synchronized with its ability after a canonical 
   const { rerender } = render(view(mounted));
   const states = within(screen.getByRole("region", { name: "Ability states" }));
   const control = states.getByRole("switch", { name: "Mounted active" });
+  expect(control).toBeChecked();
+  expect(
+    within(screen.getByRole("region", { name: "Ability description" })).getByRole(
+      "switch",
+      { name: "Mounted active" },
+    ),
+  ).toBeChecked();
   fireEvent.click(control);
   await waitFor(() =>
     expect(onChange).toHaveBeenCalledExactlyOnceWith(mounted, {
