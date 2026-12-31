@@ -301,33 +301,6 @@ impl CliProgressState {
         }
     }
 
-    #[cfg(test)]
-    fn progress_with_draw_target_for_test(
-        &mut self,
-        fields: &EventFields,
-        message: &str,
-        setup_timing: bool,
-        draw_target: ProgressDrawTarget,
-    ) {
-        let total = fields.total.expect("test progress event should have total");
-        let current = fields.current.unwrap_or(0);
-        self.ensure_display(
-            fields.phase.clone(),
-            Some(total),
-            Some(current),
-            draw_target,
-        );
-        if let Some(bar) = &self.progress_bar {
-            bar.disable_steady_tick();
-            bar.set_style(counted_style(
-                setup_timing,
-                fields.unit.as_deref(),
-                self.started_at,
-            ));
-        }
-        self.update_progress_bar(current, message);
-    }
-
     fn spinner(
         &mut self,
         message: &str,
@@ -580,73 +553,25 @@ fn log_elapsed_prefix(elapsed: Duration) -> String {
 mod tests {
     use super::{
         CliProgressState, EventFields, ProgressMode, ProgressOptions, ProgressRenderMode,
-        progress_render_mode_for_mode, progress_template, should_render_event, spinner_template,
+        progress_render_mode_for_mode, should_render_event,
     };
-    use indicatif::{InMemoryTerm, ProgressBar, ProgressDrawTarget, TermLike};
-    use std::io;
-    use std::sync::{Arc, Mutex};
+    use indicatif::{InMemoryTerm, ProgressBar, ProgressDrawTarget};
     use std::time::{Duration, Instant};
 
-    #[derive(Clone, Debug)]
-    struct RecordingTerm {
-        contents: Arc<Mutex<String>>,
-        width: u16,
-    }
-
-    impl Default for RecordingTerm {
-        fn default() -> Self {
-            Self {
-                contents: Arc::default(),
-                width: 80,
-            }
-        }
-    }
-
-    impl RecordingTerm {
-        fn contents(&self) -> String {
-            self.contents.lock().unwrap().clone()
-        }
-    }
-
-    impl TermLike for RecordingTerm {
-        fn width(&self) -> u16 {
-            self.width
-        }
-
-        fn move_cursor_up(&self, _n: usize) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn move_cursor_down(&self, _n: usize) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn move_cursor_right(&self, _n: usize) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn move_cursor_left(&self, _n: usize) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn write_line(&self, value: &str) -> io::Result<()> {
-            self.write_str(value)?;
-            self.write_str("\n")
-        }
-
-        fn write_str(&self, value: &str) -> io::Result<()> {
-            self.contents.lock().unwrap().push_str(value);
-            Ok(())
-        }
-
-        fn clear_line(&self) -> io::Result<()> {
-            self.contents.lock().unwrap().clear();
-            Ok(())
-        }
-
-        fn flush(&self) -> io::Result<()> {
-            Ok(())
-        }
+    // Install a terminal before the first event so normal rendering stays in memory.
+    fn terminal(width: u16, elapsed_seconds: u64) -> (CliProgressState, InMemoryTerm) {
+        let term = InMemoryTerm::new(4, width);
+        let bar = ProgressBar::with_draw_target(
+            None,
+            ProgressDrawTarget::term_like(Box::new(term.clone())),
+        );
+        let state = CliProgressState {
+            is_interactive: true,
+            started_at: Instant::now() - Duration::from_secs(elapsed_seconds),
+            progress_bar: Some(bar),
+            progress_phase: None,
+        };
+        (state, term)
     }
 
     #[test]
@@ -745,71 +670,28 @@ mod tests {
     }
 
     #[test]
-    fn auto_progress_renders_only_for_human_text_terminals() {
-        assert_eq!(
-            progress_render_mode_for_mode(
-                ProgressMode::Auto,
-                ProgressOptions {
-                    mode: ProgressMode::Auto,
-                    json: false,
-                    setup_timing: false,
-                },
-                true,
-            ),
-            ProgressRenderMode::Interactive
-        );
-        assert_eq!(
-            progress_render_mode_for_mode(
-                ProgressMode::Auto,
-                ProgressOptions {
-                    mode: ProgressMode::Auto,
-                    json: true,
-                    setup_timing: false,
-                },
-                true,
-            ),
-            ProgressRenderMode::Hidden
-        );
-        assert_eq!(
-            progress_render_mode_for_mode(
-                ProgressMode::Auto,
-                ProgressOptions {
-                    mode: ProgressMode::Auto,
-                    json: false,
-                    setup_timing: false,
-                },
-                false,
-            ),
-            ProgressRenderMode::Hidden
-        );
-    }
+    fn progress_modes_respect_terminal_capability_json_and_explicit_overrides() {
+        use ProgressMode::{Always, Auto, Never};
+        use ProgressRenderMode::{Hidden, Interactive, Plain};
 
-    #[test]
-    fn explicit_progress_modes_override_auto_policy() {
-        assert_eq!(
-            progress_render_mode_for_mode(
-                ProgressMode::Always,
-                ProgressOptions {
-                    mode: ProgressMode::Always,
-                    json: true,
-                    setup_timing: false,
-                },
-                false,
-            ),
-            ProgressRenderMode::Plain
-        );
-        assert_eq!(
-            progress_render_mode_for_mode(
-                ProgressMode::Never,
-                ProgressOptions {
-                    mode: ProgressMode::Never,
-                    json: false,
-                    setup_timing: false,
-                },
-                true,
-            ),
-            ProgressRenderMode::Hidden
-        );
+        for (mode, json, interactive, expected) in [
+            (Auto, false, true, Interactive),
+            (Auto, true, true, Hidden),
+            (Auto, false, false, Hidden),
+            (Always, true, false, Plain),
+            (Never, false, true, Hidden),
+        ] {
+            let options = ProgressOptions {
+                mode,
+                json,
+                setup_timing: false,
+            };
+            assert_eq!(
+                progress_render_mode_for_mode(mode, options, interactive),
+                expected,
+                "{mode:?}, json={json}, interactive={interactive}",
+            );
+        }
     }
 
     #[test]
@@ -836,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn forced_total_less_progress_uses_plain_noninteractive_output() {
+    fn plain_spinner_tracks_the_current_phase_without_a_total() {
         let mut state = CliProgressState {
             is_interactive: false,
             started_at: Instant::now(),
@@ -859,136 +741,68 @@ mod tests {
     }
 
     #[test]
-    fn setup_timing_templates_put_elapsed_prefix_first() {
-        assert_eq!(
-            progress_template(true),
-            "[total {total_elapsed}] {wide_msg}\n{wide_bar:.cyan} {counter} · {work_timing}"
-        );
-        assert_eq!(
-            spinner_template(true),
-            "[total {total_elapsed}] {spinner:.cyan} {wide_msg} · {phase_elapsed}"
-        );
-    }
-
-    #[test]
-    fn setup_timing_progress_renders_total_and_phase_elapsed() {
-        let term = RecordingTerm::default();
-        let progress_bar = ProgressBar::with_draw_target(
-            Some(5),
-            ProgressDrawTarget::term_like(Box::new(term.clone())),
-        );
-        progress_bar.set_style(super::counted_style(
-            true,
-            None,
-            Instant::now() - Duration::from_secs(42),
-        ));
-        progress_bar.set_prefix("42s");
-        progress_bar.set_position(2);
-        progress_bar.set_message("Rendering progress");
-        progress_bar.tick();
-
-        let rendered = term.contents();
-        assert!(
-            rendered.starts_with("[total 42s] "),
-            "rendered progress should start with total and phase elapsed: {rendered:?}"
-        );
-        assert!(rendered.contains("Rendering progress"));
-    }
-
-    #[test]
     fn progress_state_renders_total_and_phase_elapsed() {
-        let term = RecordingTerm::default();
-        let mut state = CliProgressState {
-            is_interactive: true,
-            started_at: Instant::now() - Duration::from_secs(42),
-            progress_bar: None,
-            progress_phase: None,
-        };
+        let (mut state, term) = terminal(80, 42);
         let fields = EventFields {
-            message: None,
-            phase: Some("phase_one".to_string()),
+            phase: Some("phase_one".into()),
             current: Some(2),
             total: Some(5),
-            unit: None,
-            complete: false,
-            fields: Vec::new(),
+            ..Default::default()
         };
-
-        state.progress_with_draw_target_for_test(
-            &fields,
+        state.progress(
             "State progress",
+            &fields,
             true,
-            ProgressDrawTarget::term_like(Box::new(term.clone())),
+            ProgressRenderMode::Interactive,
         );
-
+        let bar = state.progress_bar.as_ref().unwrap();
+        bar.set_elapsed(Duration::from_secs(3));
+        bar.tick();
         let rendered = term.contents();
-        assert!(
-            rendered.starts_with("[total 42s] "),
-            "rendered state progress should use total elapsed and per-phase elapsed: {rendered:?}"
-        );
-        assert!(rendered.contains("State progress"));
-        assert!(rendered.contains("2/5"));
+        let lines = rendered.lines().collect::<Vec<_>>();
+        assert_eq!(lines.len(), 2, "{rendered:?}");
+        assert_eq!(lines[0].trim_end(), "[total 42s] State progress");
+        assert!(lines[1].contains("=>"), "{rendered:?}");
+        assert!(lines[1].ends_with("2/5 · 3s"), "{rendered:?}");
     }
 
     #[test]
     fn setup_timing_spinner_renders_total_and_phase_elapsed() {
-        let term = RecordingTerm::default();
-        let progress_bar = ProgressBar::with_draw_target(
-            None,
-            ProgressDrawTarget::term_like(Box::new(term.clone())),
+        let (mut state, term) = terminal(80, 42);
+        state.progress(
+            "Rendering spinner",
+            &EventFields::default(),
+            true,
+            ProgressRenderMode::Interactive,
         );
-        progress_bar.set_style(super::spinner_style(true, false).with_key(
-            "total_elapsed",
-            |_: &indicatif::ProgressState, writer: &mut dyn std::fmt::Write| {
-                let _ = write!(writer, "42s");
-            },
-        ));
-        progress_bar.set_prefix("42s");
-        progress_bar.set_message("Rendering spinner");
-        progress_bar.tick();
-
+        let bar = state.progress_bar.as_ref().unwrap();
+        bar.set_elapsed(Duration::from_secs(7));
+        bar.tick();
         let rendered = term.contents();
-        assert!(
-            rendered.starts_with("[total 42s] "),
-            "rendered spinner should start with total and phase elapsed: {rendered:?}"
-        );
-        assert!(rendered.contains("Rendering spinner"));
         assert_eq!(rendered.lines().count(), 1, "{rendered:?}");
+        let after_total = rendered.strip_prefix("[total 42s] ").unwrap();
+        let (spinner, _) = after_total.split_once("Rendering spinner").unwrap();
+        assert!(!spinner.trim().is_empty(), "{rendered:?}");
+        assert!(rendered.ends_with(" · 7s"), "{rendered:?}");
     }
 
     #[test]
     fn streaming_spinner_keeps_its_label_timer_and_checkpoint_count_visible() {
         for width in [60, 80] {
-            let term = InMemoryTerm::new(4, width);
-            let mut state = CliProgressState {
-                is_interactive: true,
-                started_at: Instant::now() - Duration::from_secs(143),
-                progress_bar: None,
-                progress_phase: None,
-            };
+            let (mut state, term) = terminal(width, 143);
             let mut fields = EventFields {
                 phase: Some("embeddinggemma:inference".into()),
                 unit: Some("unique passages".into()),
                 ..Default::default()
             };
-            state.ensure_display(
-                fields.phase.clone(),
-                None,
-                None,
-                ProgressDrawTarget::term_like(Box::new(term.clone())),
-            );
+            let message = "Generating EmbeddingGemma embeddings";
+            state.progress(message, &fields, true, ProgressRenderMode::Interactive);
             let bar = state.progress_bar.as_ref().unwrap().clone();
-            bar.disable_steady_tick();
             bar.set_elapsed(Duration::from_secs(17));
 
             for current in [32, 64] {
                 fields.current = Some(current);
-                state.progress(
-                    "Generating EmbeddingGemma embeddings",
-                    &fields,
-                    true,
-                    ProgressRenderMode::Interactive,
-                );
+                state.progress(message, &fields, true, ProgressRenderMode::Interactive);
                 bar.tick();
                 let rendered = term.contents();
                 let lines = rendered.lines().collect::<Vec<_>>();
@@ -1033,13 +847,7 @@ mod tests {
 
     #[test]
     fn rendered_setup_progress_has_one_counter_and_no_diagnostic_fields() {
-        let term = RecordingTerm::default();
-        let mut state = CliProgressState {
-            is_interactive: true,
-            started_at: Instant::now(),
-            progress_bar: None,
-            progress_phase: None,
-        };
+        let (mut state, term) = terminal(80, 0);
         let fields = EventFields {
             phase: Some("prepare_search".into()),
             current: Some(6000),
@@ -1048,12 +856,13 @@ mod tests {
             fields: vec![("semantic_units".into(), "70991".into())],
             ..Default::default()
         };
-        state.progress_with_draw_target_for_test(
-            &fields,
+        state.progress(
             "Preparing search content",
+            &fields,
             false,
-            ProgressDrawTarget::term_like(Box::new(term.clone())),
+            ProgressRenderMode::Interactive,
         );
+        state.progress_bar.as_ref().unwrap().tick();
         let rendered = term.contents();
         assert_eq!(rendered.matches("6000/25641").count(), 1, "{rendered}");
         assert!(rendered.contains("6000/25641 records"), "{rendered}");
@@ -1172,26 +981,22 @@ mod tests {
         let bar = state.progress_bar.as_ref().unwrap().downgrade();
         state.update_progress_bar(100, "First model");
         bar.upgrade().unwrap().set_elapsed(Duration::from_secs(60));
+        let restart = Instant::now();
         state.ensure_display(
             Some("upgrade".into()),
             Some(100),
             Some(1),
             ProgressDrawTarget::hidden(),
         );
-        assert!(bar.upgrade().unwrap().elapsed() < Duration::from_secs(1));
+        assert!(bar.upgrade().unwrap().elapsed() <= restart.elapsed());
     }
 
     #[test]
     fn narrow_terminals_keep_counts_bar_and_timing_visible() {
         for width in [60, 80] {
-            let term = InMemoryTerm::new(4, width);
-            let mut state = CliProgressState {
-                is_interactive: true,
-                started_at: Instant::now() - Duration::from_secs(215),
-                progress_bar: None,
-                progress_phase: None,
-            };
-            state.progress_with_draw_target_for_test(
+            let (mut state, term) = terminal(width, 215);
+            state.progress(
+                "Upgrading embedding storage — 狐 — a long operation label",
                 &EventFields {
                     phase: Some("upgrade".into()),
                     current: Some(127_000),
@@ -1199,9 +1004,8 @@ mod tests {
                     unit: Some("passages".into()),
                     ..Default::default()
                 },
-                "Upgrading embedding storage — 狐 — a long operation label",
                 true,
-                ProgressDrawTarget::term_like(Box::new(term.clone())),
+                ProgressRenderMode::Interactive,
             );
             let bar = state.progress_bar.as_ref().unwrap();
             bar.set_elapsed(Duration::from_secs(86));
