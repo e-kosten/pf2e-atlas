@@ -12,16 +12,16 @@ test("committed edits keep refresh feedback compact and Retry only reloads", asy
   expect(created.ok()).toBeTruthy();
   const { encounter } = await created.json();
   const detailPath = `/api/encounters/${encounter.encounter_key}`;
-  const added = await addEncounterPc(page, detailPath, {
-    data: {
-      display_name: "Recovery Hero",
-      max_hp: 30,
-      current_hp: 30,
-    },
-  });
-  expect(added.ok()).toBeTruthy();
-
   try {
+    const added = await addEncounterPc(page, detailPath, {
+      data: {
+        display_name: "Recovery Hero",
+        max_hp: 30,
+        current_hp: 30,
+      },
+    });
+    expect(added.ok()).toBeTruthy();
+
     await page.goto(`/encounters/${encounter.slug}`);
     const summary = page.getByLabel("HP summary", { exact: true });
     await expect(summary).toHaveText("30/30");
@@ -73,7 +73,7 @@ test("committed edits keep refresh feedback compact and Retry only reloads", asy
     ).toBeEnabled();
     expect(writes).toBe(1);
   } finally {
-    await page.request.delete(detailPath);
+    expect((await page.request.delete(detailPath)).ok()).toBe(true);
   }
 });
 
@@ -120,7 +120,9 @@ test("a character can be deleted from the list after confirmation", async ({
     await expect(dialog).toBeHidden();
     await expect(row).toHaveCount(0);
     await expect(page).toHaveURL(/\/characters\/?$/);
+    expect((await request.get(path)).status()).toBe(404);
     const index = await request.get("/api/characters");
+    expect(index.ok()).toBe(true);
     expect((await index.json()).characters).not.toContainEqual(
       expect.objectContaining({ character_key }),
     );

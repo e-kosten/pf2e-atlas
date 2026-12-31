@@ -90,9 +90,7 @@ test("the journal contents keeps ancestry dividers and GM Screen section pages i
   ).toContainText("Pathfinder GM Core");
 });
 
-test("opens the GM and Player screens over the selected Search result", async ({
-  page,
-}) => {
+async function selectSpellResult(page: Page) {
   const filter = encodeFilterUrl({ kind: "in", field: "kind", values: ["all_spells"] });
   await page.goto(`/search?q=fire&filter=${encodeURIComponent(filter)}`);
   const results = page.getByRole("region", { name: "Search results" });
@@ -104,9 +102,18 @@ test("opens the GM and Player screens over the selected Search result", async ({
   const scrollTop = () => scroll.evaluate((element) => element.scrollTop);
   await scroll.evaluate((element) => (element.scrollTop = 240));
   const position = await scrollTop();
+  expect(position).toBeGreaterThan(0);
 
   const trigger = page.getByRole("button", { name: "Reference", exact: true });
   const menu = page.getByRole("menu", { name: "Reference", exact: true });
+  return { selected, origin, scrollTop, position, trigger, menu };
+}
+
+test("opens the GM and Player screens over the selected Search result", async ({
+  page,
+}) => {
+  const { selected, origin, scrollTop, position, trigger, menu } =
+    await selectSpellResult(page);
   await trigger.press("Enter");
   await expect(menu.getByRole("link")).toHaveText([
     "GM Screen",
@@ -186,21 +193,8 @@ test("opens the GM and Player screens over the selected Search result", async ({
 test("opens character options as full pages and returns to the Search selection with Back", async ({
   page,
 }) => {
-  const filter = encodeFilterUrl({ kind: "in", field: "kind", values: ["all_spells"] });
-  await page.goto(`/search?q=fire&filter=${encodeURIComponent(filter)}`);
-  const results = page.getByRole("region", { name: "Search results" });
-  const selected = results.locator("[data-record-key]").first();
-  await selected.click();
-  await expect(selected).toHaveAttribute("aria-current", "true");
-  const origin = page.url();
-  const scroll = results.locator(".reference-results__scroll");
-  const scrollTop = () => scroll.evaluate((element) => element.scrollTop);
-  await scroll.evaluate((element) => (element.scrollTop = 240));
-  const position = await scrollTop();
-  expect(position).toBeGreaterThan(0);
-
-  const trigger = page.getByRole("button", { name: "Reference", exact: true });
-  const menu = page.getByRole("menu", { name: "Reference", exact: true });
+  const { selected, origin, scrollTop, position, trigger, menu } =
+    await selectSpellResult(page);
   const main = page.getByRole("main");
   for (const [name, linkLabel] of [
     ["Ancestries", "Dwarf"],
@@ -504,6 +498,12 @@ test("named class pages get a result in journal scope and named rules pages in g
   );
   await page.goto("/search?q=Fighter");
   await search;
+  await expect(
+    page
+      .getByRole("region", { name: "Search results" })
+      .locator("[data-record-key]")
+      .first(),
+  ).toBeVisible();
   const fighterPage = page.getByRole("link", {
     name: "Fighter Class rules Classes",
     exact: true,

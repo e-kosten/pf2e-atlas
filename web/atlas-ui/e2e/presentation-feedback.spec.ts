@@ -244,11 +244,9 @@ test("GM Core Hidden Pit is available in the preview through normal search", asy
   page,
 }) => {
   await page.goto("/search?q=hidden%20pit");
-  const result = page
-    .locator("[data-record-key]")
-    .filter({ hasText: "Hidden Pit" })
-    .first();
+  const result = page.locator('[data-record-key="hazards:BHq5wpQU8hQEke8D"]');
   await expect(result).toBeVisible();
+  await expect(result).toContainText("Hidden Pit");
   await result.click();
   await expect(
     page.getByRole("heading", { name: "Hidden Pit", exact: true }),
