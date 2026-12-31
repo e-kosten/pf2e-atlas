@@ -43,6 +43,7 @@ fn audit_contribution_producers() {
             for row in options.entries {
                 let action = &row.actions[0];
                 let member = id(&action.subject);
+                assert!(action.visit_scope.is_some(), "{source} {member}");
                 assert!(atlas.follow(action).exits.is_empty());
                 let mut observed = BTreeSet::new();
                 for scope in [None, action.visit_scope.as_deref()] {

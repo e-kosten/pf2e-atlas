@@ -262,6 +262,7 @@ fn audit_path_selection() {
     assert!(spell.exits.is_empty());
     let psi = atlas.context(PSI, None, None).unwrap();
     atlas.verify(PSI, &psi, 18);
+    assert_eq!(psi.controls[0].options.len(), 6);
     for mind in &psi.controls[0].options {
         let context = atlas
             .context(PSI, None, Some(("dedication-mind", Set, &mind.key)))
@@ -319,8 +320,16 @@ fn audit_path_visits() {
             .find(|p| p.title == "Wizard class feats")
             .unwrap();
         assert_eq!(link.option_count, Some(count));
-        let (_, options) = open(link);
+        let (sources, options) = open(link);
         assert_eq!(options.entries.len(), count);
+        if source == "classes:RwjIZzIxzPpUglnK" {
+            for title in ["Basic Arcana", "Advanced Arcana"] {
+                assert!(
+                    sources.entries.iter().any(|r| r.provider.label == title),
+                    "{title}"
+                );
+            }
+        }
     }
     let druid = atlas.offers("classfeatures:b8pnRxGuNzG0buuh", None);
     assert!(!druid.iter().any(|p| p.title == "Primal spells"));
@@ -342,19 +351,6 @@ fn audit_path_visits() {
         unreachable!()
     };
     assert!(node.spell_search.is_some());
-    let general = atlas.offers("classes:RwjIZzIxzPpUglnK", None);
-    let wizard = general
-        .iter()
-        .find(|l| l.title == "Wizard class feats")
-        .unwrap();
-    let (sources, members) = open(wizard);
-    assert_eq!(members.entries.len(), 62);
-    for title in ["Basic Arcana", "Advanced Arcana"] {
-        assert!(
-            sources.entries.iter().any(|r| r.provider.label == title),
-            "{title}"
-        );
-    }
     for choice in [
         BuildChoice::Deity,
         BuildChoice::Lesson,
@@ -671,7 +667,10 @@ fn audit_path_slots() {
         .into_iter()
         .find(|l| l.title == "Chelaxian Scion archetype feats")
         .unwrap();
-    for (level, condition) in [(4, "Leroung"), (8, "Charthagnion")] {
+    for (level, condition, other) in [
+        (4, "Leroung", "Charthagnion"),
+        (8, "Charthagnion", "Leroung"),
+    ] {
         let exact = edit(&scion, Some(&format!("exact:{level}"))).unwrap();
         let current = ProgressionLinkView {
             visit_scope: exact.visit_scope,
@@ -691,7 +690,16 @@ fn audit_path_slots() {
         assert!(
             matches!(route.route_level, Some(ProgressionRouteLevelView::Offered {level: n}) if n==level)
         );
-        assert!(serde_json::to_string(route).unwrap().contains(condition));
+        assert!(
+            route.notes.iter().any(|note| note.contains(condition)),
+            "{:?}",
+            route.notes
+        );
+        assert!(
+            !route.notes.iter().any(|note| note.contains(other)),
+            "{:?}",
+            route.notes
+        );
     }
     for (record, cap) in [
         ("feats-srd:6tDIVv2gafdO6GV4", 2),
@@ -929,14 +937,17 @@ fn audit_granted_skill_preserves_member_answers() {
     assert_eq!(back.neighbor.visit_scope, selected.visit_scope);
     assert_eq!(back.neighbor.option_count, selected.option_count);
     let invalid = skill.visit_scope.as_ref().unwrap().replace(mind, psychic);
-    assert!(
+    assert_eq!(
         atlas
             .subject(
                 id(&skill.subject),
                 Some(&invalid),
                 ProgressionSubjectRead::Overview {}
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
 }
 
@@ -976,7 +987,7 @@ fn audit_path_forward() {
             ProgressionPathDirection::Outgoing,
         );
         assert!(graph.links.iter().all(|l| id(&l.neighbor.subject) != spell));
-        seen.insert((current.controls[0].selected[0].key.clone(), spell));
+        assert!(seen.insert((current.controls[0].selected[0].key.clone(), spell)));
     }
     assert_eq!(seen.len(), 12);
     let source = &selected;
@@ -1148,12 +1159,8 @@ fn audit_path_shortcuts() {
     };
     assert_eq!(choice.option_count, Some(54));
     let (_, options) = atlas.pool(choice);
-    let elf = &options
-        .entries
-        .iter()
-        .find(|e| e.title == "Elf")
-        .unwrap()
-        .actions[0];
+    let elf_row = options.entries.iter().find(|e| e.title == "Elf").unwrap();
+    let elf = &elf_row.actions[0];
     let (sources, _) = atlas.pool(elf);
     let provider = sources
         .entries
@@ -1164,13 +1171,7 @@ fn audit_path_shortcuts() {
 
     // Older links put the choice binding on the ancestry record itself.
     // Its shortcuts must honor exactly the same access as the current destination.
-    let elf_key = &options
-        .entries
-        .iter()
-        .find(|e| e.title == "Elf")
-        .unwrap()
-        .navigation
-        .record_key;
+    let elf_key = &elf_row.navigation.record_key;
     let ordinary = atlas.offers(elf_key, None);
     assert!(ordinary.iter().any(|link| link.title == "Elf heritages"));
     let legacy = collections::decision_scope(elf);
@@ -1206,16 +1207,17 @@ fn audit_path_shortcuts() {
     let path = atlas.follow(&cultural.choice);
     assert!(path.exits.is_empty());
     let (_, page) = atlas.pool(&cultural.choice);
-    assert_eq!(
+    let immediate = |page: &ProgressionAccessPageView| {
         page.entries
             .iter()
-            .filter(|e| e
-                .qualifications
-                .iter()
-                .any(|q| q.contains("immediate pick")))
-            .count(),
-        22
-    );
+            .filter(|e| {
+                e.qualifications
+                    .iter()
+                    .any(|q| q.contains("immediate pick"))
+            })
+            .count()
+    };
+    assert_eq!(immediate(&page), 22);
     let incoming = atlas
         .graph(AMBITION, None, Incoming)
         .decisions
@@ -1236,22 +1238,8 @@ fn audit_path_shortcuts() {
     assert!(cultural.through.is_some());
     let (_, offered) = atlas.pool(&cultural.choice);
     assert_eq!(offered.step.as_ref().unwrap().pool, shared.pool);
-    assert_eq!(
-        offered
-            .entries
-            .iter()
-            .filter(|e| e
-                .qualifications
-                .iter()
-                .any(|q| q.contains("immediate pick")))
-            .count(),
-        19
-    );
-    assert!(ordinary.entries.iter().all(|e| {
-        !e.qualifications
-            .iter()
-            .any(|q| q.contains("immediate pick"))
-    }));
+    assert_eq!(immediate(&offered), 19);
+    assert_eq!(immediate(&ordinary), 0);
 
     let runtsage = "feats-srd:qUZnrueC2a0zf95N";
     let decisions = atlas.graph(runtsage, None, Outgoing).decisions.unwrap();
@@ -1263,16 +1251,7 @@ fn audit_path_shortcuts() {
         .unwrap();
     let (_, page) = atlas.pool(goblin);
     assert_eq!(page.entries.len(), 41);
-    assert_eq!(
-        page.entries
-            .iter()
-            .filter(|e| e
-                .qualifications
-                .iter()
-                .any(|q| q.contains("immediate pick")))
-            .count(),
-        17
-    );
+    assert_eq!(immediate(&page), 17);
     assert!(
         page.entries
             .iter()
@@ -1289,6 +1268,14 @@ fn addresses_reject_rebinding_truncation_and_duplicate_answers() {
     path.answers
         .insert("own-class".into(), BTreeSet::from(["wizard".into()]));
     let raw = path.encode().unwrap().unwrap();
+    assert_eq!(
+        Path::parse(&target, Some(&raw))
+            .unwrap()
+            .encode()
+            .unwrap()
+            .as_deref(),
+        Some(raw.as_str())
+    );
     let other = ProgressionSubject::Record {
         record_key: PARAGON.into(),
     };
@@ -1301,6 +1288,7 @@ fn addresses_reject_rebinding_truncation_and_duplicate_answers() {
         raw[..raw.len() - 1].to_owned(),
         "a".repeat(LIMIT + 1),
     ] {
+        assert_ne!(malformed, raw);
         assert!(Path::parse(&target, Some(&malformed)).is_err());
     }
     let read = serde_json::json!({"kind":"path_context","subject":target,"edit":{"operation":"add","input":"role","value":"value"}});
@@ -1352,9 +1340,16 @@ fn independent_access_survives_a_stricter_selection() {
     };
     let first = evaluate(std::slice::from_ref(&domain), &a);
     let second = evaluate(std::slice::from_ref(&domain), &b);
-    assert_eq!(first.allowed.as_ref().unwrap().len(), 2);
-    assert_eq!(second.allowed.as_ref().unwrap().len(), 2);
-    assert_ne!(first.allowed, second.allowed);
+    assert_eq!(
+        first.allowed.unwrap(),
+        BTreeSet::from([left.clone(), common.clone()])
+    );
+    assert_eq!(first.excluded, BTreeSet::from([right.clone()]));
+    assert_eq!(
+        second.allowed.unwrap(),
+        BTreeSet::from([right.clone(), common])
+    );
+    assert_eq!(second.excluded, BTreeSet::from([left]));
     let mut independent = domain.clone();
     independent.mechanism = Pool::GeneralTraining.mechanism(1);
     independent.members = BTreeSet::from([right.clone()]);
@@ -1391,14 +1386,22 @@ fn audit_path_integrity() {
         .unwrap();
     assert!(atlas.follow(direct).controls.is_empty());
     assert_eq!(atlas.pool(direct).1.entries.len(), 7);
-    let mut kinds = BTreeSet::new();
+
     let mut pools = BTreeSet::new();
-    for (key, total) in [
-        ("deities:BNycwu3I21dTh4D9", 5), // Sarenrae, holy
-        ("deities:QRkcFciCOmFoxF1B", 5), // Asmodeus, unholy
-        ("deities:d56paSkcwvll2OhR", 7), // Abadar, either
-        ("deities:0xCttKr5oqjirGCe", 3), // Aakriti, neither
+    for (key, holy, unholy) in [
+        ("deities:BNycwu3I21dTh4D9", true, false), // Sarenrae, holy
+        ("deities:QRkcFciCOmFoxF1B", false, true), // Asmodeus, unholy
+        ("deities:d56paSkcwvll2OhR", true, true),  // Abadar, either
+        ("deities:0xCttKr5oqjirGCe", false, false), // Aakriti, neither
     ] {
+        let mut expected = BTreeSet::from(["Justice", "Liberation", "Obedience"]);
+        if holy {
+            expected.extend(["Grandeur", "Redemption"]);
+        }
+        if unholy {
+            expected.extend(["Desecration", "Iniquity"]);
+        }
+        let total = expected.len();
         let mut scope = ChoiceScope::parse(direct.visit_scope.as_deref().unwrap()).unwrap();
         scope.prior = Some(RecordKey::parse(key).unwrap());
         let link = choices::link(&scope, None, Some(total)).unwrap();
@@ -1412,16 +1415,14 @@ fn audit_path_integrity() {
         } else {
             assert!(path.exits.is_empty());
         }
-        let names: BTreeSet<_> = atlas
-            .pool(&link)
-            .1
+        let page = atlas.pool(&link).1;
+        let names = page
             .entries
-            .into_iter()
-            .map(|e| e.title)
-            .collect();
-        assert_eq!(names.len(), total);
-        assert!(kinds.insert(names));
-        assert!(pools.insert(atlas.pool(&link).1.step.unwrap().pool));
+            .iter()
+            .map(|e| e.title.as_str())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(names, expected, "{key}");
+        assert!(pools.insert(page.step.unwrap().pool));
         assert!(
             atlas
                 .subject(
@@ -1539,14 +1540,23 @@ fn retained_answers_follow_verified_roles_across_diamonds_and_cycles() {
     dependencies.consumes(&offer, "own-class", wizard.to_string());
     dependencies.consumes(&offer, "ancestry-access", "elf".into());
     let supplied = Answers::from([
-        ("own-class".into(), BTreeSet::from([wizard.to_string()])),
+        (
+            "own-class".into(),
+            BTreeSet::from([wizard.to_string(), other.to_string()]),
+        ),
         ("ancestry-access".into(), BTreeSet::from(["elf".into()])),
         ("unrelated".into(), BTreeSet::from([other.to_string()])),
     ]);
     let carried = dependencies.project(&supplied);
     assert_eq!(carried[&source], carried[&left]);
     assert_eq!(carried[&source], carried[&right]);
-    assert_eq!(carried[&source].len(), 2);
+    assert_eq!(
+        carried[&source],
+        Answers::from([
+            ("own-class".into(), BTreeSet::from([wizard.to_string()])),
+            ("ancestry-access".into(), BTreeSet::from(["elf".into()])),
+        ])
+    );
     let mut empty = dependencies::Dependencies::default();
     empty.through(&source, &left);
     empty.through(&left, &source);
@@ -1736,11 +1746,13 @@ fn audit_inherited_selection_and_reverse_visits() {
             .iter()
             .any(|row| row.navigation.record_key == key)
     );
-    for source in sources
+    let mut returning = sources
         .entries
         .iter()
         .filter(|s| s.choice.role != ProgressionLinkRole::Comparison)
-    {
+        .peekable();
+    assert!(returning.peek().is_some());
+    for source in returning {
         assert_eq!(
             atlas.follow(&source.choice).traced_member.as_deref(),
             Some(key)
@@ -1838,7 +1850,39 @@ fn audit_shared_choice_identity() {
         assert!(read(vec![]).is_err());
         assert!(read(vec![member.into(), member.into()]).is_err());
         assert!(read(vec!["invalid".into()]).is_err());
-        assert!(read(vec![member.into(); 73]).is_err());
+        if title == "Champion" {
+            let first = atlas.pool(&source.choice).1;
+            let ProgressionSubjectResult::ChoiceOptions { page: next, .. } = atlas
+                .subject(
+                    "deity",
+                    source.choice.visit_scope.as_deref(),
+                    ProgressionSubjectRead::ChoiceOptions {
+                        offset: first.next_offset.unwrap(),
+                    },
+                )
+                .unwrap()
+            else {
+                panic!()
+            };
+            let mut keys = first
+                .entries
+                .into_iter()
+                .map(|e| e.navigation.record_key)
+                .collect::<Vec<_>>();
+            assert_eq!(keys.len(), 72);
+            let ProgressionSubjectResult::ChoiceMembers { page, .. } = read(keys.clone()).unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(page.entries.len(), 72);
+            let extra = next.entries[0].navigation.record_key.clone();
+            assert!(!keys.contains(&extra));
+            keys.push(extra);
+            assert_eq!(
+                read(keys).unwrap_err().into_app_error().code,
+                AppErrorCode::InvalidRequest
+            );
+        }
     }
 }
 
@@ -1923,19 +1967,35 @@ fn audit_combined_selector_comparisons_and_late_pages() {
         assert_eq!(page.step, other.step);
         assert_eq!(page.entries, vec![included.clone()]);
         let edit = other.visit_scope.as_deref().unwrap();
-        assert!(
+        assert_eq!(
             atlas
                 .context(key, included.actions[0].visit_scope.as_deref(), None)
-                .is_err()
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::InvalidRequest
         );
         let forged = included.actions[0]
             .visit_scope
             .as_ref()
             .unwrap()
             .replace(&included.navigation.record_key, key);
-        assert!(atlas.context(key, Some(&forged), None).is_err());
+        assert_eq!(
+            atlas
+                .context(key, Some(&forged), None)
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::InvalidRequest
+        );
         let wrong = edit.replace(owner, PSI);
-        assert!(ask(Some(&wrong), ProgressionSubjectRead::ChoiceOverview {}).is_err());
+        assert_eq!(
+            ask(Some(&wrong), ProgressionSubjectRead::ChoiceOverview {})
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::InvalidRequest
+        );
         let incoming = atlas
             .graph(
                 key,
