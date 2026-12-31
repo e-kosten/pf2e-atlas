@@ -35,6 +35,10 @@ test("mixed application checks share one bundle before the fixed frontend/Rust p
   assert(
     plan.slice(0, bundleIndex).some((task) => task[0] === "CLI-only tests"),
   );
+  assert.equal(
+    flatChecks(plan).filter((task) => task.includes("verify:bundle")).length,
+    1,
+  );
   assert.deepEqual(plan[bundleIndex].slice(1), [
     "npm",
     "--prefix",
@@ -51,7 +55,7 @@ test("mixed application checks share one bundle before the fixed frontend/Rust p
     "test",
   ]);
   assert(
-    flatChecks(plan).some(
+    plan[bundleIndex + 1].parallel.rust.some(
       (task) =>
         task.join(" ") ===
         "workspace tests cargo nextest run --workspace --locked",
@@ -134,6 +138,9 @@ test("tooling-only plan includes actual regressions and excludes application bui
   assert(
     plan.some((task) => task.includes("scripts/git-hooks/test-common.sh")),
   );
+  assert(
+    plan.some((task) => task.includes("scripts/validation/test-windows-selection.py")),
+  );
   assert(!plan.some((task) => ["npm", "cargo"].includes(task[1])));
 });
 
@@ -148,22 +155,49 @@ test("parallel lanes overlap and share one candidate/evidence owner", (t) => {
   );
   assert.equal(result.status, 0, result.stderr);
   const records = f.records();
-  assert.equal(records.length, 2);
+  assert.deepEqual(records.map((r) => r.label).sort(), ["frontend", "rust"]);
+  assert.equal(new Set(records.map((r) => r.candidate_start_inputs)).size, 1);
   assert.equal(new Set(records.map((r) => r.dir)).size, 1);
   assert(records.every((r) => r.status === "passed"));
 });
 
+function failingPair(f, { breakReceipt = false } = {}) {
+  f.env.PEER_PID = resolve(f.cwd, "../peer.pid");
+  const peer = [
+    "peer",
+    "sh",
+    "-ec",
+    `trap '' TERM
+     ${breakReceipt ? 'for dir in "$ATLAS_VALIDATION_OUTPUT_ROOT"/run.*/check.*; do if grep -qx peer-started "$dir/command.args"; then mkdir "$dir/result.tsv"; fi; done' : ""}
+     echo $$ > "$PEER_PID"
+     sleep 30 & wait`,
+    "peer-started",
+  ];
+  const fail = [
+    "origin",
+    "sh",
+    "-c",
+    `n=0
+     while [ ! -s "$PEER_PID" ]; do
+       n=$((n+1))
+       [ "$n" -lt 200 ] || exit 99
+       sleep .02
+     done
+     exit 23`,
+  ];
+  return { peer, fail };
+}
+
+function assertPeerReaped(f) {
+  const pid = Number(readFileSync(f.env.PEER_PID, "utf8"));
+  assert(pid > 0);
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+}
+
 for (const failing of ["frontend", "rust"])
   test(`${failing} failure keeps exit 23 and reaps the other lane`, (t) => {
     const f = fixture(t);
-    const pid = resolve(f.cwd, "../peer.pid");
-    const peer = [
-      "peer",
-      "sh",
-      "-c",
-      `trap '' TERM; echo $$ > '${pid}'; sleep 30 & wait`,
-    ];
-    const fail = ["origin", "sh", "-c", "sleep .2; exit 23"];
+    const { peer, fail } = failingPair(f);
     const lanes =
       failing === "frontend"
         ? { frontend: [fail], rust: [peer] }
@@ -177,10 +211,7 @@ for (const failing of ["frontend", "rust"])
     assert.equal(records.find((r) => r.label === "origin").status, "failed");
     assert.equal(records.find((r) => r.label === "origin").exit, "23");
     assert.equal(records.find((r) => r.label === "peer").status, "interrupted");
-    assert.throws(
-      () => process.kill(Number(readFileSync(pid, "utf8")), 0),
-      /ESRCH/,
-    );
+    assertPeerReaped(f);
   });
 
 test("receipt inspection is read-only, content-based and surfaces the latest failure", (t) => {
@@ -194,6 +225,7 @@ test("receipt inspection is read-only, content-based and surfaces the latest fai
     const task=['receipt','sh','-c','test ! -f "$STATE_FILE"'];
     const plan=[task];
     const before=inspectEvidence(plan);console.log('BEFORE:'+JSON.stringify(before));
+    if (fs.existsSync(process.env.ATLAS_VALIDATION_OUTPUT_ROOT)) throw new Error("Inspection created evidence");
     await runChecks(plan);
     console.log('PASS:'+JSON.stringify(inspectEvidence(plan)));
     cp.execFileSync('git',['commit','--allow-empty','-qm','test: same bytes']);
@@ -215,6 +247,7 @@ test("receipt inspection is read-only, content-based and surfaces the latest fai
   assert.equal(report("PASS:")[0].state, "matching evidence");
   assert.equal(report("COMMIT:")[0].state, "matching evidence");
   assert.equal(report("FAIL:")[0].state, "invalidated");
+  assert(report("FAIL:")[0].reasons.includes("no successful final result"));
   assert.equal(f.records().length, 2);
 });
 
@@ -226,7 +259,9 @@ test("receipt inspection explains environment and source changes without exposin
   );
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /PRIVATE_FIXTURE_SECRET/);
-  assert.doesNotMatch(result.stdout, /do-not-print-this/);
+  assert.doesNotMatch(result.stdout + result.stderr, /do-not-print-this/);
+  assert.match(result.stdout, /ENV:.*invalidated/);
+  assert.match(result.stdout, /SOURCE:.*invalidated/);
   assert.match(result.stdout, /source inputs changed/);
 });
 
@@ -286,22 +321,21 @@ for (const kind of ["npm", "cargo"])
     assert.equal(result.status, 78, result.stderr);
     const record = f.records()[0];
     assert.equal(record.status, "stale");
+    assert.equal(record.start_inputs, record.end_inputs);
     assert.notEqual(record.artifacts_sha256, record.end_artifacts_sha256);
     assert.match(result.stdout, /invalidated/);
   });
 
 test("a cancelled peer's receipt error preserves the originating failure and awaits cleanup", (t) => {
   const f = fixture(t);
+  const { peer, fail } = failingPair(f, { breakReceipt: true });
+  const lanes = { frontend: [fail], rust: [peer] };
   const result = execute(
     f,
-    `
-    const fs=await import('node:fs');const path=await import('node:path');
-    const peer=['peer','sh','-c','trap "" TERM; sleep 30 & wait'];
-    const origin=['origin',process.execPath,'-e',${JSON.stringify(`const fs=require('node:fs'),path=require('node:path');setTimeout(()=>{const root=process.env.ATLAS_VALIDATION_OUTPUT_ROOT;for(const run of fs.readdirSync(root))for(const check of fs.readdirSync(path.join(root,run))){const dir=path.join(root,run,check);if(check.startsWith('check.')&&fs.readFileSync(path.join(dir,'command.args'),'utf8').startsWith('sh\\n'))fs.mkdirSync(path.join(dir,'result.tsv'));}process.exit(23);},200);`)}];
-    process.exitCode=await runChecks([{parallel:{frontend:[origin],rust:[peer]}}]);
-  `,
+    `process.exitCode=await runChecks([{parallel:${JSON.stringify(lanes)}}]);`,
   );
   assert.equal(result.status, 23, result.stderr);
+  assertPeerReaped(f);
   assert.match(result.stderr, /Peer cleanup\/evidence error/);
 });
 

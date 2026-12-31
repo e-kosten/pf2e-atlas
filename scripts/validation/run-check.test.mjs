@@ -2,19 +2,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  mkdtempSync,
   mkdirSync,
   writeFileSync,
   readFileSync,
   readdirSync,
   rmSync,
   existsSync,
-  copyFileSync,
+  readlinkSync,
   chmodSync,
   symlinkSync,
   realpathSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
@@ -33,6 +31,7 @@ test("quiet success and command failure retain readable logs and exact outcomes"
   const records = f.records();
   assert.deepEqual(records.map((r) => r.status).sort(), ["failed", "passed"]);
   for (const record of records) {
+    assert.equal(record.exit, record.status === "passed" ? "0" : "23");
     assert.equal(
       readFileSync(record.log, "utf8"),
       record.status === "passed" ? "saved-success" : "required-diagnostic",
@@ -103,7 +102,7 @@ test("verbose failure streams and retains output without losing its exit status"
     ATLAS_TEST_VERBOSE: "1",
   });
   assert.equal(result.status, 19, result.stderr);
-  assert.match(result.stderr, /streamed-diagnostic/);
+  assert.equal(result.stderr.match(/streamed-diagnostic/g)?.length, 1);
   assert.equal(readFileSync(f.records()[0].log, "utf8"), "streamed-diagnostic");
 });
 
@@ -132,6 +131,7 @@ test("changing a symlink target with identical file bytes invalidates evidence",
   symlinkSync("../first.rs", join(f.cwd, "linked.rs"));
   const result = f.run("rm linked.rs; ln -s ../second.rs linked.rs");
   assert.equal(result.status, 78, result.stderr);
+  assert.equal(readlinkSync(join(f.cwd, "linked.rs")), "../second.rs");
   assert.equal(f.records()[0].status, "stale");
 });
 
@@ -174,7 +174,7 @@ test("invalid UTF-8 source filenames fail closed", (t) => {
     throw error;
   }
   const result = f.run("true");
-  assert.notEqual(result.status, 0, result.stderr);
+  assert.equal(result.status, 125, result.stderr);
   assert.match(result.stderr, /encoded data|encoding/i);
 });
 
@@ -227,6 +227,7 @@ test("verbose output drains completely before final evidence is written", (t) =>
   assert.equal(output.length, 2000000);
   assert.equal(output.replaceAll("x", "").length, 1000000);
   assert.equal(output.replaceAll("y", "").length, 1000000);
+  assert(result.stderr.includes(output), "verbose stream truncated");
   assert.match(result.stderr, /Passed large output/);
 });
 
@@ -250,51 +251,6 @@ test("heartbeat reports progress while the command runs", (t) => {
   assert.match(result.stderr, /Still running fixture check/);
   const [record] = f.records();
   assert.equal(readFileSync(record.log, "utf8"), "complete");
-});
-
-test("termination retains interruption evidence", async (t) => {
-  const f = fixture(t);
-  const child = spawn(
-    "sh",
-    ["-c", shell, "fixture", "fixture check", "sleep", "30"],
-    { cwd: f.cwd, env: f.env, stdio: ["ignore", "pipe", "pipe"] },
-  );
-  let stderr = "";
-  child.stderr.on("data", (chunk) => {
-    stderr += chunk;
-  });
-  const exited = new Promise((resolve) =>
-    child.on("exit", (code, signal) => resolve({ code, signal })),
-  );
-  let phase;
-  for (let attempt = 0; attempt < 100; attempt++) {
-    if (existsSync(f.env.ATLAS_VALIDATION_OUTPUT_ROOT)) {
-      for (const run of readdirSync(f.env.ATLAS_VALIDATION_OUTPUT_ROOT)) {
-        const dir = join(f.env.ATLAS_VALIDATION_OUTPUT_ROOT, run);
-        for (const check of readdirSync(dir).filter((name) =>
-          name.startsWith("check."),
-        )) {
-          const path = join(dir, check, "phase.pid");
-          if (existsSync(path))
-            phase = Number(readFileSync(path, "utf8").trim());
-        }
-      }
-    }
-    if (phase && /Running fixture check/.test(stderr)) break;
-    await delay(20);
-  }
-  assert(phase, stderr);
-  // Let the command and heartbeat enter their wait before interrupting the phase.
-  await delay(100);
-  process.kill(phase, "SIGTERM");
-  const outcome = await Promise.race([
-    exited,
-    delay(3000).then(() => ({ timeout: true })),
-  ]);
-  assert.deepEqual(outcome, { code: 143, signal: null }, stderr);
-  const [record] = f.records();
-  assert.equal(record.status, "interrupted");
-  assert.equal(record.exit, "143");
 });
 
 test("the explicit runner CLI retains the same evidence", (t) => {
@@ -471,6 +427,8 @@ async function nestedCancellation(
     if (pids.length === 3 && phase) break;
     await delay(20);
   }
+  assert(phase, stderr);
+  if (!windowsAdapter) assert.equal(phase, child.pid, stderr);
   assert.equal(pids.length, 3, stderr);
   assert(pids.every(alive));
   child.kill(signal);
@@ -533,6 +491,7 @@ test("successful command exit also cleans an owned background descendant", (t) =
     OWNED_PID: pidFile,
   });
   const pid = Number(readFileSync(pidFile, "utf8").trim());
+  assert(Number.isSafeInteger(pid) && pid > 0);
   t.after(() => {
     if (alive(pid)) process.kill(pid, "SIGKILL");
   });
@@ -549,15 +508,24 @@ const windowsBootstrap = `
 const cp = require("node:child_process");
 const fs = require("node:fs");
 const actualSpawn = cp.spawn;
+const kill = process.kill;
+process.kill = (pid, signal) => {
+  if (pid < 0) throw new Error("Windows cannot signal a process group");
+  return kill(pid, signal);
+};
+let owned;
 cp.spawn = (command, args, options) => {
   const child = actualSpawn(command, args, options);
+  owned = child;
   fs.appendFileSync(process.env.MOCK_PROCESS_LOG, JSON.stringify({ command, args, pid: child.pid }) + "\\n");
   return child;
 };
 cp.spawnSync = (command, args) => {
   fs.appendFileSync(process.env.MOCK_PROCESS_LOG, JSON.stringify({ command, args }) + "\\n");
   // Model taskkill against this fixture's live Child; no platform-wide scan.
-  process.kill(Number(args[1]), "SIGTERM");
+  if (command !== "taskkill" || args[1] !== String(owned.pid))
+    throw new Error("Unexpected cancellation target");
+  owned.kill("SIGTERM");
   return { status: 0 };
 };
 require("node:module").syncBuiltinESMExports();
@@ -641,8 +609,10 @@ test("Windows abort targets taskkill at its live Child tree", async (t) => {
   });
   for (let attempt = 0; attempt < 150 && output !== "ready"; attempt++)
     await delay(20);
+  if (existsSync(log))
+    owned = JSON.parse(readFileSync(log, "utf8").trim().split("\n")[0]).pid;
   assert.equal(output, "ready", stderr);
-  owned = JSON.parse(readFileSync(log, "utf8").trim().split("\n")[0]).pid;
+  assert(Number.isSafeInteger(owned) && owned > 0);
   child.stdin.write("143\n");
   const outcome = await Promise.race([
     closed,
@@ -708,6 +678,7 @@ case "$*" in *--version*) printf fixture-version;; *) printf changed >"$ATLAS_FO
           );
           assert.equal(result.status, relevant ? 78 : 0, result.stderr);
           const [record] = f.records();
+          assert.equal(readFileSync(join(f.cwd, mutation), "utf8"), "changed");
           assert.equal(record.kind, "iteration");
           assert.equal(
             record.input_scope,
