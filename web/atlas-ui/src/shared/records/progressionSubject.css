@@ -371,8 +371,28 @@
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
   column-gap: var(--space-control);
-  min-block-size: calc(var(--progression-action-size) + 2 * var(--space-micro));
-  padding-block: var(--space-micro);
+  padding-block: var(--space-control);
+}
+.record-progression__pool-routes {
+  display: grid;
+  gap: var(--space-control);
+}
+.record-progression__relation:has(> .record-progression__pool-routes) {
+  gap: var(--space-control);
+}
+@container progression-reading (width >= 40.375rem) {
+  .record-progression__pool-route .record-progression__identity:not([data-peer]) {
+    display: grid;
+    grid-template-columns: var(--name-column) minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: var(--space-group);
+  }
+  .record-progression__pool-route
+    .record-progression__identity
+    > :not(.record-progression__name) {
+    grid-column: 2 / -1;
+    margin-block-start: 0;
+  }
 }
 .record-progression__identity {
   min-inline-size: 0;
@@ -411,7 +431,9 @@
   :is(
     .record-progression__name,
     .record-progression__fact,
-    .record-progression__requirements
+    .record-progression__requirements,
+    .record-progression__meta,
+    .record-progression__note
   )
   a:not(.inline-icon-action),
 .record-progression .record-progression__title {
@@ -682,9 +704,6 @@
   padding-block-end: 0;
   margin-block-start: var(--space-micro);
 }
-.record-progression__relation:has(> [data-peer]) {
-  padding-block: var(--space-control);
-}
 .record-progression section:has(> [data-list-section="selectable"]) > h4 {
   padding-block: var(--space-control);
   border-block-end: 1px solid var(--line);
@@ -756,7 +775,7 @@
   gap: var(--space-control) var(--space-group);
   overflow-wrap: anywhere;
 }
-.record-progression :is(h2, h3) > a[data-progression-subject] {
+.record-progression :is(h2, h3, h4) > a[data-progression-subject] {
   font: inherit;
 }
 .progression-path__label,

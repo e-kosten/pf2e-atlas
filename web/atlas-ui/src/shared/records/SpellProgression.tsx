@@ -1,3 +1,6 @@
+import { Select } from "antd";
+import { distinctClassLabels, milestone, useSpellInspection } from "./spellInspection";
+import type { SlotSchedule } from "./SpellChanges";
 import { useContext, type ReactNode } from "react";
 import { SpellPrerequisites } from "./SpellPrerequisites";
 import type {
@@ -25,11 +28,13 @@ export function offerFor(link: Link, generation: string): SpellSearchScope | und
 export function SpellBrowse({
   link,
   generation,
+  forClass,
   children,
 }: {
   link: Link;
   generation: string;
   children?: ReactNode;
+  forClass?: string;
 }) {
   const activation = useContext(ProgressionActivation);
   const offer = offerFor(link, generation);
@@ -42,12 +47,45 @@ export function SpellBrowse({
       onBrowse={activation?.browse}
     >
       {children ?? "Search " + count + (count === 1 ? " spell" : " spells")}
+      {forClass && " · " + forClass}
     </ClassBrowseLink>
+  );
+}
+
+// The acquisition terms and Search links stay visible together. Only
+// prerequisite links depend on which source the reader wants to trace.
+function ClassSpellPaths({
+  options,
+  identity,
+}: {
+  options: { label: string; value: string; scope: SpellSearchScope }[];
+  identity: string;
+}) {
+  const [saved, save] = useSpellInspection<string>("paths:" + identity);
+  const selected = options.find((o) => o.value === saved) ?? options[0];
+  return (
+    <SpellPrerequisites
+      scope={selected.scope}
+      label={selected.label}
+      control={
+        <div className="spell-scope">
+          <span>Paths through</span>
+          <Select
+            aria-label="Paths through"
+            value={selected.value}
+            options={options.map(({ label, value }) => ({ label, value }))}
+            onChange={save}
+          />
+        </div>
+      }
+    />
   );
 }
 
 export function SpellProgression({
   changes,
+  slotSchedule,
+  preparedOnly,
   links,
   generation,
   schedule,
@@ -55,6 +93,8 @@ export function SpellProgression({
   reverse = false,
 }: {
   changes?: ReactNode;
+  slotSchedule?: SlotSchedule;
+  preparedOnly?: boolean;
   links: readonly Link[];
   generation: string;
   schedule?: ClassCastingView | null;
@@ -71,6 +111,85 @@ export function SpellProgression({
     first.step.spell.series,
     first.step.offer,
   ]);
+  function detail(link: Link, className?: string) {
+    const spell = link.step!.spell!;
+    const terms = link.qualifications?.slice(reverse && !provider ? 1 : 0) ?? [];
+    const summary =
+      schedule && spell.source.effect.kind === "rule"
+        ? spell.summary
+        : (terms[0] ?? spell.summary);
+    const conditional = spell.conditional_candidates;
+    const rule = spell.source.effect.kind === "rule" ? spell.source.effect.rule : null;
+    const access = rule?.pool.kind === "common_or_access";
+    const split =
+      conditional > 0 &&
+      conditional <= spell.structural_count &&
+      (link.option_count ?? spell.structural_count) === spell.structural_count;
+    return (
+      <div className="spell-pick">
+        {className ? <p>{summary}</p> : <strong>{summary}</strong>}
+        {terms
+          .filter((t) => t !== summary && (!schedule || t !== spell.source.written))
+          .map((t) => (
+            <div className="spell-key" key={t}>
+              {t}
+            </div>
+          ))}
+        <div className={className ? "spell-class-search" : "spell-browse"}>
+          <SpellBrowse link={link} generation={generation} forClass={className} />
+        </div>
+        {split && !access && (
+          <div className="spell-key">
+            {conditional === 1
+              ? "1 spell requires learning or discovery."
+              : conditional + " spells require learning or discovery."}
+          </div>
+        )}
+      </div>
+    );
+  }
+  const labels = distinctClassLabels(links);
+  if (
+    !schedule &&
+    !reverse &&
+    labels &&
+    links.length > 1 &&
+    (!changes || preparedOnly) &&
+    links.every((link) => {
+      const spell = link.step?.spell;
+      return (
+        spell?.source.mode === "repertoire" &&
+        !spell.trigger &&
+        !spell.tradition_branch &&
+        milestone(link) == null &&
+        offerFor(link, generation)
+      );
+    })
+  ) {
+    const options = links
+      .map((link, i) => ({
+        link,
+        label: labels[i],
+        value: link.step!.offer,
+        scope: offerFor(link, generation)!,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+    return (
+      <div className="spell-offer spell-alternatives">
+        {changes && (
+          <>
+            <h4>Prepared</h4>
+            {changes}
+          </>
+        )}
+        <h4>Spontaneous</h4>
+        {options.map(({ link, label, value }) => (
+          <div key={value}>{detail(link, label)}</div>
+        ))}
+        <ClassSpellPaths options={options} identity={identity} />
+      </div>
+    );
+  }
   return (
     <>
       {reverse && (
@@ -89,47 +208,9 @@ export function SpellProgression({
         schedule={schedule}
         links={links}
         changes={changes}
+        slotSchedule={slotSchedule}
         reverse={reverse}
-        detail={(link) => {
-          const spell = link.step!.spell!;
-          const terms = link.qualifications?.slice(reverse && !provider ? 1 : 0) ?? [];
-          const summary =
-            schedule && spell.source.effect.kind === "rule"
-              ? spell.summary
-              : (terms[0] ?? spell.summary);
-          const conditional = spell.conditional_candidates;
-          const rule =
-            spell.source.effect.kind === "rule" ? spell.source.effect.rule : null;
-          const access = rule?.pool.kind === "common_or_access";
-          const split =
-            conditional > 0 &&
-            conditional <= spell.structural_count &&
-            (link.option_count ?? spell.structural_count) === spell.structural_count;
-          return (
-            <div className="spell-pick">
-              <strong>{summary}</strong>
-              {terms
-                .filter(
-                  (t) => t !== summary && (!schedule || t !== spell.source.written),
-                )
-                .map((t) => (
-                  <div className="spell-key" key={t}>
-                    {t}
-                  </div>
-                ))}
-              <div className="spell-browse">
-                <SpellBrowse link={link} generation={generation} />
-              </div>
-              {split && !access && (
-                <div className="spell-key">
-                  {conditional === 1
-                    ? "1 spell requires learning or discovery."
-                    : conditional + " spells require learning or discovery."}
-                </div>
-              )}
-            </div>
-          );
-        }}
+        detail={detail}
         paths={
           reverse
             ? undefined

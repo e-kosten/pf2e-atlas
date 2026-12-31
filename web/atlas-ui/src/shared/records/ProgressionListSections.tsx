@@ -367,7 +367,7 @@ function connectionParts(
       rows.every(({ route }) => route.kind === "declared_grant");
     const spells =
       direction === "outgoing" && group.outcome === "spellcasting" ? spellOffers : [];
-    const { changes, others } =
+    const { changes, others, slotSchedule, preparedOnly } =
       direction === "outgoing" && group.outcome === "spellcasting"
         ? spellChanges(
             entries,
@@ -439,6 +439,8 @@ function connectionParts(
           {spells.length > 0 && (
             <SpellProgression
               changes={changes}
+              slotSchedule={slotSchedule}
+              preparedOnly={preparedOnly}
               links={spells}
               generation={context.generation}
               schedule={group.casting}

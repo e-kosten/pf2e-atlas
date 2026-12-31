@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { milestone } from "./spellInspection";
 import type {
   ProgressionGraphLinkView as Connection,
   ProgressionLinkView as Offer,
@@ -179,15 +181,85 @@ export function spellChanges(
     counts.set(key, seen);
     return keep;
   });
+  const schedules = scheduleRows(lines);
+  const render = (selection?: SlotSelection | "remaining") => (
+    <SpellChanges
+      changes={lines}
+      schedules={schedules}
+      selection={selection}
+      source={source}
+      onReference={onReference}
+    />
+  );
   return {
     others,
-    changes: changes.length ? (
-      <SpellChanges changes={lines} source={source} onReference={onReference} />
-    ) : null,
+    changes: lines.length ? render() : null,
+    slotSchedule:
+      complete && matchesOffers(schedules, offers)
+        ? {
+            table: render,
+            remaining: lines.some(({ placement }) => placement.kind !== "slot_schedule")
+              ? render("remaining")
+              : null,
+          }
+        : undefined,
+    preparedOnly:
+      lines.length > 0 &&
+      lines.every(({ route }) => {
+        const effect = route.outcome.effect;
+        return (
+          effect.kind === "advancement" &&
+          effect.value.kind === "spell" &&
+          effect.value.value.mode === "prepared"
+        );
+      }),
   };
 }
 
-type Milestone = Extract<SpellPlacement, { kind: "slot_schedule" }>;
+type SlotSelection = {
+  level: number | null;
+  inspect: (level: number | null) => void;
+  details: string;
+};
+export type SlotSchedule = {
+  table: (selection: SlotSelection) => ReactNode;
+  remaining: ReactNode;
+};
+type Milestone = Extract<SpellPlacement, { kind: "slot_schedule" }> & { route: Route };
+
+// Only promote a complete table whose rows correspond to actual choices.
+// A tradition change must leave every timing selectable.
+function matchesOffers(schedules: Map<string, Milestone[]>, offers: readonly Offer[]) {
+  const [rows] = schedules.values();
+  if (schedules.size !== 1 || rows.length < 2 || rows.length > 5 || !offers.length)
+    return false;
+  const timings = new Set(rows.map(({ route }) => route.level ?? null));
+  if (
+    timings.size !== rows.length ||
+    offers.some((link) => !timings.has(milestone(link)))
+  )
+    return false;
+  const branches = new Set(offers.map((link) => link.step?.spell?.tradition_branch));
+  return rows.every(
+    ({ route }) =>
+      route.outcome.spell_address &&
+      offers.some(
+        ({ step }) =>
+          step?.provider === route.evidence?.record_key &&
+          step?.spell?.trigger &&
+          (step.spell.trigger.level ?? null) === (route.level ?? null) &&
+          step.spell.address === route.outcome.spell_address,
+      ) &&
+      Array.from(branches).every((branch) =>
+        offers.some(
+          (link) =>
+            link.step?.spell?.trigger &&
+            link.step.spell.tradition_branch === branch &&
+            milestone(link) === (route.level ?? null),
+        ),
+      ),
+  );
+}
 function scheduleRows(changes: Change[]) {
   const schedules = new Map<string, Milestone[]>();
   const rows = new Map<string, Milestone[]>();
@@ -206,17 +278,21 @@ function scheduleRows(changes: Change[]) {
       schedules.set(key, group);
       rows.set(route.id, group);
     }
-    group.push(placement);
+    group.push({ ...placement, route });
   }
   return rows;
 }
 
 function SpellChanges({
   changes,
+  schedules,
+  selection,
   source,
   onReference,
 }: {
   changes: Change[];
+  schedules: Map<string, Milestone[]>;
+  selection?: SlotSelection | "remaining";
   source?: string;
   onReference: RecordReferenceHandler;
 }) {
@@ -240,15 +316,23 @@ function SpellChanges({
   }
   const sharedLabels = new Set(Array.from(shared, (key) => searches.get(key)?.label));
   const read = new Set(readings.values());
-  const schedules = scheduleRows(ordered);
+  // The short schedule is above the active offer. Keep other changes,
+  // including later signature spells, below it. Both share one Read owner.
+  const table = selection === "remaining" ? undefined : selection;
+  const visible = selection
+    ? ordered.filter(
+        ({ placement }) => (placement.kind === "slot_schedule") === !!table,
+      )
+    : ordered;
   return (
     <div className="spell-changes">
-      {Array.from(shared, (key) => (
-        <p key={key}>
-          <SpellListBrowse action={searches.get(key)} />
-        </p>
-      ))}
-      {ordered.map(({ route, placement, note, journal }) => {
+      {!table &&
+        Array.from(shared, (key) => (
+          <p key={key}>
+            <SpellListBrowse action={searches.get(key)} />
+          </p>
+        ))}
+      {visible.map(({ route, placement, note, journal }) => {
         const reading = route.evidence && read.has(route.id) && (
           <>
             {journal && <span className="spell-key">{journal} </span>}
@@ -269,7 +353,7 @@ function SpellChanges({
                     {!journal && term === placement.terms[0] && <> {reading}</>}
                   </p>
                 ))}
-                <table>
+                <table className={table ? "spell-matrix" : undefined}>
                   <thead>
                     <tr>
                       <th scope="col">Level</th>
@@ -280,12 +364,35 @@ function SpellChanges({
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map(({ timing, value }, i) => (
-                      <tr key={i}>
-                        <th scope="row">{timing}</th>
-                        <td>{value}</td>
-                      </tr>
-                    ))}
+                    {rows.map(({ timing, value, route: row }) => {
+                      const level = row.level ?? null;
+                      const current = table && table.level === level;
+                      return (
+                        <tr
+                          key={row.id}
+                          data-current={current}
+                          onClick={table ? () => table.inspect(level) : undefined}
+                        >
+                          <th scope="row">
+                            {table ? (
+                              <button
+                                type="button"
+                                aria-pressed={current}
+                                aria-controls={table.details}
+                                aria-label={
+                                  level == null ? timing : "Inspect level " + level
+                                }
+                              >
+                                {timing}
+                              </button>
+                            ) : (
+                              timing
+                            )}
+                          </th>
+                          <td>{value}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
                 {journal && reading}

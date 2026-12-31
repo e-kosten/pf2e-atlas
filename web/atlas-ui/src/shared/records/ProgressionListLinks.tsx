@@ -73,6 +73,37 @@ export function Qualifications({ notes }: { notes?: readonly string[] }) {
   ));
 }
 
+// A pool can be offered by several distinct sources. Group its heading
+// only when every link still has its own unambiguous visible route name.
+function providerGroups(links: readonly ProgressionLinkView[]) {
+  const pools = new Map<string, ProgressionLinkView[]>();
+  for (const link of links) {
+    if (
+      link.role !== "pool" ||
+      link.subject.kind !== "pool" ||
+      !link.step?.provider ||
+      !link.visit_scope
+    )
+      continue;
+    const key = JSON.stringify([link.subject.key, link.title]);
+    const group = pools.get(key) ?? [];
+    group.push(link);
+    pools.set(key, group);
+  }
+  const groups = new Map<ProgressionLinkView, ProgressionLinkView[]>();
+  for (const group of pools.values()) {
+    const labels = group.map((link) => link.qualifications?.[0]);
+    if (
+      group.length < 2 ||
+      !labels.every(Boolean) ||
+      new Set(labels).size !== group.length
+    )
+      continue;
+    for (const link of group) groups.set(link, group);
+  }
+  return groups;
+}
+
 // A constrained link can select a different set of records even if the title
 // matches. Keep each route and its qualifications together in the List.
 export function ListLinks({
@@ -87,8 +118,73 @@ export function ListLinks({
   partial?: boolean;
 }) {
   if (!links?.length) return null;
+  const groups = section === "providers" ? providerGroups(links) : undefined;
   const titles = new Map<string, number>();
   for (const { title } of links) titles.set(title, (titles.get(title) ?? 0) + 1);
+  function row(link: ProgressionLinkView, i: number, grouped: boolean) {
+    const notes = grouped ? link.qualifications?.slice(1) : link.qualifications;
+    const routes = link.step?.member_routes ?? [];
+    const comparison = providerComparison(routes);
+    return (
+      <li
+        key={JSON.stringify([link.subject, link.visit_scope, i])}
+        className={
+          grouped ? "record-progression__pool-route" : "record-progression__relation"
+        }
+      >
+        <ProgressionRelationshipIdentity
+          title={
+            <ListLink
+              link={link}
+              forward={section === "choices"}
+              accessibleLabel={
+                titles.get(link.title) !== 1 && link.qualifications?.length
+                  ? link.title + " · " + link.qualifications[0]
+                  : undefined
+              }
+            >
+              {grouped ? link.qualifications?.[0] : undefined}
+            </ListLink>
+          }
+          comparison={comparison}
+          facts={link.step?.pool_title ? notes : undefined}
+          optionCount={
+            section !== "providers" &&
+            (link.role === "decision" || link.role === "pool")
+              ? link.option_count
+              : undefined
+          }
+          actions={
+            link.subject.kind === "record" && (
+              <ReadRecord
+                navigation={rootNavigation(link.subject.record_key)}
+                label={link.role === "reference" ? "Read record" : "Read " + link.title}
+              />
+            )
+          }
+        >
+          {!comparison &&
+            routes.map((route) => (
+              <div
+                key={route.id}
+                className="record-progression__meta record-progression__facts"
+              >
+                {memberRouteFacts(route).map((fact, index) => (
+                  <span key={index}>{fact}</span>
+                ))}
+              </div>
+            ))}
+          <Qualifications
+            notes={
+              link.step?.pool_title
+                ? undefined
+                : notes?.filter((note) => !visibleNotes?.includes(note))
+            }
+          />
+        </ProgressionRelationshipIdentity>
+      </li>
+    );
+  }
   return (
     <>
       {section && (
@@ -100,65 +196,22 @@ export function ListLinks({
       )}
       <ul className="record-progression__relations">
         {links.map((link, i) => {
-          const routes = link.step?.member_routes ?? [];
-          const comparison = providerComparison(routes);
+          const group = groups?.get(link);
+          if (!group) return row(link, i, false);
+          if (group[0] !== link) return null;
           return (
-            <li
-              key={JSON.stringify([link.subject, link.visit_scope, i])}
-              className="record-progression__relation"
-            >
-              <ProgressionRelationshipIdentity
-                title={
-                  <ListLink
-                    link={link}
-                    forward={section === "choices"}
-                    accessibleLabel={
-                      titles.get(link.title) !== 1 && link.qualifications?.length
-                        ? link.title + " · " + link.qualifications[0]
-                        : undefined
-                    }
-                  />
-                }
-                comparison={comparison}
-                facts={link.step?.pool_title ? link.qualifications : undefined}
-                optionCount={
-                  section !== "providers" &&
-                  (link.role === "decision" || link.role === "pool")
-                    ? link.option_count
-                    : undefined
-                }
-                actions={
-                  link.subject.kind === "record" && (
-                    <ReadRecord
-                      navigation={rootNavigation(link.subject.record_key)}
-                      label={
-                        link.role === "reference" ? "Read record" : "Read " + link.title
-                      }
-                    />
+            <li className="record-progression__relation" key={i}>
+              <h4>{link.title}</h4>
+              <ul className="record-progression__pool-routes">
+                {group
+                  .slice()
+                  .sort(
+                    (a, b) =>
+                      Number(!!b.step?.member_routes?.length) -
+                      Number(!!a.step?.member_routes?.length),
                   )
-                }
-              >
-                {!comparison &&
-                  routes.map((route) => (
-                    <div
-                      key={route.id}
-                      className="record-progression__meta record-progression__facts"
-                    >
-                      {memberRouteFacts(route).map((fact, index) => (
-                        <span key={index}>{fact}</span>
-                      ))}
-                    </div>
-                  ))}
-                <Qualifications
-                  notes={
-                    link.step?.pool_title
-                      ? undefined
-                      : link.qualifications?.filter(
-                          (note) => !visibleNotes?.includes(note),
-                        )
-                  }
-                />
-              </ProgressionRelationshipIdentity>
+                  .map((route, j) => row(route, j, true))}
+              </ul>
             </li>
           );
         })}

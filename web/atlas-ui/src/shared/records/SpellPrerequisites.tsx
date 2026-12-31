@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Button } from "antd";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import type { SpellSearchScope, SpellDependentView } from "../../generated/atlas";
@@ -19,6 +20,7 @@ type Source = {
   scope: SpellSearchScope | Omit<SpellSearchScope, "visit_scope">;
   label: string;
   previousLabel?: string;
+  control?: ReactNode;
 };
 
 function useSpellPaths({ scope, label, previousLabel }: Source) {
@@ -125,7 +127,7 @@ export function SpellPrerequisites(props: Source) {
   const pending = query.isPending || previous || query.isFetchingNextPage;
   const tradition = !("visit_scope" in props.scope);
   const title = "Spells used in prerequisites";
-  if (!first?.total && !pending && !query.error) return null;
+  if (!props.control && !first?.total && !pending && !query.error) return null;
   return (
     <div className="spell-prerequisites">
       {tradition && (
@@ -140,7 +142,7 @@ export function SpellPrerequisites(props: Source) {
           )}
         </>
       )}
-      {!tradition && (first || pending) && (
+      {!tradition && (first || pending || props.control) && (
         <div className="spell-paths-heading">
           <h4>
             <span aria-hidden={previous}>
@@ -160,6 +162,7 @@ export function SpellPrerequisites(props: Source) {
               showLabel={false}
             />
           )}
+          {props.control}
         </div>
       )}
       {first && first.total > 0 && (

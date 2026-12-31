@@ -103,7 +103,11 @@ function Choices({ entries, pages }: Props) {
   const shared = note && entries.every((e) => award(e).spell_group_note === note);
   const extended = entries.some((e) => award(e).spell_selection?.extension);
   return (
-    <div className="named-spells" data-progression-pages={pages}>
+    <div
+      className="named-spells"
+      data-single={rows.length === 1 || undefined}
+      data-progression-pages={pages}
+    >
       {shared && <p>{note}</p>}
       {extended && (
         <div className="named-spells__legend">

@@ -14,6 +14,12 @@ import {
   quickEntry,
 } from "./progressionGraph";
 
+async function movePicker(picker: Locator, direction: "ArrowDown" | "ArrowUp") {
+  await picker.press("Enter");
+  await picker.press(direction);
+  await picker.press("Enter");
+}
+
 const dream = "classfeatures:8dAm3ULUqaK4N5a7";
 const parallel = "feats-srd:KgD26HpSrKyciB8f";
 const imaginaryWeapon = "spells-srd:sUr5KCpeE6AXfvPp";
@@ -125,9 +131,13 @@ test("the primal list connects fixed and conditional providers and owns the brow
   await expect(
     page.getByRole("link", { name: "Primal spells", exact: true }),
   ).toHaveCount(1);
-  await expect(casting.getByRole("link", { name: "Druid Spellcasting" })).toHaveCount(
-    0,
-  );
+  await expect(
+    casting.getByRole("link", { name: "Druid Spellcasting", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    casting.getByRole("link", { name: "Read Druid Spellcasting", exact: true }),
+  ).toHaveCount(1);
+  await expect(casting).toContainText("common primal spells");
   await expect(casting.locator('a[href^="/search"]')).toHaveCount(0);
   await expect(casting.getByRole("listitem")).toHaveCount(1);
   await list.press("Enter");
@@ -365,8 +375,10 @@ test("casting totals stay local on narrow screens in class and feature Lists", a
     expect(
       await casting.evaluate((el) => el.scrollWidth - el.clientWidth),
     ).toBeLessThanOrEqual(1);
-    await expect(casting.getByRole("button", { name: "Next level" })).toBeDisabled();
-    await casting.getByRole("button", { name: "Previous level" }).click();
+    await expect(
+      casting.getByRole("button", { name: /^(Previous|Next) level$/ }),
+    ).toHaveCount(0);
+    await movePicker(picker, "ArrowUp");
     await expect(tables.first().getByRole("rowheader", { name: "19" })).toBeVisible();
   }
 });
@@ -735,7 +747,7 @@ test("compact spell changes identify the previous offer and keep keyboard focus"
   await expect(paths).toBeVisible();
   for (const [name, label] of [
     ["Cantrips · 10", "Rank 1"],
-    ["Next level", "Cantrips"],
+    ["Level 2", "Cantrips"],
   ]) {
     const gate = Promise.withResolvers<void>();
     await page.route(
@@ -747,7 +759,12 @@ test("compact spell changes identify the previous offer and keep keyboard focus"
       { times: 1 },
     );
     try {
-      await section.getByRole("button", { name, exact: true }).press("Enter");
+      if (name === "Level 2")
+        await movePicker(
+          section.getByRole("combobox", { name: "Inspect level" }),
+          "ArrowDown",
+        );
+      else await section.getByRole("button", { name, exact: true }).press("Enter");
       const previous = section.locator(".spell-previous");
       await expect(previous).toHaveText("Previous · Level 1 · " + label);
       expect(await previous.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
@@ -759,7 +776,7 @@ test("compact spell changes identify the previous offer and keep keyboard focus"
     }
     await expect(paths).toHaveAttribute("aria-busy", "false");
   }
-  await section.getByRole("button", { name: "Previous level" }).press("Enter");
+  await movePicker(section.getByRole("combobox", { name: "Inspect level" }), "ArrowUp");
   await expect(section.getByRole("combobox", { name: "Inspect level" })).toBeFocused();
 });
 
@@ -770,7 +787,6 @@ test("a pending, failed or superseded spell read cannot move the picker or reuse
   await page.goto(progression("classfeatures:S6WW4Yyg4XonXGHD"));
   const section = page.locator(".spell-offer").first();
   const picker = section.getByRole("combobox", { name: "Inspect level" });
-  const next = section.getByRole("button", { name: "Next level" });
   const paths = section.locator(".spell-paths");
   await expect(paths).toBeVisible();
   await picker.press("Enter");
@@ -809,7 +825,7 @@ test("a pending, failed or superseded spell read cannot move the picker or reuse
       .first()
       .evaluate((el) => el.getBoundingClientRect().top);
   const resultTop = await firstResult();
-  await next.click();
+  await movePicker(picker, "ArrowDown");
   await expect(paths).toHaveAttribute("inert", "");
   expect(await firstResult()).toEqual(resultTop);
   await expect(section.locator(".spell-paths-heading")).toContainText(
@@ -839,9 +855,9 @@ test("a pending, failed or superseded spell read cannot move the picker or reuse
     },
     { times: 1 },
   );
-  await next.click();
+  await movePicker(picker, "ArrowDown");
   await expect(paths).toHaveAttribute("inert", "");
-  await next.click();
+  await movePicker(picker, "ArrowDown");
   await expect(paths).toHaveAttribute("aria-busy", "false");
   stale.resolve();
   await expect(
@@ -900,13 +916,20 @@ test("a sparse archetype starts on acquisition without assigning a class level",
     await expect(
       section.getByRole("cell", { name: "1 rank-" + rank + " slot", exact: true }),
     ).toBeVisible();
-  await expect(section.getByRole("button", { name: "Previous level" })).toBeDisabled();
-  const next = section.getByRole("button", { name: "Next level" });
-  await next.click();
+  await expect(section.getByRole("combobox", { name: "Inspect level" })).toHaveCount(0);
+  await expect(section.getByRole("button", { name: "On acquisition" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const middle = section.getByRole("button", { name: "Inspect level 6" });
+  await middle.press("Space");
+  await expect(middle).toBeFocused();
   await expect(section).toContainText("When you gain a rank-2 slot at level 6.");
-  await next.click();
+  await section.getByRole("cell", { name: "1 rank-3 slot" }).click();
   await expect(section).toContainText("When you gain a rank-3 slot at level 8.");
-  await expect(next).toBeDisabled();
+  await expect(
+    section.getByRole("button", { name: "Inspect level 8" }),
+  ).toHaveAttribute("aria-pressed", "true");
 });
 
 test("the selected row and its details heading are reachable in a short window", async ({
@@ -930,6 +953,29 @@ test("the selected row and its details heading are reachable in a short window",
   await back.press("Enter");
   await expect(row).toBeFocused();
   await expect(row).toBeInViewport({ ratio: 1 });
+});
+
+test("short embedded schedules retain the timing when changing tradition", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(
+    "/records/feats-srd%3Ax7vMKBSrxXmfs5C2?record_view=explore&record_tab=progression",
+  );
+  const area = page.locator(".spell-offer").first();
+  const row = area.getByRole("button", { name: "Inspect level 14" });
+  await row.press("Enter");
+  await expect(area).toContainText("common arcane spells of rank 5");
+  await movePicker(
+    area.getByRole("combobox", { name: "Explore a tradition" }),
+    "ArrowDown",
+  );
+  await expect(area).toContainText("common divine spells of rank 5");
+  await expect(row).toHaveAttribute("aria-pressed", "true");
+  await expect(area.getByRole("combobox")).toHaveCount(1);
+  expect(
+    await area.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
 });
 
 test("a general spell visit keeps named sources separate from spell lists", async ({
@@ -962,6 +1008,14 @@ test("Divine Font keeps one qualification and shows totals beside linked permiss
     "Total font slots",
   ]);
   await expect(capacity.getByRole("rowheader")).toHaveText(["1", "5", "15"]);
+  await expect(capacity.locator("tbody button")).toHaveCount(0);
+  const group = page.locator(".named-spells__row");
+  await expect(group).toHaveCount(1);
+  const [caption, spells] = await group
+    .locator(":scope > div")
+    .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()));
+  expect(spells.left).toBeCloseTo(caption.left, 0);
+  expect(spells.top).toBeGreaterThanOrEqual(caption.bottom - 1);
   await expect(capacity.getByRole("cell")).toHaveText(["4", "5", "6"]);
   await expect(capacity.locator("p")).toHaveCount(1);
   await expect(capacity).toContainText("If both are allowed, choose one");
@@ -1005,11 +1059,42 @@ test("same-rank alternatives identify the class and retain its own terms", async
   page,
 }) => {
   await page.goto(progression("feats-srd:A7ofsoPva0UtjqrX"));
-  const choices = page.locator(".spell-choices");
-  await choices.getByRole("button", { name: "Bard", exact: true }).click();
-  await expect(page.locator(".spell-pick")).toContainText("bard cantrips");
-  await choices.getByRole("button", { name: "Psychic", exact: true }).click();
-  await expect(page.locator(".spell-pick")).toContainText("As a psychic");
+  const area = page.locator(".spell-alternatives");
+  await expect(
+    area.getByRole("heading", { name: "Prepared", exact: true }),
+  ).toBeVisible();
+  await expect(
+    area.getByRole("heading", { name: "Spontaneous", exact: true }),
+  ).toBeVisible();
+  await expect(area.locator(".spell-choices")).toHaveCount(0);
+  const destinations = new Set();
+  for (const name of ["Bard", "Psychic"]) {
+    const link = area.getByRole("link", { name: "Search 40 spells · " + name });
+    const terms = area.locator(".spell-pick").filter({ hasText: name });
+    await expect(terms).toContainText(
+      name === "Bard" ? "bard cantrips" : "As a psychic",
+    );
+    await expect(terms.getByText(/Choose common spells/)).toHaveCount(
+      name === "Bard" ? 1 : 0,
+    );
+    await expect(link).toHaveCSS("text-decoration-line", "underline");
+    destinations.add(await link.getAttribute("href"));
+  }
+  expect(destinations.size).toBe(2);
+  const paths = area
+    .locator(".spell-use")
+    .first()
+    .getByRole("link", { name: "Detect Magic", exact: true });
+  await expect(paths).toBeVisible();
+  const bard = await paths.getAttribute("href");
+  await movePicker(area.getByRole("combobox", { name: "Paths through" }), "ArrowDown");
+  await expect(paths).not.toHaveAttribute("href", bard!);
+  await expect(paths).toHaveAttribute("href", /.+/);
+  await expect(area.locator(".spell-paths")).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator(".record-progression__pool-routes")).toHaveCount(8);
+  await expect(
+    page.locator(".record-progression__pool-routes a[data-progression-subject]"),
+  ).toHaveCount(24);
 });
 
 test("a display-only reference keeps the spell and its actual grant distinct", async ({

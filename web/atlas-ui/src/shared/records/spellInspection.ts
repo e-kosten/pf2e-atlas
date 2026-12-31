@@ -36,6 +36,26 @@ export function milestone(link: Link, schedule?: ClassCastingView | null) {
   return null;
 }
 
+export function distinctClassLabels(links: readonly Link[]) {
+  // Class alternatives can have identical counts, traditions and ranks.
+  // Use the class names only if they distinguish every visible offer.
+  const classes = links.map((link) => {
+    const condition = link.step?.spell?.condition;
+    if (
+      condition?.kind !== "test" ||
+      condition.value.kind !== "option" ||
+      condition.value.family !== "class"
+    )
+      return;
+    const name = condition.value.value;
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  });
+  return classes.every((name): name is string => !!name) &&
+    new Set(classes).size === links.length
+    ? classes
+    : undefined;
+}
+
 export function atLevel(
   links: readonly Link[],
   level: number | null,

@@ -831,6 +831,37 @@ test("switching the level mode keeps a two-digit level on a narrow phone", async
   await expect(rows).toHaveCount(102);
 });
 
+test("shared provider headings keep each source distinct from unnamed level limits", async ({
+  page,
+}) => {
+  await page.goto(list("feats-srd:qQt3CMrhLkUV1wCv"));
+  const providers = page.getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  const fighter = providers
+    .getByRole("heading", { name: "Fighter class feats", exact: true })
+    .locator("..");
+  await expect(fighter.getByRole("link")).toHaveText([
+    "Through Fighter",
+    "Through Advanced Maneuver",
+    "Through Basic Maneuver",
+  ]);
+  await expect(fighter).not.toContainText("Up to level 8");
+  await expect(
+    providers.getByRole("link", { name: "Fighter class feats · Up to level 8" }),
+  ).toHaveText("Fighter class feats");
+  const basic = fighter.getByRole("link", { name: /Through Basic Maneuver/ });
+  await expect(basic.locator("xpath=ancestor::li[1]")).toContainText(
+    "Choose a feat of level 2 or lower",
+  );
+  await basic.click();
+  await expect(
+    page.getByRole("heading", { name: "Fighter class feats", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".progression-page__main")).toContainText("Basic Maneuver");
+});
+
 test("reverse catalog links pair each offer with its own level, source and conditions", async ({
   page,
 }) => {

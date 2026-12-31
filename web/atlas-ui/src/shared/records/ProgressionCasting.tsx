@@ -1,6 +1,6 @@
+import type { SlotSchedule } from "./SpellChanges";
 import { Button, Select } from "antd";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useId, useRef, type ComponentRef, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type {
   ClassCastingView,
   ProgressionLinkView as Link,
@@ -11,6 +11,7 @@ import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { rootNavigation } from "./useReferenceReading";
 import {
   atLevel,
+  distinctClassLabels,
   milestone,
   useScheduleLayout,
   useSpellInspection,
@@ -22,36 +23,17 @@ function LevelPicker({
   levels,
   level,
   select,
-  compact,
   acquisition,
 }: {
   acquisition: boolean;
-  compact: boolean;
   levels: (number | null)[];
   level: number | null;
   select: (level: number | null) => void;
 }) {
   const index = levels.indexOf(level);
-  const picker = useRef<ComponentRef<typeof Select>>(null);
-  function step(button: HTMLElement, next: number) {
-    if (
-      !compact &&
-      button.matches(":focus") &&
-      (next === 0 || next === levels.length - 1)
-    )
-      picker.current?.focus({ preventScroll: true });
-    select(levels[next]);
-  }
   return (
     <div className="spell-levels spell-picker">
-      <Button
-        aria-label="Previous level"
-        icon={<ChevronLeft size={16} />}
-        disabled={index === 0}
-        onClick={(e) => step(e.currentTarget, index - 1)}
-      />
       <Select
-        ref={picker}
         aria-label="Inspect level"
         value={index}
         onChange={(i) => select(levels[i])}
@@ -64,12 +46,6 @@ function LevelPicker({
                 : "Other timing"
               : "Level " + n,
         }))}
-      />
-      <Button
-        aria-label="Next level"
-        icon={<ChevronRight size={16} />}
-        disabled={index === levels.length - 1}
-        onClick={(e) => step(e.currentTarget, index + 1)}
       />
     </div>
   );
@@ -244,12 +220,6 @@ function isCantrip(link: Link) {
   return effect?.kind === "rule" && effect.rule.learned_rank.kind === "cantrip";
 }
 
-type Detail = (
-  link: Link,
-  current: Inspection,
-  change: (next: Inspection) => void,
-) => ReactNode;
-
 export function ProgressionCasting({
   schedule,
   links: alternatives = [],
@@ -258,6 +228,7 @@ export function ProgressionCasting({
   onReference,
   detail,
   changes,
+  slotSchedule,
   paths,
   reverse = false,
 }: {
@@ -266,9 +237,10 @@ export function ProgressionCasting({
   identity: string;
   compact?: boolean;
   onReference?: RecordReferenceHandler;
-  detail?: Detail;
+  detail?: (link: Link) => ReactNode;
   changes?: ReactNode;
-  paths?: Detail;
+  slotSchedule?: SlotSchedule;
+  paths?: (link: Link, current: Inspection) => ReactNode;
   reverse?: boolean;
 }) {
   const inherited = useReferenceRecordNavigation(),
@@ -316,22 +288,11 @@ export function ProgressionCasting({
     ...new Set(links.map((l) => l.step?.spell?.cadence).filter(Boolean)),
   ];
   const showMatrix = wide && !!schedule;
+  const capacity =
+    !schedule && !reverse && slotSchedule?.table({ level, inspect, details: id });
   const hasDetail = links.length > 0;
   const stacked = showMatrix && hasDetail;
-  // Class alternatives can have identical counts, traditions and ranks.
-  // Use the class names only if they distinguish every visible offer.
-  const classes = active.map((link) => {
-    const condition = link.step?.spell?.condition;
-    if (
-      condition?.kind !== "test" ||
-      condition.value.kind !== "option" ||
-      condition.value.family !== "class"
-    )
-      return;
-    const name = condition.value.value;
-    return name.charAt(0).toUpperCase() + name.slice(1);
-  });
-  const byClass = classes.every(Boolean) && new Set(classes).size === active.length;
+  const classes = distinctClassLabels(active);
   const choices = active.length > 1 && (
     <div className="spell-choices">
       {active.map((l, index) => {
@@ -343,7 +304,7 @@ export function ProgressionCasting({
             aria-pressed={l === selected}
             onClick={() => change({ level, offer: l.step!.offer })}
           >
-            {byClass
+            {classes
               ? classes[index]
               : isCantrip(l) && s.picks != null
                 ? "Cantrips · " + s.picks
@@ -443,6 +404,7 @@ export function ProgressionCasting({
           />
         </div>
       )}
+      {capacity}
       <div className={stacked ? "spell-stack" : undefined}>
         {showMatrix && (
           <div className="spell-levels spell-matrix">
@@ -466,7 +428,7 @@ export function ProgressionCasting({
             role="group"
           >
             <div className="spell-line">
-              {showMatrix && level != null ? (
+              {capacity ? null : showMatrix && level != null ? (
                 <>
                   <h4 tabIndex={-1}>Level {level}</h4>
                   <Button
@@ -482,7 +444,6 @@ export function ProgressionCasting({
                 <>
                   <h4>{reverse ? "Available levels" : "Advancement"}</h4>
                   <LevelPicker
-                    compact={compact}
                     acquisition={links.some(
                       (l) => l.step?.spell?.trigger?.level === null,
                     )}
@@ -502,7 +463,7 @@ export function ProgressionCasting({
                 aria-live="polite"
               >
                 {!stacked && choices}
-                {selected && detail?.(selected, current, change)}
+                {selected && detail?.(selected)}
                 {exceptions.map(noteView)}
                 {!selected && exceptions.length === 0 && (
                   <div className="spell-empty">
@@ -512,12 +473,12 @@ export function ProgressionCasting({
               </div>
             )}
             {!showMatrix && slots}
-            {compact && selected && paths?.(selected, current, change)}
+            {compact && selected && paths?.(selected, current)}
           </div>
         )}
       </div>
-      {changes}
-      {!compact && selected && paths?.(selected, current, change)}
+      {capacity ? slotSchedule?.remaining : changes}
+      {!compact && selected && paths?.(selected, current)}
     </div>
   );
 }
