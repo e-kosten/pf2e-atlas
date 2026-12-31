@@ -629,8 +629,8 @@ mod tests {
             let view = record_summary_view(&source);
             let wire = serde_json::to_value(&view).unwrap();
             assert_eq!(
-                wire.get("edition").and_then(serde_json::Value::as_str),
-                expected
+                wire.get("edition").cloned(),
+                expected.map(serde_json::Value::from)
             );
             assert_eq!(
                 serde_json::from_value::<RecordSummaryView>(wire).unwrap(),
@@ -692,6 +692,7 @@ mod tests {
             .worker
             .record_summaries_at(keys.iter().map(|key| key.parse().unwrap()).collect(), None)
             .unwrap();
+        assert_eq!(rows.len(), keys.len());
         let row = |key: &str| rows.iter().find(|r| r.record_key == key).unwrap();
         let feat = row(keys[0]);
         assert_eq!(feat.kind_label, "Feat");
@@ -783,6 +784,8 @@ mod tests {
     fn only_derived_action_links_to_the_containing_root_receive_the_self_action_fact() {
         use atlas_record::source_content::ContentReferenceKind;
         let mut action = effect_occurrence("aaaaaaaaaaaaaaaa", "Seek");
+        action.authored_target = None;
+        action.details.label = None;
         action.locator.record = "actions:aaaaaaaaaaaaaaaa".parse().unwrap();
         action.resolution = ContentReferenceResolution::Resolved(ContentReferenceTarget::Record {
             key: action.locator.record.clone(),
@@ -822,28 +825,28 @@ mod tests {
         );
     }
 
+    fn effect_texts(views: &[atlas_app_model::RecordRelationshipView]) -> Vec<&str> {
+        views
+            .iter()
+            .map(|view| view.effect_label.as_ref().unwrap().text.as_str())
+            .collect()
+    }
+
     #[test]
     fn compact_effects_distinguish_destinations_only_within_the_same_source_field() {
         let first = effect_occurrence("bbbbbbbbbbbbbbbb", "Spell Effect: Enlarge");
         let mut repeated = first.clone();
         repeated.ordinal = 1;
         let single = relationship_views(vec![first.clone(), repeated.clone()], "snapshot");
-        assert_eq!(
-            single
-                .iter()
-                .map(|v| v.effect_label.as_ref().unwrap().text.as_str())
-                .collect::<Vec<_>>(),
-            ["Effect", "Effect"]
-        );
+        assert_eq!(effect_texts(&single), ["Effect", "Effect"]);
 
         let second =
             effect_occurrence("cccccccccccccccc", "Spell Effect: Enlarge (Heightened 4th)");
         let distinct =
             relationship_views(vec![first.clone(), repeated, second.clone()], "snapshot");
-        assert_eq!(distinct[0].effect_label.as_ref().unwrap().text, "Enlarge");
         assert_eq!(
-            distinct[2].effect_label.as_ref().unwrap().text,
-            "Enlarge (Heightened 4th)"
+            effect_texts(&distinct),
+            ["Enlarge", "Enlarge", "Enlarge (Heightened 4th)"]
         );
         assert_eq!(
             distinct[0].effect_label.as_ref().unwrap().title,
@@ -855,10 +858,7 @@ mod tests {
         next_paragraph.details.label.as_mut().unwrap().block = "/1".into();
         let views = relationship_views(vec![first.clone(), next_paragraph], "snapshot");
         assert_eq!(
-            views
-                .iter()
-                .map(|v| v.effect_label.as_ref().unwrap().text.as_str())
-                .collect::<Vec<_>>(),
+            effect_texts(&views),
             ["Enlarge", "Enlarge (Heightened 4th)"]
         );
 
@@ -873,13 +873,7 @@ mod tests {
                 }),
             }
             let views = relationship_views(vec![first.clone(), separate], "snapshot");
-            assert_eq!(
-                views
-                    .iter()
-                    .map(|v| v.effect_label.as_ref().unwrap().text.as_str())
-                    .collect::<Vec<_>>(),
-                ["Effect", "Effect"]
-            );
+            assert_eq!(effect_texts(&views), ["Effect", "Effect"]);
         }
     }
 
@@ -892,46 +886,40 @@ mod tests {
             identity: atlas_domain::OwnedContentIdentity::Stable("dddddddddddddddd".into()),
         });
         fleshy.details.label.as_mut().unwrap().block = "/3".into();
-        let mut skeletal = fleshy.clone();
+        let mut skeletal = effect_occurrence("cccccccccccccccc", "Effect: Claim Corpse - Skeletal");
+        skeletal.locator = fleshy.locator.clone();
         skeletal.ordinal = 1;
-        skeletal.resolution =
-            ContentReferenceResolution::Resolved(ContentReferenceTarget::Record {
-                key: "effects:cccccccccccccccc".parse().unwrap(),
-            });
-        let label = skeletal.details.label.as_mut().unwrap();
-        label.block = "/4".into();
-        label.target_name = Some("Effect: Claim Corpse - Skeletal".into());
-
-        let views = relationship_views(vec![fleshy.clone(), skeletal.clone()], "snapshot");
+        skeletal.details.label.as_mut().unwrap().block = "/4".into();
+        let views = relationship_views(vec![fleshy, skeletal], "snapshot");
         assert_eq!(
-            views
-                .iter()
-                .map(|v| v.effect_label.as_ref().unwrap().text.as_str())
-                .collect::<Vec<_>>(),
+            effect_texts(&views),
             ["Claim Corpse - Fleshy", "Claim Corpse - Skeletal"]
         );
         assert_eq!(
-            views[0].destination,
-            relationship_view(fleshy, "snapshot").destination
+            views[0].destination.record_target().unwrap().record_key,
+            "effects:bbbbbbbbbbbbbbbb"
         );
         assert_eq!(
-            views[1].destination,
-            relationship_view(skeletal, "snapshot").destination
+            views[1].destination.record_target().unwrap().record_key,
+            "effects:cccccccccccccccc"
         );
     }
 
     #[test]
     fn explicit_unresolved_and_non_effect_references_keep_their_source_labels() {
         let first = effect_occurrence("bbbbbbbbbbbbbbbb", "Spell Effect: Enlarge");
-        for change in 0..5 {
-            let mut other = effect_occurrence("cccccccccccccccc", "Effect: Not proof of a family");
-            match change {
-                0 => other.details.label.as_mut().unwrap().explicit = true,
-                1 => other.details.label.as_mut().unwrap().item_family = Some("spell".into()),
-                2 => other.resolution = ContentReferenceResolution::Unresolved,
-                3 => other.details.label.as_mut().unwrap().target_name = None,
-                _ => other.details.label = None,
-            }
+        let other = || effect_occurrence("cccccccccccccccc", "Effect: Not proof of a family");
+        let mut explicit = other();
+        explicit.details.label.as_mut().unwrap().explicit = true;
+        let mut spell = other();
+        spell.details.label.as_mut().unwrap().item_family = Some("spell".into());
+        let mut unresolved = other();
+        unresolved.resolution = ContentReferenceResolution::Unresolved;
+        let mut unnamed = other();
+        unnamed.details.label.as_mut().unwrap().target_name = None;
+        let mut unlabeled = other();
+        unlabeled.details.label = None;
+        for other in [explicit, spell, unresolved, unnamed, unlabeled] {
             let views = relationship_views(vec![first.clone(), other], "snapshot");
             assert_eq!(views[0].effect_label.as_ref().unwrap().text, "Effect");
             assert!(views[1].effect_label.is_none());
@@ -1002,6 +990,7 @@ mod tests {
                 );
                 assert!(view.source_navigation.passage.is_none());
                 assert_eq!(view.ordinal, ordinal);
+                assert_eq!(view.occurrence_path, Some(format!("/p/{ordinal}")));
                 assert_eq!(
                     view.destination.record_target().unwrap().record_key,
                     seed_key.to_string()

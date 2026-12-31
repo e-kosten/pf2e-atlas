@@ -140,7 +140,7 @@ fn relationship_discovery_validates_scope_and_intersects_saved_list_keys() {
         ),
         vec![0, 0]
     );
-    for (slug, keys) in [
+    for (slug, keys, expected) in [
         (
             "linked",
             vec![
@@ -148,9 +148,10 @@ fn relationship_discovery_validates_scope_and_intersects_saved_list_keys() {
                 "actors:actor00000000001",
                 "items:missing000000000",
             ],
+            1,
         ),
-        ("unlinked", vec!["actors:actor00000000001"]),
-        ("empty", vec![]),
+        ("unlinked", vec!["actors:actor00000000001"], 0),
+        ("empty", vec![], 0),
     ] {
         f.worker
             .with_write(|write| {
@@ -189,11 +190,8 @@ fn relationship_discovery_validates_scope_and_intersects_saved_list_keys() {
                     .discover_filter_counts(counts_request(context.clone()), &execution)
                     .unwrap()
             ),
-            if slug == "linked" {
-                vec![1, 0]
-            } else {
-                vec![0, 0]
-            }
+            vec![expected, 0],
+            "{slug}"
         );
         let values = f
             .worker
@@ -206,7 +204,11 @@ fn relationship_discovery_validates_scope_and_intersects_saved_list_keys() {
         else {
             panic!("saved relationship values unavailable")
         };
-        assert_eq!(value.options.len(), usize::from(slug == "linked"));
+        assert_eq!(value.options.len(), expected as usize, "{slug}");
+        if let Some(option) = value.options.first() {
+            assert_eq!(option.value, QueryLiteral::String("creature".into()));
+            assert_eq!(option.distinct_roots, 1);
+        }
     }
     let mut text_context = filtered(constraint, &generation);
     let FilterDiscoveryContext::Filtered { text, .. } = &mut text_context else {
@@ -242,22 +244,31 @@ fn relationship_discovery_checks_generation_and_selection_before_semantic_infere
     let f = fixture();
     let execution = ReadExecutionContext::uncancellable();
     let (constraint, generation) = relation(&f);
-    let stale = filtered(constraint.clone(), "stale-generation");
-    assert_eq!(
-        f.worker
-            .discover_filter_counts(counts_request(stale.clone()), &execution)
-            .unwrap_err()
-            .into_app_error()
-            .code,
-        AppErrorCode::ArtifactGenerationChanged
-    );
-    assert_eq!(
-        f.worker
-            .discover_filter_values(values_request(stale), &execution)
-            .unwrap_err()
-            .into_app_error()
-            .code,
-        AppErrorCode::ArtifactGenerationChanged
+    let assert_rejected = |mut context: FilterDiscoveryContext, code| {
+        let FilterDiscoveryContext::Filtered { text, .. } = &mut context else {
+            unreachable!()
+        };
+        *text = Some("needs unavailable query inference".into());
+        assert_eq!(
+            f.worker
+                .discover_filter_values(values_request(context.clone()), &execution)
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            code
+        );
+        assert_eq!(
+            f.worker
+                .discover_filter_counts(counts_request(context), &execution)
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            code
+        );
+    };
+    assert_rejected(
+        filtered(constraint.clone(), "stale-generation"),
+        AppErrorCode::ArtifactGenerationChanged,
     );
     let mut invalid = constraint;
     invalid.selection.owners = vec![atlas_domain::OwnedContentLocator {
@@ -265,27 +276,7 @@ fn relationship_discovery_checks_generation_and_selection_before_semantic_infere
         identity: atlas_domain::OwnedContentIdentity::SnapshotLocal { index: 0 },
     }];
     invalid.selection.source_fingerprint = Some("old-fingerprint".into());
-    let mut context = filtered(invalid, &generation);
-    let FilterDiscoveryContext::Filtered { text, .. } = &mut context else {
-        unreachable!()
-    };
-    *text = Some("needs unavailable query inference".into());
-    assert_eq!(
-        f.worker
-            .discover_filter_values(values_request(context.clone()), &execution)
-            .unwrap_err()
-            .into_app_error()
-            .code,
-        AppErrorCode::InvalidRequest
-    );
-    assert_eq!(
-        f.worker
-            .discover_filter_counts(counts_request(context), &execution)
-            .unwrap_err()
-            .into_app_error()
-            .code,
-        AppErrorCode::InvalidRequest
-    );
+    assert_rejected(filtered(invalid, &generation), AppErrorCode::InvalidRequest);
 }
 
 #[test]
@@ -332,4 +323,5 @@ fn relationship_editor_labels_negative_and_unmatched_leaves_without_result_rows(
     };
     assert_eq!(clause_id, "link");
     assert!(!message.contains("missing000000000"));
+    assert!(message.contains("remove this condition"));
 }

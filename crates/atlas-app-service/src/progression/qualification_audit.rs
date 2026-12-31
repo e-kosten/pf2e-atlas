@@ -582,7 +582,12 @@ fn audit_route_qualification() {
             }
         }
         for (key, surfaces) in shard.surfaces {
-            audit.surfaces.entry(key).or_default().extend(surfaces);
+            let seen = audit.surfaces.entry(key.clone()).or_default();
+            for surface in surfaces {
+                if !seen.insert(surface.clone()) {
+                    audit.issues.insert(format!("Repeated {surface} {key}"));
+                }
+            }
         }
     }
     let collection_reader = audit_reader(path.clone());
@@ -1063,6 +1068,8 @@ fn audit_companion_navigation() {
         assert_eq!(directory[&capability].len(), count);
         // The explicit CLI directory is the independent reference order.
         let explicit = companion_acquisition(&reader, BTreeSet::from([capability])).unwrap();
+        assert_eq!(explicit.len(), 1);
+        assert_eq!(explicit[0].capability, capability);
         let mut offset = 0;
         for expected in &explicit[0].providers {
             let page = reader
@@ -1117,6 +1124,7 @@ fn audit_companion_navigation() {
                 };
                 matches!(&relation.kind, Kind::CompanionAccess { companion_provider }
                     if companion_provider.navigation.record_key == provider.key.to_string())
+                    && matches!(&link.neighbor.fact, Some(atlas_app_model::ProgressionRequirementBody::Companion { capability: actual }) if *actual == capability)
             }));
             if capability == CompanionCapability::Familiar
                 && provider.key.to_string() == "feats-srd:bcxIg7wi8ZAhvhOD"

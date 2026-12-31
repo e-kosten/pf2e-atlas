@@ -752,50 +752,42 @@ fn accumulate_requirement<'a>(
 
 #[cfg(test)]
 mod tests {
+    use super::super::open_graph_fixture;
     use super::*;
-    use atlas_search::test_support::{input, open_input_fixture, record};
+    use atlas_search::test_support::record;
     use serde_json::json;
 
     #[test]
     fn a_renamed_spell_is_findable_under_both_names_with_its_access_condition() {
-        let mut data = input(
-            vec![
-                record(
-                    "spells-srd",
-                    "Item",
-                    json!({
-                        "_id":"9WGeBwIIbbUuWKq0","type":"spell","name":"Summon Undead","system":{}
-                    }),
-                ),
-                record(
-                    "feats-srd",
-                    "Item",
-                    json!({
-                        "_id":"5Cm2TYHzoO2DbQNM","type":"feat","name":"Reanimator Dedication",
-                        "system":{"category":"class","prerequisites":{"value":[
-                            {"value":"able to cast animate dead with a spell slot"}
-                        ]}}
-                    }),
-                ),
-                record(
-                    "feats-srd",
-                    "Item",
-                    json!({
-                        "_id":"OtherSummon00001","type":"feat","name":"Other Summoner",
-                        "system":{"category":"class","prerequisites":{"value":[
-                            {"value":"ability to cast summon undead"}
-                        ]}}
-                    }),
-                ),
-            ],
-            false,
-        );
-        data.context.reference_preparation = Some(super::super::graph_preparation());
-        let hash = data.context.preparation_sha256().unwrap();
-        for entry in &mut data.records {
-            entry.preparation_context_hash.clone_from(&hash);
-        }
-        let (mut reader, _artifact) = open_input_fixture(data).unwrap();
+        let (mut reader, _artifact) = open_graph_fixture(vec![
+            record(
+                "spells-srd",
+                "Item",
+                json!({
+                    "_id":"9WGeBwIIbbUuWKq0","type":"spell","name":"Summon Undead","system":{}
+                }),
+            ),
+            record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id":"5Cm2TYHzoO2DbQNM","type":"feat","name":"Reanimator Dedication",
+                    "system":{"category":"class","prerequisites":{"value":[
+                        {"value":"able to cast animate dead with a spell slot"}
+                    ]}}
+                }),
+            ),
+            record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id":"OtherSummon00001","type":"feat","name":"Other Summoner",
+                    "system":{"category":"class","prerequisites":{"value":[
+                        {"value":"ability to cast summon undead"}
+                    ]}}
+                }),
+            ),
+        ]);
         let mut matches = |query| {
             find(&mut reader, query, 0)
                 .unwrap()
@@ -854,13 +846,7 @@ mod tests {
                     }),
                 ));
             }
-            let mut data = input(entries, false);
-            data.context.reference_preparation = Some(super::super::graph_preparation());
-            let hash = data.context.preparation_sha256().unwrap();
-            for entry in &mut data.records {
-                entry.preparation_context_hash.clone_from(&hash);
-            }
-            let (reader, _artifact) = open_input_fixture(data).unwrap();
+            let (reader, _artifact) = open_graph_fixture(entries);
             let subjects = requirement_candidates(&reader, None).unwrap();
             let previous = |i: usize| {
                 let owner = &old_keys[i];
@@ -931,7 +917,13 @@ mod tests {
                 format!("{old} "),
                 previous(2).replace(&old_keys[2].to_string(), &old_keys[4].to_string()),
             ] {
-                assert!(resolve_legacy_key(&reader, &fabricated).is_err());
+                assert_eq!(
+                    resolve_legacy_key(&reader, &fabricated)
+                        .unwrap_err()
+                        .into_app_error()
+                        .code,
+                    AppErrorCode::RecordNotFound
+                );
             }
         }
     }
@@ -964,7 +956,18 @@ mod tests {
             condition(Pet, Some(Qualification::Wings {})),
             condition(Eidolon, Some(Qualification::Wings {})),
             condition(DragonAnimal, Some(Qualification::Mature {})),
-            Fact::AnyOf { children: vec![] },
+            Fact::AnyOf {
+                children: [horse, construct]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, body)| {
+                        serde_json::from_value(
+                            json!({"body":body,"label":"Companion","path":format!("/{index}")}),
+                        )
+                        .unwrap()
+                    })
+                    .collect(),
+            },
         ] {
             assert!(general_companion(Some(&fact)).unwrap().is_none());
         }
@@ -979,13 +982,7 @@ mod tests {
                 "system": {"category":"skill","prerequisites":{"value":[{"value":"trained in Medicine"}]}}
             }))
         }).collect();
-        let mut fixture = input(entries, false);
-        fixture.context.reference_preparation = Some(super::super::graph_preparation());
-        let hash = fixture.context.preparation_sha256().unwrap();
-        for entry in &mut fixture.records {
-            entry.preparation_context_hash.clone_from(&hash);
-        }
-        let (mut retrieval, _artifact) = open_input_fixture(fixture).unwrap();
+        let (mut retrieval, _artifact) = open_graph_fixture(entries);
         let mut labels = |query, offset| {
             let (page, more) = find(&mut retrieval, query, offset).unwrap();
             let names = page
@@ -999,8 +996,11 @@ mod tests {
         };
         let (first, next) = labels("familiar", 0);
         assert_eq!(&first[..2], ["Familiar", "A familiar"]);
+        assert_eq!(next, Some(PAGE_SIZE));
+        assert_eq!(first.len(), PAGE_SIZE);
         let (rest, end) = labels("familiar", next.unwrap());
         assert_eq!(end, None);
+        assert_eq!(rest.len(), 2);
         assert_eq!(
             first.into_iter().chain(rest).collect::<BTreeSet<_>>().len(),
             PAGE_SIZE + 2

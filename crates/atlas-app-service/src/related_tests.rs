@@ -3,38 +3,37 @@ use atlas_app_model::*;
 use atlas_search::test_support::{prepare_source_fixture, record};
 use serde_json::json;
 
+fn related_fixture(
+    records: Vec<atlas_search::test_support::SourceArtifactRecordInput>,
+) -> FixtureWorker {
+    fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 16, || {
+        Ok(prepare_source_fixture(records, false)?)
+    }))
+}
+
 #[test]
 fn declared_grants_appear_in_explore_and_reference_search_without_duplicate_results() {
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record(
-                        "backgrounds",
-                        "Item",
-                        json!({"_id":"aaaaaaaaaaaaaaaa","name":"Eagle Hunter","type":"background","system":{
-                            "description":{"value":"<p>Gain @UUID[Compendium.pf2e.feats-srd.Item.bbbbbbbbbbbbbbbb] for eagles only.</p>"},
-                            "rules":[{"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.bbbbbbbbbbbbbbbb"}],
-                            "items":{"train":{"name":"Train Animal","level":1,"uuid":"Compendium.pf2e.feats-srd.Item.cccccccccccccccc"}}
-                        }}),
-                    ),
-                    record(
-                        "feats-srd",
-                        "Item",
-                        json!({"_id":"bbbbbbbbbbbbbbbb","name":"Pet","type":"feat"}),
-                    ),
-                    record(
-                        "feats-srd",
-                        "Item",
-                        json!({"_id":"cccccccccccccccc","name":"Train Animal","type":"feat"}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let f = related_fixture(vec![
+        record(
+            "backgrounds",
+            "Item",
+            json!({"_id":"aaaaaaaaaaaaaaaa","name":"Eagle Hunter","type":"background","system":{
+                "description":{"value":"<p>Gain @UUID[Compendium.pf2e.feats-srd.Item.bbbbbbbbbbbbbbbb] for eagles only.</p>"},
+                "rules":[{"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.bbbbbbbbbbbbbbbb"}],
+                "items":{"train":{"name":"Train Animal","level":1,"uuid":"Compendium.pf2e.feats-srd.Item.cccccccccccccccc"}}
+            }}),
+        ),
+        record(
+            "feats-srd",
+            "Item",
+            json!({"_id":"bbbbbbbbbbbbbbbb","name":"Pet","type":"feat"}),
+        ),
+        record(
+            "feats-srd",
+            "Item",
+            json!({"_id":"cccccccccccccccc","name":"Train Animal","type":"feat"}),
+        ),
+    ]);
     let detail = f
         .worker
         .record_detail("backgrounds:aaaaaaaaaaaaaaaa")
@@ -119,27 +118,27 @@ fn declared_grants_appear_in_explore_and_reference_search_without_duplicate_resu
 
 #[test]
 fn recipient_grants_are_uncapped_but_do_not_appear_on_actors_or_partial_readings() {
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        || {
-            let rules = (0..7).map(|n| json!({"key":"GrantItem","uuid":format!("Compendium.pf2e.feats-srd.Item.granted{n:09}")})).collect::<Vec<_>>();
-            let ability = json!({"_id":"ability000000000","name":"Granting ability","type":"action","system":{
-                "description":{"value":"<p>Grants benefits to the recipient.</p>"},"rules":rules
-            }});
-            let mut records = vec![
-                record("actions", "Item", ability.clone()),
-                record(
-                    "actors",
-                    "Actor",
-                    json!({"_id":"actor00000000000","name":"Internal grants","type":"npc","items":[ability]}),
-                ),
-            ];
-            // The seventh exact reference is unavailable; the first six all remain visible.
-            records.extend((0..6).map(|n| record("feats-srd", "Item", json!({"_id":format!("granted{n:09}"),"name":format!("Benefit {n}"),"type":"feat"}))));
-            Ok(prepare_source_fixture(records, false)?)
-        },
-    ));
+    let rules = (0..7).map(|n| json!({"key":"GrantItem","uuid":format!("Compendium.pf2e.feats-srd.Item.granted{n:09}")})).collect::<Vec<_>>();
+    let ability = json!({"_id":"ability000000000","name":"Granting ability","type":"action","system":{
+        "description":{"value":"<p>Grants benefits to the recipient.</p>"},"rules":rules
+    }});
+    let mut records = vec![
+        record("actions", "Item", ability.clone()),
+        record(
+            "actors",
+            "Actor",
+            json!({"_id":"actor00000000000","name":"Internal grants","type":"npc","items":[ability]}),
+        ),
+    ];
+    // The seventh exact reference is unavailable; the first six all remain visible.
+    records.extend((0..6).map(|n| {
+        record(
+            "feats-srd",
+            "Item",
+            json!({"_id":format!("granted{n:09}"),"name":format!("Benefit {n}"),"type":"feat"}),
+        )
+    }));
+    let f = related_fixture(records);
     let detail = f.worker.record_detail("actions:ability000000000").unwrap();
     let grants = detail.presentation.grants.unwrap();
     assert_eq!(
@@ -202,37 +201,28 @@ fn recipient_grants_are_uncapped_but_do_not_appear_on_actors_or_partial_readings
 
 #[test]
 fn related_availability_is_exact_owner_scoped_generation_checked_and_nonempty() {
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record(
-                        "actors",
-                        "Actor",
-                        json!({"_id":"actor00000000000","name":"Reader","type":"npc","system":{"details":{"publicNotes":"<p>@UUID[Compendium.pf2e.items.Item.target0000000000]</p>"}},"items":[{"_id":"owned00000000000","type":"action","name":"Local action","system":{"description":{"value":"<p>@UUID[Compendium.pf2e.items.Item.target0000000001]</p>"}}},{"type":"action","name":"Local identity","system":{"description":{"value":"<p>Text</p>"}}}]}),
-                    ),
-                    record(
-                        "items",
-                        "Item",
-                        json!({"_id":"target0000000000","type":"effect","name":"Target A"}),
-                    ),
-                    record(
-                        "items",
-                        "Item",
-                        json!({"_id":"target0000000001","type":"effect","name":"Target B"}),
-                    ),
-                    record(
-                        "items",
-                        "Item",
-                        json!({"_id":"weapon0000000000","type":"weapon","name":"Lesser Weapon","system":{"group":"sword"}}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let f = related_fixture(vec![
+        record(
+            "actors",
+            "Actor",
+            json!({"_id":"actor00000000000","name":"Reader","type":"npc","system":{"details":{"publicNotes":"<p>@UUID[Compendium.pf2e.items.Item.target0000000000]</p>"}},"items":[{"_id":"owned00000000000","type":"action","name":"Local action","system":{"description":{"value":"<p>@UUID[Compendium.pf2e.items.Item.target0000000001]</p>"}}},{"type":"action","name":"Local identity","system":{"description":{"value":"<p>Text</p>"}}}]}),
+        ),
+        record(
+            "items",
+            "Item",
+            json!({"_id":"target0000000000","type":"effect","name":"Target A"}),
+        ),
+        record(
+            "items",
+            "Item",
+            json!({"_id":"target0000000001","type":"effect","name":"Target B"}),
+        ),
+        record(
+            "items",
+            "Item",
+            json!({"_id":"weapon0000000000","type":"weapon","name":"Lesser Weapon","system":{"group":"sword"}}),
+        ),
+    ]);
     let root = f.worker.record_detail("actors:actor00000000000").unwrap();
     let request = RelatedRecordsRequest {
         selection: root.selected.clone(),
@@ -262,9 +252,28 @@ fn related_availability_is_exact_owner_scoped_generation_checked_and_nonempty() 
     ));
     owned.selection.owners[0].identity =
         atlas_domain::OwnedContentIdentity::SnapshotLocal { index: 1 };
-    assert!(
-        f.worker.related_records(owned).is_err(),
+    assert_eq!(
+        f.worker
+            .related_records(owned.clone())
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest,
         "snapshot-local fingerprint is independently required"
+    );
+    owned.selection.source_fingerprint = Some(
+        f.worker
+            .with_retrieval(&crate::ReadExecutionContext::uncancellable(), |r| {
+                Ok(r.source_fingerprint().to_owned())
+            })
+            .unwrap(),
+    );
+    assert!(
+        matches!(
+            f.worker.related_records(owned).unwrap().references,
+            RelatedCategoryView::Empty
+        ),
+        "unlinked child must not inherit root or sibling links"
     );
     let mut stale = request;
     stale.artifact_generation = "stale-preparation".into();
@@ -310,33 +319,24 @@ fn related_availability_is_exact_owner_scoped_generation_checked_and_nonempty() 
 
 #[test]
 fn additional_links_are_filtered_before_the_preview_limit() {
-    let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        || {
-            let mut html = "@UUID[Compendium.pf2e.items.Item.target0000000000] ".repeat(105);
-            for i in 0..7 {
-                html.push_str(&format!(
-                    "<a href='https://example.com/link{i}'>External {i}</a> "
-                ));
-            }
-            Ok(prepare_source_fixture(
-                vec![
-                    record(
-                        "actions",
-                        "Item",
-                        json!({"_id":"reader0000000000","name":"Reader","type":"action","system":{"description":{"value":html}}}),
-                    ),
-                    record(
-                        "items",
-                        "Item",
-                        json!({"_id":"target0000000000","name":"Target","type":"effect"}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let mut html = "@UUID[Compendium.pf2e.items.Item.target0000000000] ".repeat(105);
+    for i in 0..7 {
+        html.push_str(&format!(
+            "<a href='https://example.com/link{i}'>External {i}</a> "
+        ));
+    }
+    let fixture = related_fixture(vec![
+        record(
+            "actions",
+            "Item",
+            json!({"_id":"reader0000000000","name":"Reader","type":"action","system":{"description":{"value":html}}}),
+        ),
+        record(
+            "items",
+            "Item",
+            json!({"_id":"target0000000000","name":"Target","type":"effect"}),
+        ),
+    ]);
     let detail = fixture
         .worker
         .record_detail("actions:reader0000000000")

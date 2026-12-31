@@ -132,6 +132,8 @@ mod tests {
         };
         assert!(mandatory(std::slice::from_mut(&mut root)).is_empty());
         assert!(root.children().iter().all(|item| !item.shareable));
+        let mut plain = record("/plain");
+        assert!(mandatory(std::slice::from_mut(&mut plain))[0].shareable);
         let mut one = record("/one");
         one.link_suffix = Some(" from this archetype".into());
         assert!(!mandatory(std::slice::from_mut(&mut one))[0].shareable);

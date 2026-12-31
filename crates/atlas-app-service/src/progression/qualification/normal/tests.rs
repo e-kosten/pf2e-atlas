@@ -27,6 +27,14 @@ fn only_printed_native_offers_can_use_class_training() {
         assert_eq!(native_level(&route), None);
     }
     route.route_level = Some(Level::Printed {});
+    for level in [Some(0), None] {
+        route.printed_level = level;
+        assert_eq!(native_level(&route), None);
+    }
+    route.printed_level = Some(2);
+    route.kind = ProgressionAccessRole::Grant;
+    assert_eq!(native_level(&route), None);
+    route.kind = ProgressionAccessRole::Offer;
     route.mechanism = Mechanism::FixedGrant {};
     assert_eq!(native_level(&route), None);
 }

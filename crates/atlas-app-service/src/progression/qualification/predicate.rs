@@ -260,44 +260,43 @@ mod tests {
                 comparison: Comparison::Below,
             })]),
         ]);
-        assert!(!consistent(&impossible));
+        use atlas_record::progression::qualification::Activation;
+        assert_eq!(
+            Activation::prepare(Some(&impossible)),
+            Activation::Impossible
+        );
     }
 
     #[test]
     fn rank_constraints_keep_exact_and_minimum_bounds_distinct() {
-        let exact = |rank| {
+        let required = |rank, comparison| {
             Expression::Test(GuardTest::PriorRank {
                 subject: atlas_domain::ProficiencySubject::Skill {
                     name: "Intimidation".into(),
                 },
                 rank: atlas_domain::ProficiencyState::Ranked(rank),
-                comparison: Comparison::Exact,
+                comparison,
             })
         };
-        let master = exact(ProficiencyRank::Master);
-        let legendary = exact(ProficiencyRank::Legendary);
+        let master = required(ProficiencyRank::Master, Comparison::Exact);
+        let minimum = required(ProficiencyRank::Master, Comparison::AtLeast);
+        let legendary = required(ProficiencyRank::Legendary, Comparison::Exact);
         assert_eq!(
             description(&master, Timing::OnGrant).unwrap(),
             "Required when granted · exactly Master in Intimidation"
         );
         assert_eq!(
-            description(
-                &Expression::Test(GuardTest::PriorRank {
-                    subject: atlas_domain::ProficiencySubject::Skill {
-                        name: "Intimidation".into()
-                    },
-                    rank: atlas_domain::ProficiencyState::Ranked(ProficiencyRank::Master),
-                    comparison: Comparison::AtLeast,
-                }),
-                Timing::OnGrant
-            )
-            .unwrap(),
+            description(&minimum, Timing::OnGrant).unwrap(),
             "Required when granted · at least Master in Intimidation"
         );
         assert_eq!(
             description(&legendary, Timing::Rechecked).unwrap(),
             "Granted at Legendary in Intimidation"
         );
+        assert!(consistent(&Expression::All(vec![
+            minimum,
+            legendary.clone()
+        ])));
         let either = Expression::Any(vec![master.clone(), legendary.clone()]);
         assert!(consistent(&either));
         assert!(!consistent(&Expression::All(vec![
