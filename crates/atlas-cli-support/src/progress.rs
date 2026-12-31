@@ -928,6 +928,7 @@ mod tests {
             ProgressDrawTarget::hidden(),
         );
         let display = state.progress_bar.as_ref().unwrap().downgrade();
+        assert_eq!(display.upgrade().unwrap().length(), Some(100));
         state.update_progress_bar(100, "First stage complete");
         assert_eq!(display.upgrade().unwrap().position(), 100);
 
