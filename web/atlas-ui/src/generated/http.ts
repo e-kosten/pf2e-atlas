@@ -1626,6 +1626,11 @@ export type SpellLimit = {
 } | {
   kind: 'one_slot_only';
 } | {
+  kind: 'focus_by_apparitions';
+  /** @minimum 0 */
+  maximum: number;
+  primary_only: boolean;
+} | {
   kind: 'focus_cap';
   /** @minimum 0 */
   maximum: number;

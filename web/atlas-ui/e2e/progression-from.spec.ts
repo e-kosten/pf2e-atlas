@@ -999,7 +999,7 @@ test("Search progression proofs preserve the displayed page on retry and hide in
       },
     });
   });
-  await page.goto("/search?filter=" + encodeFilterUrl(filter));
+  await page.goto("/search?q=Psi+Development&filter=" + encodeFilterUrl(filter));
   await page
     .getByRole("region", { name: "Search results" })
     .getByRole("link", { name: /^Psi Development\b/ })

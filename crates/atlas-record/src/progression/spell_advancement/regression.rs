@@ -95,6 +95,39 @@ fn pinned_rules(
 
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn focus_capacity_counts_all_attuned_apparitions_or_only_the_primary_ones() {
+    use atlas_domain::{OutcomeTrigger, SpellAmount};
+    let circle = pinned_feat_rules("animist/level-1/circle-of-spirits", 1);
+    let medium = pinned_rules("classfeatures", "class-features/medium", Some(9));
+    for (rows, primary_only, trigger, timing) in [
+        (
+            circle,
+            false,
+            Trigger::Acquisition,
+            OutcomeTrigger::Acquisition,
+        ),
+        (medium, true, Trigger::Level, OutcomeTrigger::Level),
+    ] {
+        let mut pools = rows
+            .into_iter()
+            .filter(|(rule, _)| rule.change == Change::FocusPool);
+        let (rule, when) = pools.next().unwrap();
+        assert!(pools.next().is_none());
+        assert_eq!(when, timing);
+        assert_eq!(rule.trigger, trigger);
+        assert_eq!(rule.amount, SpellAmount::Permission);
+        assert_eq!(
+            rule.limit,
+            Limit::FocusByApparitions {
+                maximum: 3,
+                primary_only
+            }
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn grimoire_use_qualifies_daily_preparation_without_requiring_continued_equipment() {
     use atlas_domain::{OutcomeTrigger, SpellDuration};
     for (path, rank) in [

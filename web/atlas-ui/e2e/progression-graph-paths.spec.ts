@@ -688,10 +688,12 @@ test("Explore draws the restricted Elf feats card as one adopted ancestry answer
     page.getByRole("link", { name: /Open (full progression|this path in Characters)/ }),
   ).toHaveAttribute("href", destination!);
   await page.getByText("List", { exact: true }).click();
+  const list = page.locator(".progression-list-reading");
   await expect(
-    page
-      .locator(".progression-list-reading")
-      .getByRole("link", { name: "Browse all Elf feats", exact: true }),
+    list.getByRole("button", { name: "Show Adopted Ancestry in Available through" }),
+  ).toBeVisible();
+  await expect(
+    list.getByRole("link", { name: "Browse all Elf feats", exact: true }),
   ).toHaveCount(0);
   await page.getByText("Graph", { exact: true }).click();
   await expect(card(page, "Elf feats")).toHaveAttribute("aria-pressed", "true");

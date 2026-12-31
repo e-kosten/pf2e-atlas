@@ -138,6 +138,9 @@ terms!(SpellLimit {
     // Use this grimoire at preparation and already be able to prepare the stated rank.
     GrimoirePreparation,
     SignatureVersions, SameRankInputs { maximum_increase: u8 }, OneSlotOnly,
+    // Take the greater of the focus spell count and the attuned apparition
+    // count (optionally only primaries), then apply the maximum.
+    FocusByApparitions { maximum: u8, primary_only: bool },
     FocusCap { maximum: u8 }, RequiresAttunement, Creed, Channel, BothFonts, Combination, Reservoir, KnownVersion, MissingVersion, Halcyon, EvenLevel, Cold, SpellAttack, MinimumSpellAttacks { count: u8 }, IllusionOrMental, PetSpell { hourly:bool }, MentalNotKnown { daily:u8, minutes:u8 }, InnateChoice, CovenChoice, ListOnly, RestrictedCast, Medic, FocusGrant,
     AncestryInnate, LizardfolkTradition, OtherTradition, AtMost, RetrainingOnly,
     MindOnly, FlexibleCollection, FixedCantrip, CantripChoice, Order, Conflux, StudiousSpell, Grave, Link, HexChoice, Hex, FamiliarChoice, Gift, Bloodline, AdvancedBloodline, GreaterBloodline, Dirge, Familiar, FeyGift, DestroyThrall,

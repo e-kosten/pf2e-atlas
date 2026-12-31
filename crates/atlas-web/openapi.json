@@ -35124,6 +35124,30 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "focus_by_apparitions"
+                ],
+                "type": "string"
+              },
+              "maximum": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "primary_only": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "maximum",
+              "primary_only",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "focus_cap"
                 ],
                 "type": "string"

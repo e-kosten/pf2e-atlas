@@ -7315,9 +7315,13 @@
         },
         "text": "Use the greater of your focus spell count and your primary apparition count, up to 3 Focus Points.",
         "level": 9,
+        "trigger": {
+          "kind": "level"
+        },
         "limit": {
-          "kind": "focus_cap",
-          "maximum": 3
+          "kind": "focus_by_apparitions",
+          "maximum": 3,
+          "primary_only": true
         }
       }
     ]
@@ -19536,6 +19540,25 @@
       }
     ],
     "threshold": 17
+  },
+  "feats-srd:M8jbV0il124Ve5oV": {
+    "name": "Circle of Spirits",
+    "source_hash": "48c9d0387415f7e5b7caf59f30e2517d2cffa7a26ae839c51eab076f4de97e0c",
+    "kind": "benefit",
+    "threshold": 1,
+    "effects": [
+      {
+        "change": {
+          "kind": "focus_pool"
+        },
+        "text": "Use the greater of your focus spell count and the number of apparitions you’re attuned to, up to 3 Focus Points.",
+        "limit": {
+          "kind": "focus_by_apparitions",
+          "maximum": 3,
+          "primary_only": false
+        }
+      }
+    ]
   },
   "feats-srd:M8pDuRo6tO0Kok9z": {
     "name": "Secret Eyes",

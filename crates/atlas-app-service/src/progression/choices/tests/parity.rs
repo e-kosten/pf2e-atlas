@@ -586,7 +586,7 @@ fn compare_views(
     id: &RecordKey,
     scope: Option<&str>,
     expected: Option<&ProgressionAccessEntryView>,
-) -> ProgressionDecisionsView {
+) -> (ProgressionDecisionsView, BTreeSet<(RecordKey, u8)>) {
     let binding = scope.map(|raw| RecordBinding::resolve(projection, id, raw).unwrap());
     let mut access = progression::access::Projection::new(
         projection,
@@ -645,6 +645,7 @@ fn compare_views(
             list.qualifications[..workspace_header.qualifications.len()]
         );
     }
+    let mut named_choices = BTreeSet::new();
     let mut scoped_grants = Vec::new();
     let mut pages = |direction| {
         let mut offset = 0;
@@ -690,6 +691,18 @@ fn compare_views(
                 );
             }
             if direction == Outgoing {
+                if expected.is_none() {
+                    for link in &page.links {
+                        if let ProgressionPathAccessView::Access(route) = &link.route
+                            && let Some(award) = &route.award
+                            && let Some(atlas_domain::SpellBenefit::Rule { rule }) =
+                                award.receipt.spell
+                            && let Some(picks) = rule.picks()
+                        {
+                            named_choices.insert((key(&route.target), picks));
+                        }
+                    }
+                }
                 scoped_grants.extend(
                     page.links
                         .into_iter()
@@ -765,7 +778,7 @@ fn compare_views(
             }
         }
     }
-    graph
+    (graph, named_choices)
 }
 
 fn check_reverse(
@@ -892,7 +905,7 @@ fn check_providers(
     let mut counts = BTreeMap::new();
     let generation = reader.artifact_generation().unwrap();
     for provider in providers {
-        let projected = compare_views(&projection, provider, None, None);
+        let (projected, named_choices) = compare_views(&projection, provider, None, None);
         let mut local = BTreeSet::new();
         let offers = reader
             .progression_pools(catalog, atlas_search::PoolQuery::Provider(provider))
@@ -1037,6 +1050,25 @@ fn check_providers(
             .filter(|r| !r.candidates.is_empty())
         {
             let Some(choice) = route.decision.choice else {
+                // A named spell choice replaces the generic picker. Check every
+                // outgoing award and its allowance before excluding the duplicate.
+                if route.decision.mode == Terms::Literal
+                    && route.decision.via.is_none()
+                    && atlas_record::progression::SpellAdvancementPreparation::covers_literal(
+                        provider,
+                        &route.candidates,
+                        route.decision.picks,
+                    )
+                {
+                    let expected = route
+                        .candidates
+                        .iter()
+                        .map(|k| (k.clone(), route.decision.picks))
+                        .collect::<BTreeSet<_>>();
+                    assert_eq!(named_choices, expected, "{provider}");
+                    checked += expected.len();
+                    continue;
+                }
                 // Unmodified spell schools already expose their offers as
                 // ordinary edges, independently of local selections.
                 if route.decision.mode != Terms::Specialization || route.decision.via.is_some() {
