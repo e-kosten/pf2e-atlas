@@ -3,16 +3,14 @@ import type { UpdatePartyRequest } from "../../src/generated/http";
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow } from "./reading";
 import type {
-  CharacterSheetResponse,
+  CharacterMutationView,
+  PathbuilderPreviewView,
   EncounterCreateView,
   EncounterDetailView,
   PartyDirectoryView,
   PartyView,
   PcReferenceView,
   ProgressionRequest,
-  ProgressionSubjectRequest,
-  ProgressionSubjectResponse,
-  ProgressionView,
   RecordDetailView,
 } from "../../src/generated/atlas";
 
@@ -113,13 +111,44 @@ async function createEncounter(request: APIRequestContext, name: string) {
   return encounter;
 }
 
+async function saveImport(
+  request: APIRequestContext,
+  json: string,
+  character_key?: string,
+) {
+  const preview = await request.post("/api/characters/pathbuilder/preview", {
+    data: { json, character_key },
+  });
+  expect(preview.ok(), await preview.text()).toBe(true);
+  const { artifact_generation, character_revision } =
+    (await preview.json()) as PathbuilderPreviewView;
+  const saved = await request.post("/api/characters/pathbuilder", {
+    data: {
+      json,
+      character_key,
+      request_id: crypto.randomUUID(),
+      expected_artifact_generation: artifact_generation,
+      expected_character_revision: character_revision,
+    },
+  });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const result = (await saved.json()) as CharacterMutationView;
+  if (character_key) expect(result.character_key).toBe(character_key);
+  return { character_key: result.character_key, artifact_generation };
+}
+
 async function deleteCharacters(request: APIRequestContext, keys: string[]) {
   for (const key of keys) {
     const path = `/api/characters/${key}`;
     const response = await request.get(path);
     if (response.ok()) {
       const { character_revision } = (await response.json()) as PcReferenceView;
-      await request.delete(path, { data: { expected_revision: character_revision } });
+      const removed = await request.delete(path, {
+        data: { expected_revision: character_revision },
+      });
+      expect(removed.ok()).toBe(true);
+    } else {
+      expect(response.status()).toBe(404);
     }
   }
 }
@@ -140,20 +169,7 @@ test("rule pagination restarts after a reference library change and links the re
   page,
 }, info) => {
   const json = exportedCharacter("Rule pagination " + Date.now());
-  const preview = await page.request.post("/api/characters/pathbuilder/preview", {
-    data: { json },
-  });
-  expect(preview.ok()).toBeTruthy();
-  const { artifact_generation } = await preview.json();
-  const saved = await page.request.post("/api/characters/pathbuilder", {
-    data: {
-      json,
-      request_id: crypto.randomUUID(),
-      expected_artifact_generation: artifact_generation,
-    },
-  });
-  expect(saved.ok()).toBeTruthy();
-  const { character_key } = await saved.json();
+  const { character_key, artifact_generation } = await saveImport(page.request, json);
   const pendingLink = Promise.withResolvers<void>();
   try {
     const requests: Array<[number, string | null]> = [];
@@ -164,48 +180,24 @@ test("rule pagination restarts after a reference library change and links the re
         request.page.number,
         request.expected_artifact_generation ?? null,
       ]);
-      const response = await route.fetch({
-        postData: {
-          ...request,
-          page: { ...request.page, number: 1 },
-          expected_artifact_generation: null,
-        },
-      });
-      if (request.page.number === 2) {
-        return route.fulfill({
-          response,
-          status: 409,
-          json: { code: "artifact_generation_changed", message: "Library changed" },
+      // Use the fixture's broad results for the initial page, then send a stale
+      // generation to exercise the real conflict and retry the original query.
+      // pcRuleSearch also checks linking across two distinct generation IDs.
+      if (requests.length === 1)
+        return route.continue({
+          postData: JSON.stringify({
+            ...request,
+            criteria: { ...request.criteria, query: "Watchtower" },
+          }),
         });
-      }
-      const data = await response.json();
-      const old = requests.length === 1;
-      const rows = [
-        data.rows[0],
-        ...Array.from({ length: old ? 9 : 8 }, (_, i) => ({
-          ...data.rows[0],
-          record: {
-            ...data.rows[0].record,
-            record_key: `feats:fixture${i}`,
-            title: `Fixture rule ${i}`,
-          },
-        })),
-      ];
-      return route.fulfill({
-        response,
-        json: {
-          ...data,
-          rows,
-          artifact_generation: old ? "prior-library" : artifact_generation,
-          page: {
-            ...data.page,
-            count: rows.length,
-            total: old ? 11 : 9,
-            next_page: old ? 2 : null,
-            has_more: old,
-          },
-        },
-      });
+      if (request.page.number === 2)
+        return route.continue({
+          postData: JSON.stringify({
+            ...request,
+            expected_artifact_generation: "prior-library",
+          }),
+        });
+      return route.continue();
     });
     await page.goto(`/characters/${character_key}`);
     const pane = await openCharacterSection(page, "Progression", info);
@@ -235,10 +227,10 @@ test("rule pagination restarts after a reference library change and links the re
     await search.fill("Darkvision");
     await search.press("Enter");
     await activate(page.getByRole("button", { name: "Next Page" }), info);
-    await expect(page.getByText("9 results", { exact: true })).toBeVisible();
+    await expect(modal.getByText("1 result", { exact: true })).toBeVisible();
     expect(requests).toEqual([
       [1, null],
-      [2, "prior-library"],
+      [2, artifact_generation],
       [1, null],
     ]);
     await expect(page.getByRole("group", { name: "Result pages" })).toHaveCount(0);
@@ -298,19 +290,7 @@ test("a failed character sheet read can be retried on the same character", async
   page,
 }, info) => {
   const json = exportedCharacter("Sheet retry " + Date.now());
-  const preview = await page.request.post("/api/characters/pathbuilder/preview", {
-    data: { json },
-  });
-  expect(preview.ok()).toBe(true);
-  const saved = await page.request.post("/api/characters/pathbuilder", {
-    data: {
-      json,
-      request_id: crypto.randomUUID(),
-      expected_artifact_generation: (await preview.json()).artifact_generation,
-    },
-  });
-  expect(saved.ok()).toBe(true);
-  const { character_key, character_revision } = await saved.json();
+  const { character_key } = await saveImport(page.request, json);
   try {
     await page.route(
       `**/api/characters/${character_key}/sheet`,
@@ -333,9 +313,7 @@ test("a failed character sheet read can be retried on the same character", async
     await expect(page.getByText("Max HP", { exact: true })).toBeVisible();
     await expect(page).toHaveURL(new RegExp(character_key));
   } finally {
-    await page.request.delete(`/api/characters/${character_key}`, {
-      data: { expected_revision: character_revision },
-    });
+    await deleteCharacters(page.request, [character_key]);
   }
 });
 
@@ -344,19 +322,7 @@ test("editing a character waits for its new revision before refreshing the sheet
 }, info) => {
   const name = `Revision refresh ${info.project.name} ${Date.now()}`;
   const json = exportedCharacter(name);
-  const preview = await page.request.post("/api/characters/pathbuilder/preview", {
-    data: { json },
-  });
-  expect(preview.ok()).toBe(true);
-  const saved = await page.request.post("/api/characters/pathbuilder", {
-    data: {
-      json,
-      request_id: crypto.randomUUID(),
-      expected_artifact_generation: (await preview.json()).artifact_generation,
-    },
-  });
-  expect(saved.ok()).toBe(true);
-  const { character_key } = await saved.json();
+  const { character_key } = await saveImport(page.request, json);
   const released = Promise.withResolvers<void>();
   const refreshing = Promise.withResolvers<void>();
   let holdHeader = false;
@@ -506,7 +472,9 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     });
     await activate(importRules.getByRole("button", { name: "Link this rule" }), info);
     try {
-      expect(Object.keys(await correction.promise)).toHaveLength(1);
+      expect(Object.values(await correction.promise)).toEqual([
+        "bestiary-ability-glossary-srd:qCCLZhnp2HhP3Ex6",
+      ]);
       await expect(
         importRules.getByText("Fixture darkvision reference content."),
       ).toBeVisible();
@@ -1115,6 +1083,11 @@ test("Characters imports and manual PCs can be used in encounters", async ({
       await page.request.get(`/api/encounters/${encounter.encounter_key}`)
     ).json();
     const participant = first.participants[0];
+    expect(participant).toMatchObject({
+      display_name: manualName,
+      current_hp: 30,
+      initiative: 17,
+    });
     const saved = await (await page.request.get("/api/characters")).json();
     const character = saved.characters.find(
       (item: { name: string }) => item.name === manualName,
@@ -1179,11 +1152,11 @@ test("Characters imports and manual PCs can be used in encounters", async ({
     expect(retained.display_name).toBe(participant.display_name);
     expect(retained.current_hp).toBe(participant.current_hp);
     expect(retained.initiative).toBe(participant.initiative);
-    const reference = await (
-      await page.request.get(
-        `/api/encounters/${encounter.encounter_key}/participants/${participant.participant_key}/pc-reference`,
-      )
-    ).json();
+    const referenceResponse = await page.request.get(
+      `/api/encounters/${encounter.encounter_key}/participants/${participant.participant_key}/pc-reference`,
+    );
+    expect(referenceResponse.ok()).toBe(true);
+    const reference = await referenceResponse.json();
     expect(reference.reference).toBeUndefined();
     await noPageOverflow(page);
   } finally {
@@ -1635,6 +1608,7 @@ test("Add PC transfers keyboard focus to each form and returns to its menu butto
     await page.keyboard.press("Enter");
     const importer = page.getByRole("dialog", { name: "Import from Pathbuilder" });
     await expect(importer.getByLabel("Pathbuilder JSON")).toBeVisible();
+    await expect(importer.and(page.locator(":focus-within"))).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(importer).toBeHidden();
     await expect(add).toBeFocused();
@@ -1645,6 +1619,7 @@ test("Add PC transfers keyboard focus to each form and returns to its menu butto
     await page.keyboard.press("Enter");
     const manual = page.getByRole("dialog", { name: "New character" });
     await expect(manual.getByLabel("Name", { exact: true })).toBeVisible();
+    await expect(manual.and(page.locator(":focus-within"))).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(manual).toBeHidden();
     await expect(add).toBeFocused();
@@ -1654,6 +1629,7 @@ test("Add PC transfers keyboard focus to each form and returns to its menu butto
     await page.keyboard.press("Enter");
     const picker = page.getByRole("dialog", { name: "Choose a character" });
     await expect(picker).toBeVisible();
+    await expect(picker.and(page.locator(":focus-within"))).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(picker).toBeHidden();
     await expect(add).toBeFocused();
@@ -1715,120 +1691,19 @@ test("guards inline character drafts when leaving a party", async ({ page }, inf
 test("Pathbuilder rule progression stays with the draft and follows Back and Forward", async ({
   page,
 }, info) => {
-  await page.route("**/api/records/detail", async (route) => {
-    const response = await route.fetch();
-    if (!response.ok()) return route.fulfill({ response });
-    const detail: RecordDetailView = await response.json();
-    if (detail.record.title !== "Darkvision") return route.fulfill({ response });
-    // Give the checked fixture's linked feature a prerequisite and progression.
-    detail.progression = {
-      has_prerequisite_dependents: false,
-      inline_links: [],
-    };
-    detail.presentation.content.push({
-      locator: {
-        record: detail.record.record_key,
-        field: "system.prerequisites",
-        embedded_path: [],
-      },
-      role: "prerequisite",
-      source_fingerprint: null,
-      body: { kind: "plain", text: "Trained in Medicine" },
-    });
-    await route.fulfill({ response, json: detail });
-  });
+  const first = Promise.withResolvers<void>();
   let requests = 0;
-  let releaseFirst!: () => void;
-  const firstResponse = new Promise<void>((resolve) => {
-    releaseFirst = resolve;
-  });
-  await page.route("**/api/progression/subject", async (route) => {
-    const { artifact_generation, key, read, visit_scope }: ProgressionSubjectRequest =
-      route.request().postDataJSON();
-    const json: ProgressionSubjectResponse = {
-      artifact_generation,
-      key,
-      visit_scope,
-      result:
-        read.kind === "path_context"
-          ? { kind: "path_context", context: { target: read.subject, visit_scope } }
-          : {
-              kind: "overview",
-              node: {
-                label: "Trained in Medicine",
-                subject: { kind: "requirement", key },
-              },
-              incoming: { links: [], dependents: [] },
-              outgoing: { links: [], dependents: [] },
-            },
-    };
+  await page.route("**/api/records/progression", async (route) => {
+    const request: ProgressionRequest = route.request().postDataJSON();
+    if (request.read.kind !== "overview" || ++requests !== 1) return route.continue();
+    await first.promise;
     await route.fulfill({
-      json,
+      status: 500,
       headers: {
         "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
       },
+      json: { code: "query_failed", message: "Progression is temporarily unavailable" },
     });
-  });
-  await page.route("**/api/records/progression", async (route) => {
-    const request: ProgressionRequest = route.request().postDataJSON();
-    const headers = {
-      "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
-    };
-    if (request.read.kind === "overview" && ++requests === 1) {
-      await firstResponse;
-      await route.fulfill({
-        status: 500,
-        headers,
-        json: { message: "Progression is temporarily unavailable" },
-      });
-      return;
-    }
-    const result: ProgressionView = {
-      artifact_generation: request.artifact_generation,
-      record: {
-        title: "Darkvision",
-        navigation: {
-          record_key: request.record_key,
-          embedded_path: [],
-          field: null,
-          passage: null,
-          source_fingerprint: null,
-        },
-      },
-      result:
-        request.read.kind === "graph"
-          ? {
-              ...request.read,
-              subject: { kind: "record", record_key: request.record_key },
-              page: { links: [], dependents: [] },
-            }
-          : {
-              kind: "overview",
-              family: { kind: "other" },
-              workspace_header: { has_progression: true },
-              access_pools: [],
-              ancestry_feat_pools: [],
-              available_through: {
-                access_providers: { entries: [] },
-                ancestry_routes: { entries: [] },
-              },
-              prerequisites: [
-                {
-                  body: {
-                    kind: "proficiency",
-                    minimum: "trained",
-                    rank_label: "Trained",
-                    subject: { kind: "skill", name: "Medicine" },
-                  },
-                  subject_key: "medicine-fixture",
-                  path: "/medicine",
-                  label: "Trained in Medicine",
-                },
-              ],
-              required_by: { entries: [] },
-            },
-    };
-    await route.fulfill({ headers, json: result });
   });
 
   try {
@@ -1837,29 +1712,30 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     await activate(page.getByRole("button", { name: "Add PC", exact: true }), info);
     await activate(page.getByRole("menuitem", { name: "From Pathbuilder" }), info);
     const importer = page.getByRole("dialog", { name: "Import from Pathbuilder" });
-    const json = exportedCharacter("Progression draft");
+    const source = JSON.parse(exportedCharacter("Progression draft"));
+    source.build.feats = [["Field Care", null, "Skill Feat", 2]];
+    const json = JSON.stringify(source);
     await importer.getByLabel("Pathbuilder JSON").fill(json);
     await activate(importer.getByRole("button", { name: "Continue" }), info);
     const draftRules = await openRuleLinks(importer, info, true);
-    const ability = draftRules.getByRole("button", { name: "Darkvision", exact: true });
+    const ability = draftRules.getByRole("button", { name: "Field Care", exact: true });
     await activate(ability, info);
     const reader = draftRules.getByRole("region", { name: "Record preview" });
     const action = reader.getByRole("button", { name: "Progression", exact: true });
     if (info.project.use.hasTouch) await activate(action, info);
     else await action.press("Enter");
     await expect(reader.getByText("Loading progression…")).toBeVisible();
-    await expect(
-      reader.getByText("Fixture darkvision reference content."),
-    ).toBeVisible();
+    await expect(reader.getByText("Prepare a bandage for a companion.")).toBeVisible();
     await activate(action, info);
     expect(requests).toBe(1);
-    releaseFirst();
+    first.resolve();
     await expect(reader.getByText("Unable to load progression")).toBeVisible();
     await activate(reader.getByRole("button", { name: "Retry" }), info);
     const explore = reader.getByRole("region", { name: "Explore record" });
     await expect(
       explore.getByText("Trained in Medicine", { exact: true }),
     ).toBeVisible();
+    expect(requests).toBe(2);
     await expect(page).toHaveURL(url);
     await page.goBack();
     await expect(action).toBeVisible();
@@ -1943,7 +1819,7 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     await expect(ability).toBeVisible();
     await expect(explore).toBeHidden();
   } finally {
-    releaseFirst();
+    first.resolve();
   }
 });
 
@@ -2461,20 +2337,7 @@ test("character Find marks Speed, AC and Max HP in Status and respects encounter
   Object.assign(build.build.attributes, { speed: 25, speedBonus: 5 });
   build.build.acTotal = { acTotal: 24 };
   const source = JSON.stringify(build);
-  const preview = await page.request.post("/api/characters/pathbuilder/preview", {
-    data: { json: source },
-  });
-  expect(preview.ok()).toBeTruthy();
-  const { artifact_generation } = await preview.json();
-  const saved = await page.request.post("/api/characters/pathbuilder", {
-    data: {
-      json: source,
-      request_id: crypto.randomUUID(),
-      expected_artifact_generation: artifact_generation,
-    },
-  });
-  expect(saved.ok()).toBeTruthy();
-  const { character_key } = await saved.json();
+  const { character_key } = await saveImport(page.request, source);
   const encounter = await createEncounter(page.request, "Status Find " + Date.now());
   try {
     await page.goto(`/characters/${character_key}`);
@@ -2679,21 +2542,15 @@ test("character Find restores focus after removal only if the removed row still 
   const build = JSON.parse(
     exportedCharacter(`Find refresh ${info.project.name} ${Date.now()}`),
   );
-  build.build.weapons = [{ name: "Dagger", display: "Old weapon" }];
+  // Weapon occurrences are keyed by index. Remove the second row on reimport.
+  build.build.weapons = [
+    { name: "Club", display: "First weapon" },
+    { name: "Dagger", display: "Old weapon" },
+  ];
   const json = JSON.stringify(build);
-  const preview = await page.request.post("/api/characters/pathbuilder/preview", {
-    data: { json },
-  });
-  expect(preview.ok()).toBe(true);
-  const saved = await page.request.post("/api/characters/pathbuilder", {
-    data: {
-      json,
-      request_id: crypto.randomUUID(),
-      expected_artifact_generation: (await preview.json()).artifact_generation,
-    },
-  });
-  expect(saved.ok()).toBe(true);
-  const { character_key } = await saved.json();
+  const { character_key } = await saveImport(page.request, json);
+  build.build.weapons = [{ name: "Club", display: "Replacement weapon" }];
+  const updated = JSON.stringify(build);
   const characterPath = `/api/characters/${character_key}`;
   const sheetPath = `${characterPath}/sheet`;
 
@@ -2714,35 +2571,14 @@ test("character Find restores focus after removal only if the removed row still 
 
       const arrived = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
-      await page.route(
-        `**${characterPath}`,
-        async (route) => {
-          const response = await route.fetch();
-          const reference = (await response.json()) as PcReferenceView;
-          reference.character_revision++;
-          await route.fulfill({ response, json: reference });
-        },
-        { times: 1 },
-      );
+      await saveImport(page.request, updated, character_key);
       await page.route(
         `**${sheetPath}`,
         async (route) => {
           const response = await route.fetch();
-          const replacement = (await response.json()) as CharacterSheetResponse;
-          replacement.character_revision++;
-          const weapons = replacement
-            .sheet!.sections.find((section) => section.kind === "inventory")!
-            .groups.find((group) => group.kind === "weapons")!;
-          weapons.rows = [
-            {
-              ...weapons.rows[0],
-              label: "Replacement weapon",
-              occurrence_id: "replacement-weapon",
-            },
-          ];
           arrived.resolve();
           await release.promise;
-          await route.fulfill({ response, json: replacement });
+          await route.fulfill({ response });
         },
         { times: 1 },
       );
@@ -2764,6 +2600,7 @@ test("character Find restores focus after removal only if the removed row still 
       await expect(page.getByText("Replacement weapon", { exact: true })).toBeVisible();
       await expect(marked).toHaveCount(0);
       await expect(clickAway ? page.locator("body") : find).toBeFocused();
+      if (clickAway) await saveImport(page.request, json, character_key);
     }
   } finally {
     await deleteCharacters(page.request, [character_key]);

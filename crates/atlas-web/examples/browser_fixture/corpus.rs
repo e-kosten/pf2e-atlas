@@ -53,6 +53,19 @@ pub(super) fn records() -> Vec<SourceArtifactRecordInput> {
                 }
             }),
         ),
+        record(
+            "feats-srd",
+            "Item",
+            json!({
+                "_id":"fieldcare0000001", "type":"feat", "name":"Field Care",
+                "system": {
+                    "category":"skill", "level":{"value":1},
+                    "traits":{"value":["skill"]},
+                    "prerequisites":{"value":[{"value":"trained in Medicine"}]},
+                    "description":{"value":"<p>Prepare a bandage for a companion.</p>"}
+                }
+            }),
+        ),
         record("browser-spells", "Item", lantern_ward()),
         record(
             "browser-equipment",
