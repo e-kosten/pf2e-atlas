@@ -60,15 +60,17 @@ it("keeps accepted spell order, renders Cast and Traits, and previews through na
     ],
   );
   expect(screen.getByRole("columnheader", { name: "Traits" })).toBeVisible();
-  const [fireball, ward] = screen.getAllByRole("rowheader");
+  const [, firstRow, secondRow] = screen.getAllByRole("row");
+  const fireball = within(firstRow).getByRole("rowheader");
+  const ward = within(secondRow).getByRole("rowheader");
   expect(
     within(fireball).getByRole("button", { name: "Clear selection" }),
   ).toBeVisible();
   expect(within(ward).queryByRole("button")).not.toBeInTheDocument();
-  expect(screen.getByText("2 actions")).toBeInTheDocument();
-  expect(screen.getByText("1 hour")).toBeVisible();
-  expect(screen.getByText("Fire")).toBeVisible();
-  expect(screen.getByText("A burst of fire…")).toBeVisible();
+  expect(within(firstRow).getByText("2 actions")).toBeInTheDocument();
+  expect(within(secondRow).getByText("1 hour")).toBeVisible();
+  expect(within(firstRow).getByText("Fire")).toBeVisible();
+  expect(within(firstRow).getByText("A burst of fire…")).toBeVisible();
 
   const link = within(fireball).getByRole("link", { name: "Fireball" });
   const next = within(ward).getByRole("link", { name: "Ward" });

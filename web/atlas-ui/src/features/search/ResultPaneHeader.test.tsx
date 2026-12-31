@@ -121,7 +121,11 @@ describe("search pane composition", () => {
     expect(screen.getByRole("radio", { name: "List" })).toHaveFocus();
   });
 
-  it("does not request or render an automatic remaster panel for ordinary completed text search", async () => {
+  it("does not request or render an automatic remaster panel for ordinary completed text search", ({
+    onTestFinished,
+  }) => {
+    const requests = vi.spyOn(globalThis, "fetch");
+    onTestFinished(() => requests.mockRestore());
     const resultPage = {
       ...searchResultsPage(),
       mode: {
@@ -142,7 +146,7 @@ describe("search pane composition", () => {
         </ReferenceHelpProvider>
       </SearchProfileProvider>,
     );
-    await act(async () => {});
+    expect(requests).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("region", {
         name: "Source statements about this term or entry",
@@ -241,12 +245,15 @@ describe("search pane composition", () => {
   });
 
   it.each([
-    { ...DEFAULT_SEARCH_STATE, similarSeed: "items:seed" },
-    {
-      ...DEFAULT_SEARCH_STATE,
-      filter: { kind: "boolean_constant" as const, value: false },
-    },
-  ])("treats committed Similar or filter-only criteria as a search", async (search) => {
+    ["Similar", { ...DEFAULT_SEARCH_STATE, similarSeed: "items:seed" }],
+    [
+      "filter-only",
+      {
+        ...DEFAULT_SEARCH_STATE,
+        filter: { kind: "boolean_constant" as const, value: false },
+      },
+    ],
+  ])("treats committed %s criteria as a search", async (_, search) => {
     render(
       <SearchProfileProvider>
         <SearchView
@@ -342,12 +349,22 @@ describe("ResultPaneHeader", () => {
     expect(screen.getByText("14,736 records")).toBeVisible();
   });
   it.each([
-    undefined,
-    {
-      ...searchResultsPage(),
-      page: { ...searchResultsPage().page, number: 1, total: 0, count: 0 },
-    },
-  ])("does not render pagination without a nonempty result page", (resultPage) => {
+    ["absent", undefined],
+    [
+      "empty",
+      {
+        ...searchResultsPage(),
+        page: {
+          ...searchResultsPage().page,
+          number: 1,
+          total: 0,
+          count: 0,
+          has_more: false,
+          next_page: null,
+        },
+      },
+    ],
+  ])("hides pagination for an %s result page", (_, resultPage) => {
     render(<ResultPaneHeader workspace={workspace({ resultPage })} />);
     expect(screen.queryByRole("textbox", { name: "Current page" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
