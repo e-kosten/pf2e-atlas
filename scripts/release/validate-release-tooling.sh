@@ -3,12 +3,16 @@ set -eu
 
 repo_root=$(CDPATH= cd -- "$(dirname "$0")/../.." && pwd)
 
-sh -n \
+for script in \
   "$repo_root/scripts/verify.sh" \
   "$repo_root/scripts/prepare-release.sh" \
   "$repo_root/scripts/install/atlas-installer.sh" \
   "$repo_root/scripts/release/test-release-tools.sh" \
-  "$repo_root/scripts/release/test-prepare-release.sh"
+  "$repo_root/scripts/release/test-prepare-release.sh" \
+  "$repo_root/scripts/release/test-prep-retries.sh"
+do
+  sh -n "$script"
+done
 
 node "$repo_root/scripts/release/cargo-dist.mjs" check
 
