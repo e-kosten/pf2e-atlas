@@ -69,6 +69,7 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
   await expect(browse).toHaveCount(1);
   await expect(browse).toHaveAttribute("href", "/characters/progression");
   await expect(expert).toBeVisible();
+  await expect(expert).toBeFocused();
 });
 
 test("navigates from a conditional sense to both permanent and temporary providers", async ({
@@ -84,10 +85,10 @@ test("navigates from a conditional sense to both permanent and temporary provide
     page.getByRole("heading", { level: 1, name: /^darkvision$/i }),
   ).toBeFocused();
   const ways = page.getByRole("region", { name: "Available through", exact: true });
-  await expect(ways).toContainText("Acute Vision");
-  await expect(ways).toContainText("Only while raging.");
-  await expect(ways).toContainText("Draconic Sight");
-  await expect(ways).toContainText(
+  const provider = (name: string) =>
+    ways.getByRole("link", { name, exact: true }).locator("xpath=ancestor::li[1]");
+  await expect(provider("Acute Vision")).toContainText("Only while raging.");
+  await expect(provider("Draconic Sight")).toContainText(
     "If your ancestry already gives you low-light vision.",
   );
   await expect(page.getByText("Standard skill increase")).toHaveCount(0);
@@ -113,10 +114,14 @@ test("explains Captivator’s single choice once and preserves all four paths", 
   ).toBeVisible();
   await expect(section.getByRole("link", { name: "Browse skills" })).toHaveCount(0);
   for (const skill of ["Deception", "Diplomacy"]) {
-    for (const rank of ["Expert", "Trained"]) {
-      await expect(
-        section.getByRole("link", { name: rank + " in " + skill, exact: true }),
-      ).toBeVisible();
+    const row = table
+      .getByRole("row")
+      .filter({ has: page.getByRole("rowheader", { name: skill, exact: true }) });
+    const links = row.getByRole("link");
+    await expect(links).toHaveCount(2);
+    for (const [index, rank] of ["Trained", "Expert"].entries()) {
+      await expect(links.nth(index)).toBeVisible();
+      await expect(links.nth(index)).toHaveAccessibleName(rank + " in " + skill);
     }
   }
   await expect(section).not.toContainText("You can choose Deception");
@@ -535,12 +540,14 @@ test("a grant-only page stays visible while loading its named Lore continuation"
       const { page } = view.result;
       const first = page.grants?.find((grant) => grant.browse_skills);
       if (!first) throw new Error("Expected an open skill choice");
+      const remaining = page.grants?.filter((grant) => grant !== first);
+      if (!remaining?.length) throw new Error("Expected a nonempty Lore continuation");
       next = {
         ...view,
         result: {
           ...view.result,
           offset: 1,
-          page: { ...page, grants: page.grants?.filter((grant) => grant !== first) },
+          page: { ...page, grants: remaining },
         },
       };
       return route.fulfill({
@@ -809,6 +816,7 @@ test("keeps the original armor condition on the focused level 13 rank", async ({
   );
   await page.goBack();
   await expect(expert).toBeVisible();
+  await expect(expert).toBeFocused();
 });
 
 test("keeps a GM-selected open skill separate from fixed training", async ({
