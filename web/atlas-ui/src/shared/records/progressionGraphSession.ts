@@ -22,6 +22,7 @@ import {
   arrivalTarget,
   graphInspectionTarget,
   followVisit,
+  explicitVisit,
   activeArrival,
   unresolvedVisits,
 } from "./progressionGraphVisit";
@@ -43,6 +44,8 @@ import {
   type RemovalPlan,
   type BranchEdit,
 } from "./progressionGraphProposal";
+import { branchAt, editableUses, directPeers } from "./progressionGraphBranch";
+import { nodeCenter, viewAt, navigationCards } from "./progressionGraphNavigation";
 import { arrangeDrawing } from "./progressionGraphArrangement";
 import {
   displayGraph,
@@ -83,6 +86,7 @@ import {
   subjectId,
   type GraphBranchPage,
   isComparison,
+  isJoin,
   type GraphChoice,
   type GraphDirection,
   type GraphItem,
@@ -125,6 +129,10 @@ import {
   type ProgressionRecordRoot,
 } from "./recordExploreQueries";
 import {
+  fullFrame,
+  type GraphGeometry,
+  type GraphJump,
+  type JumpBookmark,
   applyGraphOperation,
   rememberPool,
   sameRelationship,
@@ -173,6 +181,7 @@ type Attachment = {
     }
   >;
   layoutToken?: symbol;
+  jumpToken?: symbol;
   stale: boolean;
 };
 export class GraphClearanceError extends Error {
@@ -254,8 +263,15 @@ export function transferGraph(
   )
     return saved;
   return {
-    frame: saved.frame,
-    camera: saved.camera,
+    frame:
+      !preview && selected === (saved.selected ?? saved.frame.graph.anchor)
+        ? saved.frame
+        : fullFrame(saved.frame),
+    camera:
+      saved.frame.branch &&
+      (preview || selected !== (saved.selected ?? saved.frame.graph.anchor))
+        ? undefined
+        : saved.camera,
     selected,
     generation,
     poolVisits: rememberPool(saved, selected),
@@ -627,7 +643,7 @@ function placementAnchor(
     // Find the nearest surviving neighbor when the trigger itself was cut.
     const pending = new Set([id]);
     for (const node of pending) {
-      if (canvas.items.has(node)) return node;
+      if (canvas.items.has(node) && !isJoin(canvas.items.get(node)!)) return node;
       for (const { source, target } of current.contents.relations.values()) {
         if (source === node) pending.add(target);
         if (target === node) pending.add(source);
@@ -653,6 +669,159 @@ async function arrange(
   const contents = graphContents(graph);
   const canvas = canvasProgression(contents);
   const origin = current?.origin ?? graph.anchor;
+  const prior = current && fullFrame(current);
+  const geometry = await place(
+    { graph, contents, origin },
+    canvas,
+    surface,
+    orientation,
+    prior,
+    id,
+    change,
+    wider,
+    valid,
+  );
+  if (!geometry) return;
+  const next: Frame = {
+    ...geometry,
+    version: Symbol(),
+    origin,
+    layoutRevision: current?.layoutRevision,
+    orientation,
+    graph,
+    contents,
+    canvas,
+  };
+  if (!current?.branch) return next;
+  if (!canvas.items.has(current.branch.anchor)) return next;
+  const { anchor, full, center } = current.branch;
+  const subset = branchAt(canvas, anchor) ?? canvas;
+  // A new connection on a context-only input may be outside this branch.
+  if (
+    (change === "up" || change === "down") &&
+    hasOutsideAddition(current.canvas, canvas, subset)
+  )
+    return next;
+  return (
+    (await compact(
+      next,
+      anchor,
+      subset,
+      rebaseCenter(full.layout, next.layout, center, anchor),
+      surface,
+      valid,
+      current,
+      id,
+      change,
+      wider,
+    )) ?? next
+  );
+}
+
+function hasOutsideAddition(
+  before: Frame["canvas"],
+  after: Frame["canvas"],
+  shown: Frame["canvas"],
+) {
+  for (const [id, edge] of after.relations) {
+    const original = before.relations.get(id),
+      visible = shown.relations.get(id);
+    if (!original && !visible) return true;
+    if (visible === edge) continue;
+    const existing = new Set(original ? editableUses(original) : []);
+    const included = new Set(visible ? editableUses(visible) : []);
+    if (editableUses(edge).some((k) => !existing.has(k) && !included.has(k)))
+      return true;
+  }
+  return false;
+}
+
+function rebaseCenter(
+  before: Frame["layout"],
+  after: Frame["layout"],
+  center: JumpBookmark["center"],
+  anchor: string,
+) {
+  const distance = (p: { x: number; y: number }) =>
+    Math.hypot(p.x - center.x, p.y - center.y);
+  const positions = new Map(navigationCards(after).map((c) => [c.id, c]));
+  const nearest = navigationCards(before)
+    .filter((c) => positions.has(c.id))
+    .sort((a, b) => distance(a) - distance(b))[0];
+  const now = positions.get(nearest?.id ?? anchor);
+  return now
+    ? {
+        x: now.x + center.x - (nearest?.x ?? center.x),
+        y: now.y + center.y - (nearest?.y ?? center.y),
+        zoom: center.zoom,
+      }
+    : center;
+}
+
+// Only compare projections of the same immutable full frame.
+function sameProjection(a: Frame["canvas"], b: Frame["canvas"]) {
+  if (a.items.size !== b.items.size || a.relations.size !== b.relations.size)
+    return false;
+  for (const key of a.items.keys()) if (!b.items.has(key)) return false;
+  for (const [id, edge] of a.relations) {
+    const other = b.relations.get(id);
+    if (!other || edge.accessOnly !== other.accessOnly) return false;
+    if (
+      edge !== other &&
+      JSON.stringify(editableUses(edge)) !== JSON.stringify(editableUses(other))
+    )
+      return false;
+  }
+  return true;
+}
+
+async function compact(
+  base: Frame,
+  anchor: string,
+  shown: Frame["canvas"],
+  center: JumpBookmark["center"],
+  surface: HTMLElement,
+  valid?: () => boolean,
+  prior?: Frame,
+  id?: string,
+  change: LayoutChange = "reflow",
+  wider = false,
+): Promise<Frame | undefined> {
+  const { layout, logicalLayout } = base;
+  const geometry =
+    shown === base.canvas
+      ? base
+      : await place(
+          base,
+          shown,
+          surface,
+          base.orientation,
+          prior,
+          id && shown.items.has(id) ? id : anchor,
+          change,
+          wider,
+          valid,
+        );
+  if (!geometry) return;
+  return {
+    ...base,
+    layout: geometry.layout,
+    logicalLayout: geometry.logicalLayout,
+    branch: { anchor, shown, center, full: { layout, logicalLayout } },
+  };
+}
+
+async function place(
+  { graph, contents, origin }: Pick<Frame, "graph" | "contents" | "origin">,
+  canvas: Frame["canvas"],
+  surface: HTMLElement,
+  orientation: GraphOrientation,
+  current?: Frame,
+  id?: string,
+  change?: LayoutChange,
+  wider = false,
+  valid?: () => boolean,
+): Promise<GraphGeometry | undefined> {
   const drawing = displayGraph(graph, contents, canvas, origin);
   const previous =
     current?.orientation === orientation ? current.logicalLayout : undefined;
@@ -683,13 +852,6 @@ async function arrange(
   });
   if (!logicalLayout) return;
   return {
-    version: Symbol(),
-    origin,
-    layoutRevision: current?.layoutRevision,
-    orientation,
-    graph,
-    contents,
-    canvas,
     logicalLayout,
     layout: orientGraphLayout(logicalLayout, orientation),
   };
@@ -914,8 +1076,14 @@ export function useProgressionGraph(
   const selection = saved.relationship;
   const connector = useMemo(() => {
     if (selection?.kind !== "connector" || !frame) return;
-    const edge = frame.canvas.relations.get(selection.id);
-    if (edge) return describeRelation(frame.canvas, edge);
+    const source = selection.uses ? frame.branch?.shown : frame.canvas;
+    const edge = source?.relations.get(selection.id);
+    if (
+      edge &&
+      source &&
+      (!selection.uses || selection.uses === JSON.stringify(editableUses(edge)))
+    )
+      return describeRelation(source, edge);
   }, [frame, selection]);
   const currentCamera = useRef(saved.camera);
   const priorSelection = useRef({ id: selected, target: evaluatedId });
@@ -1584,7 +1752,153 @@ export function useProgressionGraph(
     return actions;
   }, [frame, selected, activeCut, preview]);
 
+  const [jumpStatus, setJumpStatus] = useState<{
+    pending?: true;
+    retry?: () => void;
+  }>();
+  const isolation = useMemo(
+    () => frame && !frame.branch && branchAt(frame.canvas, selected),
+    [frame, selected],
+  );
+  function cancelJump() {
+    const owner = attachment.current;
+    if (owner?.jumpToken) {
+      owner.jumpToken = undefined;
+      setJumpStatus(undefined);
+    }
+  }
+
+  function jump(
+    command: GraphJump,
+    center: JumpBookmark["center"],
+    commit: (saved: JumpBookmark, revision: symbol) => void,
+  ) {
+    const owner = attachment.current;
+    if (!owner || owner.stale || !frame) return;
+    const token = Symbol();
+    owner.jumpToken = token;
+    setJumpStatus({ pending: true });
+    const valid = () =>
+      attachment.current === owner && !owner.stale && owner.jumpToken === token;
+    const { id, path, anchor, previous, locate } = command;
+    const work = owner.queue.then(async () => {
+      if (!valid()) return;
+      const old = client.getQueryData<GraphVisitSnapshot>(key);
+      const current = old?.frame;
+      if (
+        !old ||
+        !current ||
+        old.staleError ||
+        !current.canvas.items.has(id) ||
+        (anchor && !current.canvas.items.has(anchor))
+      )
+        return;
+      if (
+        current.version !== frame.version ||
+        current.reflowRevision !== frame.reflowRevision ||
+        current.branch?.anchor !== frame.branch?.anchor
+      )
+        return;
+      if (
+        path &&
+        ![...current.canvas.relations.values()].some(
+          (e) =>
+            (e.target === id || e.source === id) &&
+            e.access?.some((r) => r.path?.id === path.id),
+        )
+      )
+        return;
+      if (command.from) {
+        const from = command.from;
+        if ((old.selected ?? current.graph.anchor) !== from.id) return;
+        const canvas =
+          from.projected && current.branch ? current.branch.shown : current.canvas;
+        const directions = from.direction
+          ? [from.direction]
+          : (["up", "down"] as const);
+        if (
+          !directions.some((dir) =>
+            directPeers(canvas, from.id, dir).some(
+              (peer) => peer.id === id && (!path || peer.paths.has(path.id)),
+            ),
+          )
+        )
+          return;
+      }
+      const base = fullFrame(current);
+      let next: Frame | undefined = base;
+      if (anchor === current.branch?.anchor) next = current;
+      else if (anchor) {
+        const shown =
+          (anchor === selected && current.canvas === frame.canvas && isolation) ||
+          branchAt(current.canvas, anchor) ||
+          current.canvas;
+        const prior = current.branch;
+        if (prior && sameProjection(prior.shown, shown)) {
+          next = { ...current, branch: { ...prior, anchor } };
+        } else {
+          next = await compact(
+            base,
+            anchor,
+            shown,
+            previous?.fullCenter ?? prior?.center ?? center,
+            activeBody?.current ?? surface.current ?? document.body,
+            valid,
+          );
+        }
+      }
+      if (!valid()) return;
+      if (!next) throw new GraphClearanceError();
+      const latest = client.getQueryData<GraphVisitSnapshot>(key);
+      if (!latest || latest.frame !== current || latest.staleError) return;
+      const root = current.graph.anchor;
+      let changed = latest;
+      if (previous) {
+        changed = storeRelationship(
+          { ...selectEntry(latest, id, root), active: previous.active },
+          previous.relationship,
+        );
+      } else if (!locate && !command.toggle) {
+        const binding = path && explicitVisit(latest, id, path);
+        changed = selectEntry(latest, id, root, path, binding);
+      }
+      if (
+        !next.branch &&
+        changed.relationship?.kind === "connector" &&
+        changed.relationship.uses
+      )
+        changed = storeRelationship(changed);
+      const priorAnchor =
+        current.branch && displayedCard(current.layout, current.branch.anchor);
+      commit(
+        {
+          anchorPoint: priorAnchor ? nodeCenter(priorAnchor) : undefined,
+          center,
+          anchor: current.branch?.anchor,
+          fullCenter: current.branch?.center,
+          active: latest.active,
+          selected: latest.selected ?? root,
+          relationship: latest.relationship,
+        },
+        token,
+      );
+      client.setQueryData<GraphVisitSnapshot>(key, {
+        ...changed,
+        frame: { ...next, layoutRevision: token },
+      });
+    });
+    owner.queue = work.then(
+      () => {
+        if (valid()) cancelJump();
+      },
+      () => {
+        if (valid()) setJumpStatus({ retry: () => jump(command, center, commit) });
+      },
+    );
+  }
+
   function select(id: string) {
+    cancelJump();
     client.setQueryData<GraphVisitSnapshot>(key, (old) => {
       if (!old || old.staleError || !old.frame?.canvas.items.has(id)) return old;
       // Selecting a drawn member follows the same verified row as Follow.
@@ -1611,7 +1925,7 @@ export function useProgressionGraph(
     path?: GraphPath,
   ) {
     const current = client.getQueryData<GraphVisitSnapshot>(key);
-    const frame = current?.frame;
+    const frame = current?.frame && fullFrame(current.frame);
     const node = frame && displayedCard(frame.layout, id);
     if (!current || !frame || !node || current.staleError) return;
     const camera = currentCamera.current;
@@ -1623,16 +1937,33 @@ export function useProgressionGraph(
       active?.target.kind === "pool" &&
       frame.graph.nodes.has(id) &&
       !frame.graph.comparisonRoots?.has(id);
+    // Undo is local to the new visit. Keep the original view for Back.
+    let undo = current.undo;
+    if (undo?.frame?.branch) {
+      const full = fullFrame(undo.frame);
+      undo = {
+        ...undo,
+        frame: full,
+        camera: { painted: full, viewport: viewAt(undo.frame.branch.center, viewport) },
+      };
+    }
     return {
       frame: retainPool ? { ...frame, graph: { ...frame.graph, support: id } } : frame,
       generation,
       selected: id,
-      undo: current.undo,
+      undo,
       poolVisits: rememberPool(current, id),
       active,
       camera: camera && {
         ...camera,
-        viewport: revealGraphCard(node, viewport, camera.viewport),
+        painted: frame,
+        viewport: revealGraphCard(
+          node,
+          viewport,
+          current.frame?.branch
+            ? viewAt(current.frame.branch.center, viewport)
+            : camera.viewport,
+        ),
       },
       bookmark: {
         fullscreen: current.bookmark?.fullscreen,
@@ -1646,6 +1977,7 @@ export function useProgressionGraph(
   }
 
   function inspectPath(path: GraphPath) {
+    cancelJump();
     client.setQueryData<GraphVisitSnapshot>(key, (old) => {
       if (!old?.frame || old.staleError || !old.frame.canvas.items.has(path.anchor))
         return old;
@@ -1662,18 +1994,22 @@ export function useProgressionGraph(
     });
   }
 
-  function selectConnector(id?: string) {
+  function selectConnector(id?: string, painted = false) {
+    cancelJump();
     client.setQueryData<GraphVisitSnapshot>(key, (old) => {
       if (!old || old.staleError || (id && !old.frame?.canvas.relations.has(id)))
         return old;
+      const edge = id ? old.frame?.canvas.relations.get(id) : undefined;
+      const shown =
+        painted && id ? old.frame?.branch?.shown.relations.get(id) : undefined;
+      const uses =
+        shown && shown !== edge ? JSON.stringify(editableUses(shown)) : undefined;
       const selected = storeRelationship(
         old,
-        id ? { kind: "connector", id } : undefined,
+        id ? { kind: "connector", id, uses } : undefined,
       );
       if (!id) return selected;
-      const paths = old.frame?.canvas.relations
-        .get(id)
-        ?.access?.flatMap((r) => (r.path ? [r.path] : []));
+      const paths = (shown ?? edge)?.access?.flatMap((r) => (r.path ? [r.path] : []));
       const path = paths?.[0];
       if (
         !path?.label ||
@@ -1694,6 +2030,7 @@ export function useProgressionGraph(
   }
 
   function selectRelationship(direction: GraphDirection, id: string) {
+    cancelJump();
     const row = inspectedOption(inspection.get(direction)?.rows ?? [], direction, id);
     if (!row) return;
     client.setQueryData<GraphVisitSnapshot>(key, (old) => {
@@ -1746,6 +2083,7 @@ export function useProgressionGraph(
   );
 
   function requestLayout(orientation?: GraphOrientation) {
+    cancelJump();
     if (!frame && context.error) {
       void context.refetch();
       return;
@@ -1797,6 +2135,7 @@ export function useProgressionGraph(
           ...next,
           version: before?.version ?? next.version,
           layoutRevision: token,
+          reflowRevision: token,
         },
       }));
       setOperations(withoutLayoutFailures);
@@ -1904,7 +2243,9 @@ export function useProgressionGraph(
     // must still match the exact drawing the user reviewed.
     const singleConnection = kind === "remove-connection" && !plan?.effects.wider;
     const pinned =
-      kind === "add" || kind === "incoming" || singleConnection || kind === "hide"
+      kind === "add" ||
+      kind === "incoming" ||
+      (!plan?.anchor && (singleConnection || kind === "hide"))
         ? undefined
         : (plan?.version ?? frame?.version);
     const applicable = (latest: GraphVisitSnapshot | undefined, frame: Frame) => {
@@ -1916,6 +2257,14 @@ export function useProgressionGraph(
       )
         return false;
       if (pinned && frame.version !== pinned) return false;
+      if (
+        plan &&
+        (plan.anchor !== frame.branch?.anchor ||
+          plan.anchor !== latest.frame.branch?.anchor)
+      )
+        return false;
+      if (!plan && (kind === "hide" || kind === "unpin") && latest.frame.branch)
+        return false;
       if (edit.kind === "remove-group") return matchesGroup(latest.frame, edit);
       if (edit.kind === "add-rows") {
         const visit =
@@ -2029,7 +2378,10 @@ export function useProgressionGraph(
           ? applyGraphOperation(old, {
               before: frame,
               next,
-              target: id,
+              target:
+                frame.branch && !next.branch
+                  ? placementAnchor(next.canvas, frame, frame.branch.anchor, next.graph)
+                  : id,
               rootId,
               camera,
             })
@@ -2064,9 +2416,13 @@ export function useProgressionGraph(
             if (!owner || owner.stale) return;
             owner.requests.clear();
             owner.layoutToken = undefined;
+            cancelJump();
             setOperations(idle);
             setLayoutRequest(undefined);
-            client.setQueryData<GraphVisitSnapshot>(key, (old) => old?.undo ?? old);
+            const restore = client.getQueryData<GraphVisitSnapshot>(key)?.undo;
+            if (!restore?.frame) return;
+            client.setQueryData<GraphVisitSnapshot>(key, restore);
+            return { revision: restore.frame.version, camera: restore.camera };
           }
         : undefined,
     preview,
@@ -2077,7 +2433,9 @@ export function useProgressionGraph(
     arrival:
       frame?.canvas.items.get(selected) &&
       activeArrival(saved, frame.canvas.items.get(selected)!),
-    chooseArrival: (a: Arrival) =>
+    activeBinding: saved.active,
+    chooseArrival: (a: Arrival) => {
+      cancelJump();
       client.setQueryData<GraphVisitSnapshot>(
         key,
         (old) =>
@@ -2089,7 +2447,8 @@ export function useProgressionGraph(
               target: arrivalTarget(old, a),
             },
           },
-      ),
+      );
+    },
     activeTarget:
       preview ||
       (frame?.canvas.items.has(selected) &&
@@ -2101,6 +2460,10 @@ export function useProgressionGraph(
     recoverInitialIncoming,
     selected,
     select,
+    jump,
+    cancelJump,
+    isolation,
+    jumpStatus,
     prepareFollow,
     connector,
     paintedConnector:

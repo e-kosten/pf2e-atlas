@@ -330,6 +330,8 @@ export function displayGraph(
   }
   for (const relation of canvas.relations.values()) {
     const { source, target } = relation;
+    if (relation.access?.length !== contents.relations.get(relation.id)?.access?.length)
+      continue;
     if (
       source !== origin &&
       source !== (graph.support ?? graph.anchor) &&

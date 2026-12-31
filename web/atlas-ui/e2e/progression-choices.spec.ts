@@ -17,6 +17,10 @@ import {
   quickEntry,
   expectNoQuickEntry,
   closePicker,
+  exploreOpener,
+  exploreMenu,
+  expectExplore,
+  exploreLink,
 } from "./progressionGraph";
 
 const cleric = "feats-srd:smCDaPlpRDA47xjK";
@@ -686,10 +690,7 @@ test("a scoped requirement keeps its fact and filtered choices across List and G
   await expect(page).toHaveURL(url.replace("view=list", "view=graph"));
   await expectPeer(page, "Choose a deity");
   await graphCard(page, "Choose a deity").press("Enter");
-  await expect(link(page, "Explore from here")).toHaveAttribute(
-    "href",
-    /choice=.+&scope=.+&view=graph/,
-  );
+  await expectExplore(page, /choice=.+&scope=.+&view=graph/);
   await graphCard(page, "Worship an individual deity").press("Enter");
   await expect(page.locator(".progression-graph__inspector")).toContainText(rule);
   await page.getByText("List", { exact: true }).click();
@@ -894,7 +895,7 @@ test("Graph compares destinations before drawing, follows a decision and switche
   await page.getByRole("button", { name: "Undo graph change" }).click();
   await expect(cards.filter({ hasText: "Choose a deity" })).toHaveCount(2);
   await graphCard(page, "Choose a deity").filter({ hasText: "476 options" }).click();
-  await link(page, "Explore from here").click();
+  await (await exploreLink(page)).click();
   await expect(page).toHaveURL(/choice=.+&scope=.+&view=graph/);
   const route = page.url();
   await page.getByText("List", { exact: true }).click();
@@ -938,7 +939,7 @@ test("the Elf title opens the feat pool and the book reads the ancestry", async 
   ).toBeVisible();
   await expect(panel).toContainText("Through Adopted Ancestry");
   await expect(panel).not.toContainText("Heritage choices");
-  await link(page, "Explore from here").click();
+  await (await exploreLink(page)).click();
   await expect(page).toHaveURL(/pool=.+&scope=.+&view=graph/);
   await expect(
     page.locator(".progression-graph__card").filter({ hasText: "Elf" }),
@@ -1130,7 +1131,7 @@ test("a shared member keeps verified effects, one List path and independently re
   await expect(card("Vindicator")).toHaveCount(1);
   await expect(question).toHaveCount(2);
   await card("Aminara").click();
-  await panel.getByRole("button", { name: "Explore from here", exact: true }).click();
+  await (await exploreMenu(page)).click();
   const picker = page.getByRole("dialog", { name: "Choose a path" });
   const paths = picker.getByRole("link");
   await expect(paths).toHaveText(["Avenger", "Vindicator"]);
@@ -1139,12 +1140,12 @@ test("a shared member keeps verified effects, one List path and independently re
   );
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
-  const pivot = action("Explore from here");
+  const pivot = await exploreMenu(page);
   await pivot.click();
   await paths.first().press("Enter");
   await expect(page).toHaveURL(/record=deities/);
   await page.goBack();
-  await expect(pivot).toBeFocused();
+  await expect(exploreOpener(page)).toBeFocused();
   await page.getByText("List", { exact: true }).click();
   await picker.getByRole("button", { name: "Vindicator" }).click();
   await expect(page).toHaveURL(/view=list/);

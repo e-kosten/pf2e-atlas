@@ -34,7 +34,7 @@ export function useProgressionGraphInspector(
       contents.items.get(selected) ??
       contents.items.get(frame.graph.anchor)!;
     const paths = new Map<string, GraphPath>();
-    for (const edge of frame.canvas.relations.values()) {
+    for (const edge of connector ? [connector] : frame.canvas.relations.values()) {
       if (
         connector
           ? edge.id !== connector.id

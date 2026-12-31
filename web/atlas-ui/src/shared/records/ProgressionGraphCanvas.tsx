@@ -64,6 +64,7 @@ import {
 } from "./GraphNavigation";
 import type { GraphViews } from "./useGraphViews";
 import {
+  nodeCenter,
   navigationCards,
   neighbor,
   centerOf,
@@ -711,7 +712,49 @@ export function ProgressionGraphCanvas({
     renderedGraph.current = { orientation, layout, layoutRevision };
     restoredGraph.current = undefined;
     const expansion = takeExpansion(frameVersion);
-    if (fitOnMount.current) {
+    const jump = views.motion.current;
+    if (jump && (jump.revision === layoutRevision || jump.revision === frameVersion)) {
+      views.motion.current = undefined;
+      const node = jump.id && displayedCard(layout, jump.id);
+      if (jump.center) {
+        const anchor = jump.relative && displayedCard(layout, jump.relative.id);
+        if (anchor && jump.relative) {
+          const now = nodeCenter(anchor);
+          camera.current?.position({
+            x: jump.center.x + now.x - jump.relative.x,
+            y: jump.center.y + now.y - jump.relative.y,
+            zoom: jump.center.zoom,
+          });
+        } else camera.current?.position(jump.center);
+      } else if (node) {
+        if (jump.fit) camera.current?.fit(node);
+        else camera.current?.focus(node);
+      }
+      if (jump.focus && jump.id) {
+        const id = jump.id;
+        const intent = new AbortController();
+        for (const event of ["pointerdown", "wheel", "keydown", "touchmove"])
+          window.addEventListener(event, () => intent.abort(), {
+            capture: true,
+            signal: intent.signal,
+          });
+        requestAnimationFrame(() => {
+          if (intent.signal.aborted) return;
+          intent.abort();
+          if (
+            renderedGraph.current?.layoutRevision !== jump.revision ||
+            !host.current?.clientWidth ||
+            host.current.closest("[inert]")
+          )
+            return;
+          const target = cardButton(id);
+          if (target) {
+            if (!jump.center) host.current.scrollIntoView({ block: "nearest" });
+            restoreGraphCardFocus(target);
+          }
+        });
+      }
+    } else if (fitOnMount.current) {
       fitOnMount.current = false;
       const id = selectedCard();
       camera.current?.fit(displayedCard(layout, id));
@@ -743,7 +786,7 @@ export function ProgressionGraphCanvas({
       }, motionTime);
     }
     camera.current?.settle();
-  }, [frameVersion, layout, layoutRevision, orientation]);
+  }, [frameVersion, layout, layoutRevision, orientation, views.motion]);
 
   const focusedConnection = layout.edges.find(({ id }) => id === focusedEdgeId);
   const rovingConnection =

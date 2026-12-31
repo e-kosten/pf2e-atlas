@@ -160,3 +160,135 @@
   margin: 0;
   text-align: end;
 }
+
+.progression-graph__controls .graph-branch[aria-pressed="true"] {
+  width: auto;
+  padding-inline: 8px;
+}
+.graph-branch .ant-btn-icon {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.graph-branch__size {
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+/* Reserve one cell for isolation in both states. The count shares
+   the cell on touch widths so opening a branch never adds a toolbar row. */
+@container progression-canvas (max-width: 23rem) {
+  .progression-graph__toolbar:has(.graph-branch) {
+    --graph-control-size: 35px;
+  }
+  .progression-graph__controls .graph-branch[aria-pressed="true"] {
+    width: var(--graph-control-size);
+    padding: 0;
+  }
+  .graph-branch .ant-btn-icon {
+    flex-direction: column;
+    gap: 0;
+  }
+  .graph-branch__size {
+    font-size: 0.625rem;
+    line-height: 1.05;
+  }
+}
+@container progression-canvas (max-width: 20rem) {
+  .progression-graph__toolbar:has(.graph-branch) {
+    --graph-control-size: clamp(28px, 10.6cqi, 34px);
+    column-gap: 2px;
+  }
+}
+.graph-steps {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-block-start: 6px;
+}
+.graph-step.ant-btn {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  gap: 4px;
+  padding-inline: 4px;
+}
+.graph-step-list {
+  width: min(19rem, 72vw);
+  max-height: min(21rem, 55dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 4px;
+  scrollbar-gutter: stable;
+}
+.graph-step-list .ant-btn {
+  text-align: start;
+  justify-content: flex-start;
+  white-space: normal;
+  height: auto;
+  padding: 6px;
+  overflow-wrap: anywhere;
+}
+.graph-step-list small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.graph-exits {
+  position: absolute;
+  inset: auto 0 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.graph-exit.ant-btn {
+  position: absolute;
+  max-width: min(30%, 12rem);
+  min-height: 30px;
+  pointer-events: auto;
+  padding-inline: 8px;
+  gap: 4px;
+  background: var(--panel);
+  font-size: 0.8125rem;
+  box-shadow: var(--shadow);
+}
+.graph-exit.ant-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.graph-exit svg {
+  flex: none;
+}
+.graph-exit--top {
+  top: 7px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.graph-exit--bottom {
+  bottom: 7px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.graph-exit--left {
+  left: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.graph-exit--right {
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  flex-direction: row-reverse;
+}
+.progression-graph__body:has(
+    .graph-steps [aria-expanded="true"],
+    .progression-graph__connections,
+    .progression-graph__quick-panel
+  )
+  .graph-exits {
+  visibility: hidden;
+}
+@media (pointer: coarse) {
+  .graph-exit.ant-btn,
+  .graph-step.ant-btn {
+    min-height: 40px;
+  }
+}

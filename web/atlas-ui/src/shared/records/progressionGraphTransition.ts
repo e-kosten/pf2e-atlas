@@ -1,5 +1,5 @@
 import type { ProgressionTarget } from "../../app/progressionLocation";
-import type { GraphCamera } from "./progressionGraphCamera";
+import type { GraphCamera, GraphViewport } from "./progressionGraphCamera";
 import type {
   GraphRelationship,
   RelationshipFacts,
@@ -17,19 +17,50 @@ import type { GraphOrientation } from "./progressionGraphOrientation";
 import { followVisit } from "./progressionGraphVisit";
 import type { InspectorPosition } from "./progressionInspectorBookmark";
 
-export type GraphFrame = {
+export type GraphGeometry = { layout: GraphLayout; logicalLayout: GraphLayout };
+export type BranchView = {
+  anchor: string;
+  shown: GraphContents;
+  full: GraphGeometry;
+  center: GraphViewport;
+};
+export type GraphFrame = GraphGeometry & {
+  branch?: BranchView;
   origin?: string;
   /** Identity of the editable graph. */
   version: symbol;
   /** Geometry-only changes leave pending edits on the same graph valid. */
   layoutRevision?: symbol;
+  /** Explicit reflow invalidates navigation coordinates, a branch jump preserves them. */
+  reflowRevision?: symbol;
   orientation: GraphOrientation;
   graph: GraphModel;
   contents: GraphContents;
   canvas: GraphContents;
-  layout: GraphLayout;
-  logicalLayout: GraphLayout;
 };
+export function fullFrame(frame: GraphFrame): GraphFrame {
+  return frame.branch ? { ...frame, ...frame.branch.full, branch: undefined } : frame;
+}
+
+export type GraphJump = {
+  from?: { id: string; direction?: "up" | "down"; projected: boolean };
+  anchor?: string;
+  id: string;
+  path?: GraphPath;
+  locate?: boolean;
+  toggle?: boolean;
+  previous?: JumpBookmark;
+};
+export type JumpBookmark = {
+  anchorPoint?: { x: number; y: number };
+  center: GraphViewport;
+  fullCenter?: GraphViewport;
+  anchor?: string;
+  selected: string;
+  active?: GraphVisitSnapshot["active"];
+  relationship?: GraphRelationship;
+};
+
 export type GraphBookmark = {
   quick?: {
     id: string;
@@ -90,8 +121,11 @@ export function sameRelationship(
   if (!first || !second || first.id !== second.id || first.kind !== second.kind)
     return false;
   return (
-    first.kind === "connector" ||
-    (second.kind === "choice" &&
+    (first.kind === "connector" &&
+      second.kind === "connector" &&
+      first.uses === second.uses) ||
+    (first.kind === "choice" &&
+      second.kind === "choice" &&
       first.subject === second.subject &&
       first.direction === second.direction)
   );
@@ -119,16 +153,17 @@ export function selectEntry(
   id: string,
   rootId: string,
   path?: GraphPath,
+  explicit?: GraphVisitSnapshot["active"],
 ): GraphVisitSnapshot {
   const next = storeRelationship(saved);
-  if ((saved.selected ?? rootId) === id) return next;
+  if (!explicit && (saved.selected ?? rootId) === id) return next;
   const poolVisits = rememberPool(saved);
   // The old inspector's focus and scroll position belong to its own entry.
   return {
     ...next,
     selected: id,
     poolVisits,
-    active: followVisit(saved, id, path),
+    active: explicit ?? followVisit(saved, id, path),
     bookmark: {
       ...next.bookmark,
       entry: { inspectorTop: 0 },

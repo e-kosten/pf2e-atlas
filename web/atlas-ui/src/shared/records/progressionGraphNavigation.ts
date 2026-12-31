@@ -150,6 +150,59 @@ export function mapProjection(bounds: Box, size: CardSize) {
   };
 }
 
+export type Side = "left" | "right" | "top" | "bottom";
+export function outsideSide(
+  { position, size }: Pick<ProgressionNode, "position" | "size">,
+  view: GraphViewport,
+  viewport: CardSize,
+): Side | undefined {
+  const x = view.x + view.zoom * position.x,
+    y = view.y + view.zoom * position.y;
+  const horizontal = Math.max(-x - size.width * view.zoom, x - viewport.width);
+  const vertical = Math.max(-y - size.height * view.zoom, y - viewport.height);
+  if (Math.max(horizontal, vertical) < 1) return;
+  if (horizontal / viewport.width >= vertical / viewport.height)
+    return x < 0 ? "left" : "right";
+  return y < 0 ? "top" : "bottom";
+}
+
 export function nodeCenter({ position, size }: ProgressionNode) {
   return { x: position.x + size.width / 2, y: position.y + size.height / 2 };
+}
+
+// Try a small set of fixed positions so the cue stays still during a pan.
+// Reserve the maximum CSS chip footprint and the bottom-right map corner.
+export function cuePosition(
+  side: Side,
+  view: GraphViewport,
+  { width, height }: CardSize,
+  cards: readonly (ProgressionNode | undefined)[],
+  map: boolean,
+) {
+  const vertical = side === "left" || side === "right";
+  const w = Math.min(192, width * 0.3),
+    h = 40;
+  const limit = vertical ? height : width;
+  const half = (vertical ? h : w) / 2;
+  const positions = [0.5, 0.3, 0.7, 0.16, 0.84].map((r) =>
+    Math.max(half + 7, Math.min(limit - half - 7, limit * r)),
+  );
+  for (const point of positions) {
+    const x = vertical ? (side === "left" ? 7 : width - w - 7) : point - w / 2;
+    const y = vertical ? point - h / 2 : side === "top" ? 7 : height - h - 7;
+    if (map && x + w > width - Math.min(180, width * 0.55) - 12 && y + h > height - 130)
+      continue;
+    if (
+      cards.every(
+        (c) =>
+          !c ||
+          view.x + view.zoom * c.position.x > x + w + 3 ||
+          view.y + view.zoom * c.position.y > y + h + 3 ||
+          view.x + view.zoom * (c.position.x + c.size.width) < x - 3 ||
+          view.y + view.zoom * (c.position.y + c.size.height) < y - 3,
+      )
+    )
+      return point;
+  }
+  return positions[1];
 }

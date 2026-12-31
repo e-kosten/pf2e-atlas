@@ -22,6 +22,7 @@ import {
 } from "./progressionGraphModel";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import { displayedGroupEdge, type DrawnGroup } from "./progressionGraphDisplay";
+import { editableUses } from "./progressionGraphBranch";
 import type { GraphFrame } from "./progressionGraphTransition";
 import { inspectorRowNode, type InspectedChoice } from "./progressionGraphInspection";
 
@@ -36,6 +37,7 @@ export type BranchEdit =
 
 export type RemovalEdit =
   | BranchEdit
+  | { kind: "unpin"; id: string; key: string }
   | { kind: "remove-card"; id: string }
   | { kind: "remove-selection"; id: string; nodes: readonly string[] }
   | { kind: "remove-connection"; id: string; use: string }
@@ -125,10 +127,11 @@ export type GraphEdit =
       additions: readonly GraphAddition[];
     }
   | { kind: "incoming"; id: string; page: GraphBranchPage }
-  | { kind: "unpin" | "restore"; id: string; key: string };
+  | { kind: "restore"; id: string; key: string };
 
 export function expansionDirection(edit: GraphEdit) {
   switch (edit.kind) {
+    case "restore":
     case "incoming":
       return "up";
     case "draw-line":
@@ -316,7 +319,7 @@ export function planRemoval(frame: GraphFrame, edit: RemovalEdit) {
     edit.kind === "remove-connection" ||
     edit.kind === "remove-group";
   const effects = removalEffects(frame, graph, edit.id, whole);
-  return { version: frame.version, graph, edit, effects };
+  return { version: frame.version, anchor: frame.branch?.anchor, graph, edit, effects };
 }
 export type RemovalPlan = NonNullable<ReturnType<typeof planRemoval>>;
 
@@ -343,6 +346,38 @@ function extraInputs(
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+// Match editable occurrences across every leg, even when both cards survive.
+// Check the semantic result before suppressing redundant prerequisites.
+function occurrences(contents: GraphFrame["canvas"]) {
+  const uses = new Set<string>();
+  for (const edge of contents.relations.values()) {
+    const ids = editableUses(edge);
+    if (!ids.length) uses.add("edge:" + edge.id);
+    for (const id of ids) uses.add("use:" + id);
+  }
+  return uses;
+}
+export function outsideLoss(
+  frame: GraphFrame,
+  next: GraphFrame["contents"],
+  nodes: Set<string>,
+) {
+  if (!frame.branch) return;
+  const { shown } = frame.branch;
+  const cards = [...nodes].filter((id) => !shown.items.has(id)).length;
+  const keep = occurrences(next);
+  const visible = occurrences(shown);
+  const lines = [...occurrences(frame.canvas)].filter(
+    (id) => !visible.has(id) && !keep.has(id),
+  ).length;
+  const what = [
+    cards && (cards === 1 ? "1 card" : cards + " cards"),
+    lines && (lines === 1 ? "1 connection" : lines + " connections"),
+  ].filter(Boolean);
+  if (what.length)
+    return "Outside this branch, this removes " + what.join(" and ") + ".";
 }
 
 export function removalEffects(
@@ -396,13 +431,16 @@ export function removalEffects(
   const hidden = new Map(
     inputs.filter((v) => !nodes.has(v.source)).map((v) => [v.source, v.label]),
   );
+  const outside = outsideLoss(frame, contents, nodes);
   const wider =
+    !!outside ||
     removed.length > 1 ||
     inputs.length > 0 ||
     edges.size > 1 ||
     (whole && !!frame.canvas.items.get(id)?.arrivals?.slice(1).length);
   const text = [
     removed.length ? "Removes " + removed.join(", ") : "Removes this connection",
+    outside ?? "",
     hidden.size ? "Hides input · " + [...hidden.values()].join(", ") : "",
     inputs.length ? "Prerequisite rules stay unchanged." : "",
     retained.size ? "Keeps " + [...retained].join(", ") : "",

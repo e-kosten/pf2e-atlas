@@ -4,7 +4,10 @@ import type { useGraphCanvasCommands } from "./useGraphCanvasCommands";
 import type { useQuickPicker } from "./useQuickPicker";
 import type { RecordReferenceHandler } from "./PreparedContent";
 
+import type { GraphJump, JumpBookmark } from "./progressionGraphTransition";
 type Edits = {
+  navigate: (command: GraphJump, center?: JumpBookmark["center"]) => void;
+  navigationBlocked: boolean;
   readChoice?: RecordReferenceHandler;
   picker: ReturnType<typeof useQuickPicker>;
   graph: ReturnType<typeof useProgressionGraph>;

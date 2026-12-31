@@ -1323,3 +1323,78 @@ it.each(["queued", "retry", "retained"])(
     }
   },
 );
+
+it.each(["selection", "reflow", "retry", "new jump"])(
+  "keeps the full drawing until an isolated branch can commit (%s)",
+  async (interrupt) => {
+    getProgression.mockImplementation(emptyBranch);
+    const graph = runGraph(graphRoot());
+    const current = () => graph.result.current;
+    const place = vi.spyOn(arrangement, "arrangeDrawing");
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await waitFor(() => expect(current().frame).toBeDefined());
+      const root = current().selected;
+      const leaves = [1, 2].map((n) => rootNavigation("feats:OptionRecord000" + n));
+      act(() => {
+        for (const leaf of leaves)
+          current().operate(
+            { kind: "add", id: root, direction: "down", choice: offer(root, leaf) },
+            () => {},
+          );
+      });
+      await waitFor(() => expect(current().frame?.canvas.items.size).toBe(3));
+      const before = current().frame!;
+      const [first, second] = leaves.map((leaf) => "record:" + leaf.record_key);
+      const center = { x: 40, y: 50, zoom: 1 };
+      const commit = vi.fn();
+      const start = (id: string) => current().jump({ id, anchor: id }, center, commit);
+      place.mockClear().mockImplementationOnce(async () => {
+        await gate;
+        return undefined;
+      });
+      act(() => start(first));
+      await waitFor(() => expect(place).toHaveBeenCalledTimes(1));
+      expect(current().frame).toBe(before);
+      expect(current().selected).toBe(root);
+      expect(current().jumpStatus?.pending).toBe(true);
+      act(() => {
+        if (interrupt === "selection") current().select(second);
+        if (interrupt === "reflow") current().requestLayout();
+        if (interrupt === "new jump") start(second);
+        release();
+      });
+      if (interrupt === "retry") {
+        await waitFor(() => expect(current().jumpStatus?.retry).toBeDefined());
+        expect(current().frame).toBe(before);
+        expect(commit).not.toHaveBeenCalled();
+        act(() => current().jumpStatus!.retry!());
+      }
+      if (interrupt === "selection" || interrupt === "reflow") {
+        if (interrupt === "reflow")
+          await waitFor(() => expect(current().frame?.reflowRevision).toBeDefined());
+        else await waitFor(() => expect(current().selected).toBe(second));
+        expect(current().jumpStatus).toBeUndefined();
+        expect(commit).not.toHaveBeenCalled();
+        expect(current().frame?.branch).toBeUndefined();
+      } else {
+        const anchor = interrupt === "retry" ? first : second;
+        await waitFor(() => expect(current().frame?.branch?.anchor).toBe(anchor));
+        expect(current().selected).toBe(anchor);
+        expect(current().frame!.branch!.shown.items.size).toBe(2);
+        expect(commit).toHaveBeenCalledTimes(1);
+      }
+      expect(current().frame?.version).toBe(before.version);
+      expect(current().frame?.canvas.items.size).toBe(3);
+      act(() => current().undo!());
+      await waitFor(() => expect(current().frame?.canvas.items.size).toBe(2));
+    } finally {
+      release();
+      place.mockRestore();
+      graph.close();
+    }
+  },
+);

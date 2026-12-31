@@ -9,6 +9,7 @@ import {
   graphCard,
   openQuick,
   quickEntry,
+  expectExplore,
 } from "./progressionGraph";
 
 const paragon = "feats-srd:m7KjpkAAh9PptJsY";
@@ -963,7 +964,6 @@ test("filtered offers keep their own connections as the level changes", async ({
     await expect(panel.getByTitle(name, { exact: true })).toBeVisible();
   };
   const card = graphCard(page, houseFeat);
-  const explore = panel.getByRole("link", { name: "Explore from here" });
   const all = await previewHouseFeat(page, "any");
   await closePicker(page);
   await filter("At level 4");
@@ -981,7 +981,7 @@ test("filtered offers keep their own connections as the level changes", async ({
   await drawGraph(page, houseFeat);
   await expect(card).toHaveCount(1);
   await followPeer(page, houseFeat);
-  await expect(explore).toHaveAttribute("href", eight);
+  await expectExplore(page, eight);
   await page.getByText("List", { exact: true }).click();
   await expect(page).toHaveURL(eight.replace("view=graph", "view=list"));
   const origin = page.getByRole("region", { name: "Available through", exact: true });
@@ -991,11 +991,11 @@ test("filtered offers keep their own connections as the level changes", async ({
   await followPeer(page, housePool);
   await expect(panel).toContainText("At level 8");
   await card.click();
-  await expect(explore).toHaveAttribute("href", eight);
+  await expectExplore(page, eight);
   await followPeer(page, housePool);
   await filter("Any level");
   await card.click();
-  await expect(explore).toHaveAttribute("href", all);
+  await expectExplore(page, all);
   await followPeer(page, housePool);
   await filter("At level 8");
   await expectHouseOffers(await houseDetails(page), "any");

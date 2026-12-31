@@ -20,6 +20,9 @@ import {
   type MouseEvent,
   type RefObject,
 } from "react";
+import { GraphPathChooser } from "./GraphPathChooser";
+import { ProgressionSubjectLink, SubjectFeedback } from "./ProgressionSubjectLink";
+import type { ProgressionTarget } from "../../app/progressionLocation";
 import { isPrimaryActivation } from "../../app/navigation";
 import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { InlineIconButton } from "../ui/actions/InlineAction";
@@ -60,9 +63,13 @@ export function CardMenu({
   id,
   children,
   extra = [],
+  pivot,
+  onPivot,
 }: {
   id: string;
   children?: ReactNode;
+  pivot?: ProgressionTarget;
+  onPivot?: (trigger: HTMLElement) => void;
   extra?: { key: string; label: string; onClick: (trigger: HTMLElement) => void }[];
 }) {
   const { graph, operate } = useGraphEdits();
@@ -70,10 +77,40 @@ export function CardMenu({
   const removal = useGraphRemoval();
   const [card, setCard] = useState<HTMLButtonElement>();
   const trigger = useRef<HTMLDivElement>(null);
+  const actionButton = useRef<HTMLButtonElement>(null);
+  const native = useRef<HTMLSpanElement>(null);
+  const [choosing, setChoosing] = useState(false);
+  const sourceId = useId();
+  const opener = { sourceId, trigger: actionButton };
+  function rememberPivot() {
+    if (actionButton.current) onPivot?.(actionButton.current);
+  }
   const item = frame?.canvas.items.get(id);
   if (!frame || !item || removal?.active) return children;
   const allowRemove = graph.removable(id);
   const entries = [
+    ...(pivot
+      ? [
+          {
+            key: "pivot",
+            label: graph.ambiguous ? (
+              "Explore from here"
+            ) : (
+              <span ref={native}>
+                <ProgressionSubjectLink
+                  subject={pivot}
+                  onActivate={rememberPivot}
+                  opener={opener}
+                  mode="graph"
+                  label={item.label}
+                >
+                  Explore from here
+                </ProgressionSubjectLink>
+              </span>
+            ),
+          },
+        ]
+      : []),
     ...extra.map(({ key, label }) => ({ key, label })),
     ...(allowRemove ? [{ key: "remove", label: "Remove from graph" }] : []),
   ];
@@ -91,25 +128,75 @@ export function CardMenu({
   };
   const menu = {
     items: entries,
-    onClick: ({ key }: { key: string }) => {
+    onClick: ({
+      key,
+      domEvent,
+    }: {
+      key: string;
+      domEvent: { target: EventTarget };
+    }) => {
+      if (key === "pivot") {
+        if (graph.ambiguous) setChoosing(true);
+        else if (!(domEvent.target instanceof Element && domEvent.target.closest("a")))
+          native.current?.querySelector("a")?.click();
+        return;
+      }
       const element = card ?? trigger.current?.querySelector("button");
       if (card) card.focus({ preventScroll: true });
       if (element) run(key, element);
     },
   };
-  if (!children)
-    return (
-      <Dropdown trigger={["click"]} getPopupContainer={host} menu={menu}>
-        <div ref={trigger} className="progression-graph__more">
-          <Button
-            type="text"
-            size="small"
-            aria-label={"Actions for " + item.label}
-            icon={<Ellipsis size={16} />}
-          />
-        </div>
-      </Dropdown>
+  if (!children) {
+    const control = (
+      <Button
+        ref={actionButton}
+        type="text"
+        size="small"
+        data-progression-path-trigger={pivot ? "pivot" : undefined}
+        aria-label={"Actions for " + item.label}
+        icon={<Ellipsis size={16} />}
+      />
     );
+    const dismiss = () => {
+      setChoosing(false);
+      actionButton.current?.focus({ preventScroll: true });
+    };
+    return (
+      <>
+        <Dropdown trigger={["click"]} getPopupContainer={host} menu={menu}>
+          <div ref={trigger} className="progression-graph__more">
+            {pivot && graph.ambiguous ? (
+              <GraphPathChooser
+                opener="pivot"
+                open={choosing}
+                onDismiss={dismiss}
+                content={graph.ambiguous.map((a) => (
+                  <ProgressionSubjectLink
+                    key={a.step.offer}
+                    subject={a.target}
+                    mode="graph"
+                    opener={opener}
+                    label={item.label}
+                    onActivate={() => {
+                      rememberPivot();
+                      dismiss();
+                    }}
+                  >
+                    {a.label}
+                  </ProgressionSubjectLink>
+                ))}
+              >
+                {control}
+              </GraphPathChooser>
+            ) : (
+              control
+            )}
+          </div>
+        </Dropdown>
+        {pivot && <SubjectFeedback sourceId={sourceId} />}
+      </>
+    );
+  }
   return (
     <>
       <div

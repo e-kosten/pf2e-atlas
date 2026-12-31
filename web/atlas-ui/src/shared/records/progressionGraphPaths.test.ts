@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { GraphModel, GraphPath } from "./progressionGraphModel";
+import type {
+  GraphModel,
+  GraphPath,
+  GraphContents,
+  GraphRelation,
+} from "./progressionGraphModel";
 import {
   activeArrival,
   graphInspectionTarget,
@@ -20,12 +25,15 @@ import {
 import { providerChoice } from "./progressionBranchScan";
 import { rootNavigation } from "./useReferenceReading";
 import {
+  explainConnection,
+  projectConnection,
   inspectorRowPresentation,
   projectQuickConnection,
   sectionOptions,
 } from "./progressionGraphInspection";
 import { supportingPaths, retractPaths } from "./progressionGraphPaths";
 
+import { branchAt, directPeers } from "./progressionGraphBranch";
 type Kind = NonNullable<GraphPath["evidence"]>["kind"];
 function fixture() {
   const graph: GraphModel = {
@@ -82,6 +90,180 @@ function fixture() {
 }
 
 describe("support through shared steps", () => {
+  it.each([false, true])(
+    "keeps independent offers separate from earlier arrivals (via %s)",
+    (via) => {
+      const { graph, connect } = fixture();
+      graph.anchor = "shared";
+      connect("A", "shared", "offer", ["A"]);
+      connect("B", "shared", "offer", ["B"]);
+      connect("shared", "new", "offer", ["fresh"]);
+      if (via)
+        graph.access.get("shared-new")!.routes[0].path!.via = {
+          kind: "record",
+          label: "Via",
+          displayKey: "via",
+        };
+      const canvas = graphContents(graph);
+      expect([...branchAt(canvas, "A")!.items.keys()].sort()).toEqual(["A", "shared"]);
+      expect([...branchAt(canvas, "new")!.items.keys()].sort()).toEqual(
+        via ? ["new", "shared", "via"] : ["new", "shared"],
+      );
+    },
+  );
+
+  it("retains nested alternatives as context and stops before their sources", () => {
+    const canvas: GraphContents = { items: new Map(), relations: new Map() };
+    for (const id of ["a", "b", "c", "any", "all", "fromB", "goal", "other"]) {
+      canvas.items.set(id, {
+        kind: id === "any" ? "any_of" : id === "all" ? "all_of" : "record",
+        label: id,
+      });
+    }
+    for (const [source, target] of [
+      ["a", "any"],
+      ["b", "any"],
+      ["any", "all"],
+      ["c", "all"],
+      ["all", "goal"],
+      ["fromB", "b"],
+      ["c", "other"],
+    ]) {
+      const id = source + "-" + target;
+      canvas.relations.set(id, { id, source, target, alternative: target === "any" });
+    }
+    expect([...branchAt(canvas, "a")!.items.keys()]).toEqual([
+      "a",
+      "b",
+      "c",
+      "any",
+      "all",
+      "goal",
+    ]);
+    const back = directPeers(canvas, "goal", "up");
+    expect(back.map((p) => p.id).sort()).toEqual(["a", "b", "c"]);
+    expect([...back.find((p) => p.id === "a")!.labels][0]).toContain("ALL · ANY");
+  });
+
+  it("keeps references between included endpoints regardless of insertion order", () => {
+    const canvas: GraphContents = { items: new Map(), relations: new Map() };
+    for (const label of ["a", "b", "c", "d"])
+      canvas.items.set(label, { kind: "record", label });
+    for (const [source, target] of [
+      ["b", "c"],
+      ["a", "b"],
+      ["a", "c"],
+      ["c", "d"],
+    ]) {
+      const id = source + target;
+      canvas.relations.set(id, {
+        id,
+        source,
+        target,
+        reference: true,
+        alternative: false,
+      });
+    }
+    expect([...branchAt(canvas, "a")!.relations.keys()]).toEqual(["bc", "ab", "ac"]);
+    expect(directPeers(canvas, "a", "down")).toEqual([]);
+  });
+
+  it("keeps provider prerequisites without pulling an unrelated result into a contribution", () => {
+    const { graph, connect } = fixture();
+    connect("input", "provider", "member", ["A"]);
+    const route = { ...graph.access.get("input-provider")!.routes[0], path: undefined };
+    const canvas: GraphContents = { items: new Map(), relations: new Map() };
+    for (const label of ["input", "provider", "result", "other", "prerequisite"])
+      canvas.items.set(label, { kind: "record", label });
+    for (const [source, target] of [
+      ["input", "provider"],
+      ["provider", "result"],
+      ["prerequisite", "provider"],
+      ["provider", "other"],
+    ]) {
+      const id = source + target;
+      const edge: GraphRelation = { id, source, target, alternative: false };
+      if (source === "input" || target === "result") {
+        edge.leg = source === "input" ? "input" : "result";
+        edge.accessOnly = true;
+        edge.access = [route];
+        edge.contributions = [
+          { id: "draw", route } as NonNullable<GraphRelation["contributions"]>[number],
+        ];
+      }
+      canvas.relations.set(id, edge);
+    }
+    expect([...branchAt(canvas, "input")!.items.keys()]).toEqual([
+      "input",
+      "provider",
+      "result",
+    ]);
+    expect([...branchAt(canvas, "result")!.items.keys()]).toEqual([
+      "input",
+      "provider",
+      "result",
+      "prerequisite",
+    ]);
+  });
+
+  it("keeps later same-endpoint evidence out of an isolated line's route list", () => {
+    const { graph, connect } = fixture();
+    connect("A", "pool", "offer", ["A"]);
+    connect("B", "pool", "offer", ["B"]);
+    connect("pool", "member", "member", ["A", "B"]);
+    const canvas = graphContents(graph);
+    const peer = canvas.relations.get("pool-member")!;
+    const shown = branchAt(canvas, "A")!.relations.get(peer.id)!;
+    const projection = projectConnection(
+      canvas,
+      { kind: "connector", id: peer.id, uses: "A" },
+      { ...shown, direct: true, ariaLabel: "Choice" },
+    )!;
+    const facts = {
+      offers: peer.access!.map((route) => ({
+        kind: "access" as const,
+        route,
+        source: "pool",
+        target: "member",
+        id: route.id,
+        label: "Member",
+        item: canvas.items.get("member")!,
+      })),
+    };
+    expect(explainConnection(projection, facts).routes).toEqual([peer.access![0]]);
+  });
+
+  it("isolates occurrences through both joins, even with both endpoints present", () => {
+    const { graph, connect } = fixture();
+    for (const id of ["A", "B", "C"]) connect(id, "pool", "offer", [id]);
+    connect("pool", "selection", "member", ["A", "B", "C"]);
+    connect("selection", "common", "consequence", ["A", "B", "C"]);
+    connect("selection", "restricted", "consequence", ["A", "C"]);
+    connect("common", "later", "consequence", ["B"]);
+    connect("restricted", "later", "consequence", ["A"]);
+    const canvas = graphContents(graph);
+    const a = branchAt(canvas, "A")!,
+      b = branchAt(canvas, "B")!;
+    expect([...a.items.keys()].sort()).toEqual([
+      "A",
+      "common",
+      "later",
+      "pool",
+      "restricted",
+      "selection",
+    ]);
+    expect(a.relations.has("common-later")).toBe(false);
+    expect(b.items.has("restricted")).toBe(false);
+    expect(b.relations.has("common-later")).toBe(true);
+    expect(
+      b.relations
+        .get("pool-selection")
+        ?.access?.map((r) => r.path?.evidence?.step.offer),
+    ).toEqual(["B"]);
+    expect(directPeers(canvas, "pool", "down")).toHaveLength(1);
+    expect(directPeers(canvas, "pool", "up")).toHaveLength(3);
+    expect(canvas.relations.get("pool-selection")?.access).toHaveLength(3);
+  });
   it.each(["A", "B"])(
     "removes only %s from a checked member and keeps the remaining supplier",
     (removed) => {

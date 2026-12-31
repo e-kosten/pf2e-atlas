@@ -8,10 +8,12 @@ import type { ProgressionNode } from "./progressionGraphLayout";
 
 export function GraphFind({
   cards,
+  shown,
   preview,
   choose,
   close,
 }: {
+  shown?: ReturnType<typeof navigationCards>;
   cards: ReturnType<typeof navigationCards>;
   preview: (node: ProgressionNode | undefined, height: number) => void;
   choose: (id: string) => void;
@@ -26,6 +28,7 @@ export function GraphFind({
     ? cards.filter((c) => c.label?.toLocaleLowerCase().includes(query))
     : [];
   const match = matches[index];
+  const displayed = shown ? shown.find((c) => c.id === match?.id) : match;
   const next = (step: number) => {
     if (matches.length) setIndex((index + step + matches.length) % matches.length);
   };
@@ -35,12 +38,12 @@ export function GraphFind({
   const show = useEffectEvent(preview);
   useLayoutEffect(() => {
     const el = panel.current!;
-    const update = () => show(match?.node, el.offsetHeight + 12);
+    const update = () => show(displayed?.node, el.offsetHeight + 12);
     update();
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [match]);
+  }, [match, displayed]);
   return (
     <div
       ref={panel}
@@ -99,7 +102,10 @@ export function GraphFind({
             className="graph-find__match"
             onClick={() => choose(match.id)}
           >
-            <span>{match.label}</span>
+            <span>
+              {match.label}
+              {!displayed && " · Outside this branch"}
+            </span>
             <span>
               {index + 1} of {matches.length}
             </span>

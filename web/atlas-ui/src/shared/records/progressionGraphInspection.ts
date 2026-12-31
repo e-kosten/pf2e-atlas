@@ -70,7 +70,7 @@ export type InspectedChoice = {
   represented?: boolean;
 };
 export type GraphRelationship =
-  | { kind: "connector"; id: string }
+  | { kind: "connector"; id: string; uses?: string }
   | {
       kind: "choice";
       subject: string;
@@ -109,6 +109,7 @@ export type RelationshipFacts = {
 };
 
 type ConnectionProjection = {
+  projected?: boolean;
   explanation: ConnectionExplanation;
   direct?: Endpoints;
   target?: GraphItem;
@@ -403,6 +404,7 @@ export function projectConnection(
     const target = contents.items.get(connector.target);
     const treatment = connectionTreatment(connector);
     return {
+      projected: !!relationship.uses,
       direct: connector.direct ? connector : undefined,
       target,
       witnesses: connector.witnesses?.map(({ clause }) => clause),
@@ -578,7 +580,9 @@ export function explainConnection(
 ): ConnectionExplanation {
   const { explanation, witnesses } = projection;
   const routes = new Map<string, Offer["route"]>();
-  for (const route of [...explanation.routes, ...evidence.offers.map((o) => o.route)])
+  // A late endpoint read may supply the full rule but cannot add another drawn path.
+  const related = projection.projected ? [] : evidence.offers.map((o) => o.route);
+  for (const route of [...explanation.routes, ...related])
     routes.set(route.path?.evidence ? route.path.id : route.id, route);
   const printed =
     optionRequirements(projection, evidence.offers) ?? evidence.requirements;

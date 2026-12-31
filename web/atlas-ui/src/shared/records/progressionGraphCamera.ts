@@ -15,7 +15,11 @@ export type PaintedGraph = {
   layoutRevision?: symbol;
 };
 export type GraphCamera = { viewport: GraphViewport; painted: PaintedGraph };
-export type ExpansionFraming = { anchor: string; before: GraphLayout };
+export type ExpansionFraming = {
+  anchor: string;
+  before: GraphLayout;
+  changed?: ReadonlySet<string>;
+};
 
 const gutter = 12;
 
@@ -189,7 +193,7 @@ function focusBox(box: Box, viewport: CardSize, maxZoom = 1): GraphViewport {
 }
 
 export function frameGraphExpansion(
-  { anchor, before }: ExpansionFraming,
+  { anchor, before, changed }: ExpansionFraming,
   after: GraphLayout,
   viewport: CardSize,
   view: GraphViewport,
@@ -198,7 +202,7 @@ export function frameGraphExpansion(
   if (!origin) return;
   // Compare the actual relationships and cards. Forming or dissolving a
   // stack can replace every painted edge and card without adding a branch.
-  const related = new Set<string>();
+  const related = new Set(changed);
   function includeNewConnection(id: string, source: string, target: string) {
     if (displayedConnector(before, id)) return;
     related.add(source);

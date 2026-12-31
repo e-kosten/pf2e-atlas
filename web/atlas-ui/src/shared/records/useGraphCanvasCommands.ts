@@ -6,6 +6,7 @@ import {
   type GraphEdit,
   type RemovalPlan,
 } from "./progressionGraphProposal";
+import { editableUses } from "./progressionGraphBranch";
 import { cardIdForControl } from "./progressionGraphCards";
 import { displayedCard } from "./progressionGraphDisplay";
 import { restoreGraphCardFocus } from "./ProgressionGraphCanvas";
@@ -44,6 +45,12 @@ export function useGraphCanvasCommands({
     undefined,
   );
   const [expansionOverflow, setExpansionOverflow] = useState(false);
+  const [notice, setNotice] = useState<{ version: symbol; text: string }>();
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = setTimeout(() => setNotice(undefined), 4000);
+    return () => clearTimeout(timeout);
+  }, [notice]);
   const focusBeforeChange = useRef<{
     element: HTMLElement;
     card?: string;
@@ -120,10 +127,26 @@ export function useGraphCanvasCommands({
     if (intent === cameraIntent.current) {
       // Several queued commits can reach the canvas in a single React render.
       const queued = pendingExpansion.current;
+      const changed = new Set(queued?.changed);
+      if (before.branch && !after.branch) {
+        for (const [key, edge] of after.canvas.relations) {
+          const prior = before.canvas.relations.get(key);
+          if (!prior) continue;
+          const old = new Set(editableUses(prior));
+          if (editableUses(edge).some((use) => !old.has(use))) {
+            changed.add(edge.source);
+            changed.add(edge.target);
+          }
+        }
+      }
       pendingExpansion.current = {
+        changed,
         version: after.version,
         anchor: id,
-        before: queued?.before ?? before.layout,
+        before:
+          !after.branch && before.branch
+            ? before.branch.full.layout
+            : (queued?.before ?? before.layout),
       };
     }
   }
@@ -145,6 +168,7 @@ export function useGraphCanvasCommands({
   }
   const [confirmation, setConfirmation] = useState<{
     version: symbol;
+    anchor?: string;
     effects: RemovalPlan["effects"];
     group?: Extract<GraphEdit, { kind: "remove-group" }>;
     run: () => void;
@@ -154,6 +178,7 @@ export function useGraphCanvasCommands({
     confirmation &&
     (!frame ||
       confirmation.version !== frame.version ||
+      confirmation.anchor !== frame.branch?.anchor ||
       (confirmation.group && !matchesGroup(frame, confirmation.group)));
   const [restore, setRestore] = useState<{ id: string; trigger: HTMLElement }>();
   if (stale) {
@@ -179,7 +204,8 @@ export function useGraphCanvasCommands({
   function operate(command: GraphEdit | RemovalPlan, trigger: HTMLElement) {
     if (!frame) return;
     if ("edit" in command) {
-      if (command.version === frame.version) apply(command, trigger);
+      if (command.version === frame.version && command.anchor === frame.branch?.anchor)
+        apply(command, trigger);
       return;
     }
     switch (command.kind) {
@@ -188,8 +214,11 @@ export function useGraphCanvasCommands({
       case "add":
       case "incoming":
       case "restore":
+        apply(command, trigger);
+        return;
       case "unpin":
       case "hide":
+        if (frame.branch) break;
         apply(command, trigger);
         return;
     }
@@ -198,6 +227,7 @@ export function useGraphCanvasCommands({
     if (plan.effects.wider) {
       setConfirmation({
         effects: plan.effects,
+        anchor: plan.anchor,
         group: command.kind === "remove-group" ? command : undefined,
         version: plan.version,
         trigger,
@@ -220,6 +250,16 @@ export function useGraphCanvasCommands({
     const hadFocus = document.activeElement === trigger;
     graph.operate(command, (before, after) => {
       if (expanding) queueExpansion(id, intent, before, after);
+      if (before.branch && !after.branch) {
+        setNotice({
+          version: after.version,
+          text: !after.canvas.items.has(before.branch.anchor)
+            ? "Branch removed. Showing full graph."
+            : expanding
+              ? "Showing new connections in full graph."
+              : "Showing full graph.",
+        });
+      }
       if (edit.kind === "add-rows") {
         const { additions } = edit;
         onPickerAdd(
@@ -280,6 +320,7 @@ export function useGraphCanvasCommands({
   }
 
   return {
+    notice: notice?.version === frame?.version ? notice?.text : undefined,
     confirmation: stale ? undefined : confirmation,
     cancelRemoval: () => closeConfirmation(confirmation?.trigger),
     registerCameraIntent,
