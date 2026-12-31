@@ -272,6 +272,19 @@ The tier checks compare the slot ranks, source, tradition guard and linked
 page evidence for each schedule. A passing check only reconciles declared
 cases. Review `future_lead` entries separately before claiming coverage.
 
+Check [spell declarations](../../crates/atlas-record/src/progression/spell_advancement/sources.json)
+against both the provider and any supplying record or journal. Catharsis
+Emotion supplies the prompt. The Archetypes journal supplies two spells
+for each answer. Verify the ordinary and focus spells separately. For
+Order Magic, check both suppliers of Cornucopia and exclude an order
+already used for that feat.
+
+For archetypes, compare the dedication, each tier and any breadth feat.
+Check the first slot, the next new rank and delayed acquisition. Compare
+the Search benefit with the destination of each pick, including a familiar
+or dirge. Check which list or earlier choice supplies a preparation
+permission and which slots can use it.
+
 ### Resolve disputed progression rules
 
 1. Follow clear official rules and applicable errata for the edition under review,

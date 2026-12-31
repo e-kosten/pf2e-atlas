@@ -880,38 +880,42 @@ fn outcome_keys(paths: &[atlas_search::OutcomePath]) -> AppServiceResult<BTreeSe
     Ok(keys)
 }
 
+pub(super) fn prior_selection_keys(
+    guard: &atlas_domain::ActivationCondition,
+    keys: &mut BTreeSet<RecordKey>,
+) -> AppServiceResult<()> {
+    use atlas_domain::ActivationCondition as Condition;
+    match guard {
+        Condition::Test(GuardTest::PriorSelection { providers, .. }) => {
+            for key in providers {
+                keys.insert(RecordKey::parse(key).map_err(invalid_artifact)?);
+            }
+        }
+        Condition::All(terms) | Condition::Any(terms) => {
+            for term in terms {
+                prior_selection_keys(term, keys)?;
+            }
+        }
+        Condition::Not(child) => prior_selection_keys(child, keys)?,
+        _ => {}
+    }
+    Ok(())
+}
+
 fn effect_keys(
     p: &atlas_domain::ProficiencyOutcome,
     activation: &Option<atlas_domain::ActivationCondition>,
     availability: &Option<atlas_domain::ActivationCondition>,
     keys: &mut BTreeSet<RecordKey>,
 ) -> AppServiceResult<()> {
-    use atlas_domain::ActivationCondition as Condition;
     if let Some(pair) = &p.with_replacement {
         keys.insert(pair.replacement.clone());
-    }
-    fn collect(guard: &Condition, keys: &mut BTreeSet<RecordKey>) -> AppServiceResult<()> {
-        match guard {
-            Condition::Test(GuardTest::PriorSelection { providers, .. }) => {
-                for key in providers {
-                    keys.insert(RecordKey::parse(key).map_err(invalid_artifact)?);
-                }
-            }
-            Condition::All(terms) | Condition::Any(terms) => {
-                for term in terms {
-                    collect(term, keys)?;
-                }
-            }
-            Condition::Not(child) => collect(child, keys)?,
-            _ => {}
-        }
-        Ok(())
     }
     for guard in [&p.eligibility, activation, availability]
         .into_iter()
         .flatten()
     {
-        collect(guard, keys)?;
+        prior_selection_keys(guard, keys)?;
     }
     if let Some(feature) = p.stage.as_ref().and_then(|s| s.feature.as_ref()) {
         keys.insert(RecordKey::parse(feature).map_err(invalid_artifact)?);

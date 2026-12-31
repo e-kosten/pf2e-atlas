@@ -310,6 +310,9 @@ fn resolve(
             .filter(|(k, _, _)| *k == question.key)
             .map(|(_, s, o)| (s, o))
             .unwrap_or(("", 0));
+        if let Some(input) = &question.spell_input {
+            result.contributions.spell_input = Some(input.as_ref().clone());
+        }
         let mut view = question.view(&path.answers, text, offset)?;
         if let Some((key, name)) = &origin
             && *key == view.key

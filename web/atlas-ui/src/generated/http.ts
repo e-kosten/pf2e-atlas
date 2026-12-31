@@ -1533,6 +1533,10 @@ export type SpellLimit = {
 } | {
   kind: 'slot_free_alternative';
 } | {
+  kind: 'fervor';
+} | {
+  kind: 'fervor_focus';
+} | {
   kind: 'accessible_focus_choice';
 } | {
   /** @minimum 0 */
@@ -1641,6 +1645,10 @@ export type SpellLimit = {
   kind: 'cold';
 } | {
   kind: 'spell_attack';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'minimum_spell_attacks';
 } | {
   kind: 'illusion_or_mental';
 } | {
@@ -1797,11 +1805,19 @@ export type SpellPool = {
 } | {
   kind: 'common_or_learned';
 } | {
+  kind: 'common_or_learned_or_access';
+} | {
   kind: 'known';
 } | {
   kind: 'prepared';
 } | {
   kind: 'available_slots';
+} | {
+  kind: 'deity_spells';
+} | {
+  kind: 'bonded_apparition';
+} | {
+  kind: 'red_mantis_school';
 } | {
   kind: 'chosen_source';
 } | {
@@ -1891,13 +1907,8 @@ export type SpellAdvancementEffect = {
   count: number;
   kind: 'repertoire_cantrips';
 } | {
-  /** @minimum 0 */
-  count: number;
-  kind: 'spellbook_additions';
-} | {
-  /** @minimum 0 */
-  count: number;
-  kind: 'repertoire_additions';
+  kind: 'rank_additions';
+  rule: SpellRule;
 } | {
   /** @minimum 0 */
   count: number;
@@ -9041,13 +9052,20 @@ export interface RankContext {
  * a named grant or changes the canonical spell list.
  */
 export type ProgressionSpellInputView = {
+  kind: 'preparation_source';
+  pool: SpellPool;
+  source: RecordKey;
+} | {
   cast_as: SpellTradition;
   from: SpellTradition;
   kind: 'other_tradition';
   source: RecordKey;
   spell: RecordKey;
 } | {
+  condition?: Condition;
   kind: 'ancestry_innate';
+  /** The provider can have several picks with the same member. */
+  offer?: SpellAdvancement;
   source: RecordKey;
   spell: RecordKey;
 };

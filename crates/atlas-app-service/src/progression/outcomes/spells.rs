@@ -192,8 +192,7 @@ fn classify(spell: &SpellAdvancement) -> Place {
         Benefit::SpellbookCantrips { .. }
         | Benefit::RepertoireCantrips { .. }
         | Benefit::InnateCantrip { .. }
-        | Benefit::RepertoireAdditions { .. }
-        | Benefit::SpellbookAdditions { .. }
+        | Benefit::RankAdditions { .. }
         | Benefit::SignatureSpell { .. } => Place::Acquisition,
         Benefit::SpellSlot { .. }
         | Benefit::SlotCapacity { .. }

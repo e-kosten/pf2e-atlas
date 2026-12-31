@@ -25,6 +25,21 @@ pub(super) fn bound_spell_note(
     };
     let title = |key: &RecordKey| records.get(key).map(super::record_title);
     match input {
+        PreparationSource { source, .. } => {
+            let name = title(source)?;
+            Some(match rule.change {
+                SpellChange::Capacity => format!(
+                    "One additional slot at each archetype rank except its two highest. Prepare only spells from {name} in these slots."
+                ),
+                SpellChange::Preparation if rule.slot_rank == atlas_domain::SpellRank::Cantrip => {
+                    format!("You can also prepare the cantrip from {name}.")
+                }
+                SpellChange::Preparation => format!(
+                    "You can also prepare spells from {name} as divine spells in archetype slots of the appropriate rank."
+                ),
+                _ => return None,
+            })
+        }
         OtherTradition {
             spell,
             from,
@@ -45,7 +60,7 @@ pub(super) fn bound_spell_note(
                 _ => return None,
             })
         }
-        AncestryInnate { spell, source } => Some(format!(
+        AncestryInnate { spell, source, .. } => Some(format!(
             "Add {} from {} to your repertoire.",
             title(spell)?,
             title(source)?
@@ -1044,10 +1059,8 @@ pub(super) fn change_notes(
                 {
                     "Gain one additional slot at each archetype rank except the two highest.".into()
                 }
-                Spell::SpellbookAdditions { count } | Spell::RepertoireAdditions { count } => s
-                    .written
-                    .replace("spell(s)", if count == 1 { "spell" } else { "spells" }),
-                Spell::RepertoireCantrips { .. }
+                Spell::RankAdditions { .. }
+                | Spell::RepertoireCantrips { .. }
                 | Spell::InnateCantrip { .. }
                 | Spell::SlotCapacity { .. }
                 | Spell::UnresolvedSchedule => s.written.clone(),

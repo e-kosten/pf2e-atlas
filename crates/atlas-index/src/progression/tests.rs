@@ -1132,7 +1132,15 @@ fn grants_page_atomically_and_reverse_prioritizes_named_sources() {
     assert!(page.has_more);
     let next = read(&named, 1);
     assert_eq!(next.entries.len(), 1);
-    assert!(!next.has_more);
+    assert!(next.has_more);
+    let spells = read(&named, 2);
+    assert!(!spells.has_more);
+    assert!(
+        matches!(&spells.entries[..], [entry] if matches!(&entry.outcome,
+        atlas_domain::Effect::Advancement(a) if matches!(a.as_ref(),atlas_domain::Advancement::Spell(s)
+            if matches!(s.effect, atlas_domain::SpellAdvancementEffect::Rule { rule }
+                if rule.limit == atlas_domain::SpellLimit::IllusionOrMental && rule.picks() == Some(2)))))
+    );
     let page = read(&broad, 0);
     assert_eq!(page.grants.values().next().unwrap().ranks().count(), 3);
     assert!(page.entries.is_empty() && !page.has_more);

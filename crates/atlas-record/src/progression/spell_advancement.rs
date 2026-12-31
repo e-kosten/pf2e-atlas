@@ -181,7 +181,30 @@ impl SpellAdvancementPreparation {
                 Err(format!("Missing or changed Domains journal for {key}"))
             }
             Some(row) => {
-                if !row.written_names.is_empty() {
+                if let Some(explorer) = &row.order_explorer
+                    && (self.order_explorer.as_ref() != Some(explorer)
+                        || !row
+                            .indirect
+                            .values()
+                            .flatten()
+                            .all(|k| self.orders.contains(k)))
+                {
+                    return Err(format!("Missing or changed order source for {key}"));
+                }
+                if let Some(branch) = &row.journal_branch {
+                    // The journal owns the roster. The feature owns the prompt.
+                    if self.archetype_hash.as_ref() != Some(&branch.digest)
+                        || branch.page.is_empty()
+                        || row.branch.is_none()
+                        || row.branches.len() != row.spells.len()
+                        || row.written_names.len() != row.spells.len()
+                        || sources::source(&branch.producer).is_none_or(|other| {
+                            other.branch != row.branch || other.branches != row.branches
+                        })
+                    {
+                        return Err(format!("Missing or changed journal roster for {key}"));
+                    }
+                } else if !row.written_names.is_empty() {
                     let html = super::access::description_text(record)
                         .ok_or_else(|| format!("Missing spell evidence on {key}"))?;
                     let text = Html::parse_fragment(html)
@@ -212,9 +235,12 @@ const PAGE: &str = "DOc3Pf8wmVxanTIv";
 const JOURNAL_TEXT: &str = "/text/content";
 #[derive(Default)]
 pub struct SpellAdvancementPreparation {
+    order_explorer: Option<RecordKey>,
+    orders: std::collections::BTreeSet<RecordKey>,
     resolver: SourceReferenceIndex,
     journal: Option<PreparedSourceContent>,
     domains_verified: bool,
+    archetype_hash: Option<String>,
 }
 
 fn prepared(
@@ -267,9 +293,45 @@ impl SpellAdvancementPreparation {
         state
     }
 
-    pub fn observe_journal(&mut self, record: &SourceBackedRecord, hash: &str) {
+    pub fn observe(
+        &mut self,
+        rules: &super::RuleInputs<'_>,
+        hash: &str,
+        decisions: &super::decisions::Decisions,
+    ) {
+        use atlas_domain::BuildChoice;
+        let record = rules.record();
+        let key = record.key();
+        match key.pack().as_str() {
+            "classfeatures" => {
+                if sources::source(key).is_some_and(|r| {
+                    r.roles == [atlas_domain::SpellLimit::Order] && r.source_hash == hash
+                }) && super::decisions::member(rules)
+                    .is_some_and(|m| m.families.contains(&BuildChoice::Order))
+                {
+                    self.orders.insert(key.clone());
+                }
+                return;
+            }
+            "feats-srd" => {
+                if let Some((position, _)) = rules.prompt("order")
+                    && decisions.routes(key).iter().any(|route| {
+                        route.choice == Some(BuildChoice::Order)
+                            && route.mode == super::decisions::Terms::AdditionalOrder
+                            && route.positions == [position]
+                            && route.picks == 1
+                    })
+                {
+                    self.order_explorer = Some(key.clone());
+                }
+                return;
+            }
+            "journals" => {}
+            _ => return,
+        }
         if record.key().to_string() == ARCHETYPES_JOURNAL {
             let state = Self::from_journal(record);
+            self.archetype_hash = Some(hash.to_owned());
             self.journal = state.journal;
             self.resolver = state.resolver;
         } else if let Ok(book) = domains::catalog()
@@ -583,8 +645,8 @@ mod tests {
                         Effect::SignatureSpell { ordinal } => {
                             signatures.push((row.level.unwrap_or(level), ordinal))
                         }
-                        Effect::SpellbookAdditions { .. } | Effect::RepertoireAdditions { .. } => {
-                            additions.push(row.effect)
+                        Effect::RankAdditions { rule } => {
+                            additions.push((rule.change, rule.picks()))
                         }
                         _ => panic!("unresolved stage {row:?}"),
                     }
@@ -605,7 +667,7 @@ mod tests {
             );
             if mode == CastingMode::Prepared {
                 assert!(signatures.is_empty());
-                assert_eq!(additions, [Effect::SpellbookAdditions { count: 2 }]);
+                assert_eq!(additions, [(Change::Book, Some(2))]);
                 assert_eq!(
                     archetype(8, "arcane-breadth")[0].effect,
                     Effect::SlotCapacity {
@@ -615,7 +677,111 @@ mod tests {
                 );
             } else {
                 assert_eq!(signatures, [(6, 1), (12, 2), (18, 3)]);
-                assert_eq!(additions, [Effect::RepertoireAdditions { count: 1 }]);
+                assert_eq!(additions, [(Change::Repertoire, Some(1))]);
+            }
+        }
+        use atlas_domain::{
+            SpellChange as Change, SpellLimit as Limit, SpellPool as Pool, SpellRank as Rank,
+        };
+        for (path, pool, change) in [
+            (
+                "cleric/basic-cleric-spellcasting",
+                Pool::DeitySpells,
+                Change::Preparation,
+            ),
+            (
+                "animist/level-4/basic-animist-spellcasting",
+                Pool::BondedApparition,
+                Change::Preparation,
+            ),
+            (
+                "animist/level-8/apparition-magic",
+                Pool::BondedApparition,
+                Change::Capacity,
+            ),
+            (
+                "red-mantis-assassin/basic-red-mantis-magic",
+                Pool::RedMantisSchool,
+                Change::Preparation,
+            ),
+            (
+                "red-mantis-assassin/vernai-training",
+                Pool::RedMantisSchool,
+                Change::Capacity,
+            ),
+        ] {
+            let stages = rows(&format!("feats/archetype/{path}"));
+            let mut scoped = stages.iter().filter_map(|stage| match stage.effect {
+                Effect::Rule { rule } if rule.change == change => Some(rule),
+                _ => None,
+            });
+            let terms = scoped.next().unwrap_or_else(|| panic!("{path}"));
+            assert!(scoped.next().is_none());
+            assert_eq!(terms.pool, pool);
+            assert_eq!(terms.slot_rank, Rank::EachAvailable);
+            if change == Change::Capacity {
+                assert_eq!(terms.limit, Limit::ExcludeHighest { count: 2 });
+                assert_eq!(terms.amount, atlas_domain::SpellAmount::Add { count: 1 });
+                assert_eq!(stages.len(), 1);
+            } else {
+                assert_eq!(terms.amount, atlas_domain::SpellAmount::Permission);
+                assert_eq!(
+                    stages
+                        .iter()
+                        .filter(|s| matches!(s.effect, Effect::SpellSlot { .. }))
+                        .count(),
+                    3
+                );
+            }
+        }
+        for (path, change, rank) in [
+            (
+                "witch/basic-witch-spellcasting",
+                Change::Familiar,
+                Rank::Exact { rank: 2 },
+            ),
+            (
+                "necromancer/level-4/basic-necromancer-spellcasting",
+                Change::Dirge,
+                Rank::Through { maximum: 2 },
+            ),
+        ] {
+            let path = format!("feats/archetype/{path}");
+            let provider = record("feats-srd", read(&path));
+            let stages = rows(&path);
+            assert!(
+                stages
+                    .iter()
+                    .any(|s| matches!(s.effect, Effect::RankAdditions { .. }))
+            );
+            for source in stages
+                .iter()
+                .filter(|s| matches!(s.effect, Effect::RankAdditions { .. }))
+            {
+                let Effect::RankAdditions { rule } = source.effect else {
+                    unreachable!()
+                };
+                assert_eq!(rule.change, change);
+                let slot = stages
+                    .iter()
+                    .find(|s| {
+                        s.tradition == source.tradition
+                            && matches!(s.effect, Effect::SpellSlot { rank: 2, .. })
+                    })
+                    .unwrap();
+                let offer =
+                    SpellAdvancementPreparation::triggered_learning(provider.key(), slot, source)
+                        .unwrap();
+                assert_eq!(
+                    offer.effect,
+                    Effect::Rule {
+                        rule: atlas_domain::SpellRule {
+                            learned_rank: rank,
+                            slot_rank: Rank::Exact { rank: 2 },
+                            ..rule
+                        }
+                    }
+                );
             }
         }
         let mut grants = vec![];

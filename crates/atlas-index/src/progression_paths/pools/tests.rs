@@ -831,7 +831,7 @@ fn spell_list_search_parity_and_trigger_witnesses() {
             ("class", (393, 56)),
             ("tier", (344, 129)),
             ("archetype", (42, 42)),
-            ("previous casting", (4, 4)),
+            ("previous casting", (12, 12)),
             ("innate", (70, 50)),
             ("granted", (11, 11)),
             ("cantrip picks", (1, 1)),
@@ -900,4 +900,112 @@ fn spell_list_search_parity_and_trigger_witnesses() {
         *branches.entry(count).or_default() += 1;
     }
     assert_eq!(branches, BTreeMap::from([(1, 10), (2, 2), (4, 6), (5, 1)]));
+}
+
+#[test]
+#[ignore = "requires ATLAS_PROGRESSION_CORPUS at the pinned source"]
+fn dedication_choices_preserve_entry_history_and_ranked_permissions() {
+    use atlas_domain::{SpellAdvancementEffect as Benefit, SpellLimit, SpellPool, SpellTradition};
+    let reader =
+        crate::test_support::open_reader(std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap())
+            .unwrap();
+    let choices = |provider: &str| {
+        reader
+            .immediate_spell_offers(&BTreeSet::from([id(provider)]))
+            .unwrap()
+            .into_iter()
+            .filter(|o| o.spell.as_ref().unwrap().is_selection())
+            .collect::<Vec<_>>()
+    };
+
+    let prophet = choices("feats-srd:OGCb4N1RL0w6JkR8");
+    assert_eq!(prophet.len(), 1);
+    assert!(
+        prophet[0]
+            .members
+            .contains(&id("spells-srd:4gBIw4IDrSfFHik4"))
+    ); // Daze
+    let mage = choices("feats-srd:dkuY22d3yLUBcqhq");
+    assert_eq!(mage.len(), 12);
+    for key in ["spells-srd:m1vKX4xxWQJXfupu", "spells-srd:Einy9RNTGVq1kY3j"] {
+        // Glowing Trail and Inside Ropes are uncommon occult cantrips.
+        assert!(!prophet[0].members.contains(&id(key)));
+        assert_eq!(mage.iter().filter(|offer| {
+            matches!(&offer.spell.as_ref().unwrap().advancement, Advancement::Spell(s) if s.tradition == Some(SpellTradition::Occult))
+                && offer.conditional_members.contains(&id(key))
+        }).count(), 3);
+    }
+
+    let bloodrager = choices("feats-srd:EcyPTxSwtdqrOtxY");
+    assert_eq!(bloodrager.len(), 2);
+    for offer in bloodrager {
+        // One attack is required across the pair, not on both picks.
+        let Advancement::Spell(s) = &offer.spell.as_ref().unwrap().advancement else {
+            panic!()
+        };
+        let pair = match s.tradition.unwrap() {
+            SpellTradition::Arcane => {
+                ["spells-srd:6DfLZBl8wKIV03Iq", "spells-srd:gpzpAAAJ1Lza2JVl"]
+            }
+            SpellTradition::Divine => {
+                ["spells-srd:qwZBXN6zBoB9BHXE", "spells-srd:izcxFQFwf3woCnFs"]
+            }
+            _ => panic!(),
+        };
+        assert!(pair.iter().all(|key| offer.members.contains(&id(key))));
+        assert!(!offer.conditional_members.is_empty());
+    }
+
+    for (tiers, pool) in [
+        (
+            [
+                "feats-srd:QRqs9NIWeh0ONRSP",
+                "feats-srd:LLhVVhDPv9Z8Kd1k",
+                "feats-srd:Iqlv8dQHGweSNW7V",
+            ],
+            SpellPool::Common,
+        ),
+        (
+            [
+                "feats-srd:fVP8jX7yRUpyrcVO",
+                "feats-srd:IZFw3Do0kBdgwZX0",
+                "feats-srd:5NWZct5OvSiVvMn8",
+            ],
+            SpellPool::CommonOrLearned,
+        ),
+        (
+            [
+                "feats-srd:vqSLlUdEvkAPJIQM",
+                "feats-srd:Px476getOIltCeg7",
+                "feats-srd:WqAgDITfHmh1uGSm",
+            ],
+            SpellPool::CommonOrLearnedOrAccess,
+        ),
+    ] {
+        for provider in tiers {
+            let offers = choices(provider);
+            assert!(!offers.is_empty(), "{provider}");
+            for offer in offers {
+                let witness = offer.spell.unwrap();
+                assert!(witness.trigger.is_some());
+                let Advancement::Spell(s) = witness.advancement else {
+                    panic!()
+                };
+                let Benefit::Rule { rule } = s.effect else {
+                    panic!()
+                };
+                assert_eq!(rule.pool, pool, "{provider}");
+                assert_eq!(rule.limit, SpellLimit::None);
+                assert_eq!(
+                    offer.conditional_members.is_empty(),
+                    pool == SpellPool::Common
+                );
+                assert!(
+                    !s.written.contains("cantrip") && !s.written.contains("apparition"),
+                    "{}",
+                    s.written
+                );
+            }
+        }
+    }
 }

@@ -425,7 +425,31 @@
       "spells-srd:SnjhtQYexDtNDdEg": {
         "requirement": "Your sign is the Follower."
       }
-    }
+    },
+    "effects": [
+      {
+        "change": {
+          "kind": "casting"
+        },
+        "pool": {
+          "kind": "chosen_source"
+        },
+        "text": "Once during your sign’s prominent time, cast its spell without expending its normal use.",
+        "origin": {
+          "kind": "innate",
+          "tradition": "occult"
+        },
+        "trigger": {
+          "kind": "cast"
+        },
+        "duration": {
+          "kind": "one_cast"
+        },
+        "limit": {
+          "kind": "single_use"
+        }
+      }
+    ]
   },
   "backgrounds:5lcDlcXKD8eji6n3": {
     "name": "Astrological Augur",
@@ -5919,29 +5943,93 @@
     "source_hash": "b8e71fbcf618223a0a5dc35818ded21084e8dda5169f3e4c6011c62f6a3cc171",
     "kind": "benefit",
     "threshold": 2,
-    "effects": [
+    "effects": [],
+    "branch": "catharticMageDedication",
+    "journal_branch": {
+      "page": "EWiUv3UiR3RHSGlA",
+      "producer": "classfeatures:aSOgbQWMwStTTmap",
+      "digest": "26011499690781d926537200ee29b2f849c9ca122b0222be9f4709f790da1757"
+    },
+    "branches": [
+      "anger",
+      "awe",
+      "dedication",
+      "fear",
+      "hatred",
+      "joy",
+      "love",
+      "misery",
+      "pride",
+      "remorse"
+    ],
+    "spells": [
+      "spells-srd:jsWthW1Qy6tg3SwD",
+      "spells-srd:0qaqksrGGDj74HXE",
+      "spells-srd:yHujiDQPdtXW797e",
+      "spells-srd:4koZzrnMXhhosn0D",
+      "spells-srd:TaaMEYdZXQXF0Sks",
+      "spells-srd:tlSE7Ly8vi1Dgddv",
+      "spells-srd:szIyEsvihc5e1w8n",
+      "spells-srd:R8bqnYiThB6MYTxD",
+      "spells-srd:UKsIOWmMx4hSpafl",
+      "spells-srd:kIwA7kwp5E0AC3yM"
+    ],
+    "printed_ranks": [
+      1,
+      2,
+      1,
+      1,
+      2,
+      2,
+      1,
+      1,
+      1,
+      2
+    ],
+    "roles": [
       {
-        "change": {
-          "kind": "casting"
-        },
-        "text": "For three rounds during emotional fervor, you can cast your emotion’s spell using a slot of at least its rank. Heighten it to that slot’s rank.",
-        "pool": {
-          "kind": "chosen_source"
-        },
-        "trigger": {
-          "kind": "cast"
-        },
-        "slot_rank": {
-          "kind": "printed"
-        },
-        "limit": {
-          "kind": "prior_selection"
-        },
-        "duration": {
-          "kind": "unknown"
-        }
+        "kind": "fervor"
+      },
+      {
+        "kind": "fervor"
+      },
+      {
+        "kind": "fervor"
+      },
+      {
+        "kind": "fervor"
+      },
+      {
+        "kind": "fervor"
+      },
+      {
+        "kind": "fervor"
+      },
+      {
+        "kind": "fervor"
+      },
+      {
+        "kind": "fervor"
+      },
+      {
+        "kind": "fervor"
+      },
+      {
+        "kind": "fervor"
       }
-    ]
+    ],
+    "written_names": {
+      "spells-srd:jsWthW1Qy6tg3SwD": "Draw Ire",
+      "spells-srd:0qaqksrGGDj74HXE": "Revealing Light",
+      "spells-srd:yHujiDQPdtXW797e": "Spirit Link",
+      "spells-srd:4koZzrnMXhhosn0D": "Fear",
+      "spells-srd:TaaMEYdZXQXF0Sks": "Blood Vendetta",
+      "spells-srd:tlSE7Ly8vi1Dgddv": "Laughing Fit",
+      "spells-srd:szIyEsvihc5e1w8n": "Soothe",
+      "spells-srd:R8bqnYiThB6MYTxD": "Phantom Pain",
+      "spells-srd:UKsIOWmMx4hSpafl": "Dizzying Colors",
+      "spells-srd:kIwA7kwp5E0AC3yM": "Warrior's Regret"
+    }
   },
   "classfeatures:aYWPtW5T4Lx07Occ": {
     "name": "School of Thassilonian Rune Magic",
@@ -12604,7 +12692,6 @@
         "divine"
       ],
       "phase": "master",
-      "restriction": "You can also prepare Red Mantis school spells as divine spells. Extra Vernai Training slots are restricted to the school.",
       "linked": false
     }
   },
@@ -12862,7 +12949,6 @@
       ],
       "phase": "master",
       "supplier": "feats-srd:fVP8jX7yRUpyrcVO",
-      "restriction": "If you already cast from slots, learn a cantrip from your own tradition instead.",
       "linked": true
     }
   },
@@ -12918,11 +13004,11 @@
     "path": {
       "entry": "feats-srd:5hFFM5TmhKYSQwtG",
       "track": "prepare",
+      "preparation": "bonded_apparition",
       "traditions": [
         "divine"
       ],
       "phase": "entry",
-      "restriction": "Your bonded apparition’s spells are also available to prepare.",
       "cantrips": 2
     }
   },
@@ -13073,11 +13159,11 @@
     "path": {
       "entry": "feats-srd:UuPZ7drPBnSmI8Eo",
       "track": "prepare",
+      "preparation": "red_mantis_school",
       "traditions": [
         "divine"
       ],
       "phase": "basic",
-      "restriction": "You can also prepare Red Mantis school spells as divine spells. Extra Vernai Training slots are restricted to the school.",
       "linked": false,
       "cantrips": 2
     }
@@ -14222,8 +14308,7 @@
         "occult"
       ],
       "phase": "breadth",
-      "supplier": "feats-srd:mWbIoWKDi1wANHDZ",
-      "restriction": "If you already cast from spell slots, check the existing casting branch."
+      "supplier": "feats-srd:mWbIoWKDi1wANHDZ"
     }
   },
   "feats-srd:9v3wpgvEEiZHO0SJ": {
@@ -16310,9 +16395,11 @@
       ],
       "phase": "entry",
       "supplier": "feats-srd:QRqs9NIWeh0ONRSP",
-      "restriction": "At least one of the two starting cantrips must require a spell attack roll. New ranks grant common spells only.",
       "cantrips": 2,
-      "common_only": true
+      "requires_attack": true,
+      "cantrip_pool": {
+        "kind": "common_or_access"
+      }
     }
   },
   "feats-srd:Ekk2iEYMAXYT3EK2": {
@@ -18010,7 +18097,6 @@
       ],
       "phase": "expert",
       "supplier": "feats-srd:fVP8jX7yRUpyrcVO",
-      "restriction": "If you already cast from slots, learn a cantrip from your own tradition instead.",
       "linked": true
     }
   },
@@ -18075,10 +18161,8 @@
       ],
       "phase": "master",
       "supplier": "feats-srd:QRqs9NIWeh0ONRSP",
-      "restriction": "At least one of the two starting cantrips must require a spell attack roll. New ranks grant common spells only.",
       "linked": true,
-      "extra_slots": true,
-      "common_only": true
+      "extra_slots": true
     }
   },
   "feats-srd:IrxtH1BFlUOS0DnQ": {
@@ -19008,7 +19092,11 @@
       "phase": "entry",
       "supplier": "feats-srd:gtHTr77BkK4CckEH",
       "cantrips": 1,
-      "entry_casting": "additional_when_casting"
+      "additional_when_casting": true,
+      "requires_attack": true,
+      "cantrip_pool": {
+        "kind": "common_or_access"
+      }
     }
   },
   "feats-srd:L5n4PvQYhpl2WM9e": {
@@ -19242,9 +19330,7 @@
       ],
       "phase": "expert",
       "supplier": "feats-srd:QRqs9NIWeh0ONRSP",
-      "restriction": "At least one of the two starting cantrips must require a spell attack roll. New ranks grant common spells only.",
-      "linked": true,
-      "common_only": true
+      "linked": true
     }
   },
   "feats-srd:LQ5YW01UD9hGKk0l": {
@@ -20024,8 +20110,11 @@
       ],
       "phase": "entry",
       "supplier": "feats-srd:mWbIoWKDi1wANHDZ",
-      "restriction": "If you already cast from spell slots, check the existing casting branch.",
-      "cantrips": 2
+      "cantrips": 2,
+      "requires_no_slots": true,
+      "cantrip_pool": {
+        "kind": "common"
+      }
     },
     "spells": [
       "spells-srd:Qw3fnUlaUbnn7ipC",
@@ -20352,7 +20441,6 @@
         "divine"
       ],
       "phase": "expert",
-      "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font.",
       "linked": true
     }
   },
@@ -20704,7 +20792,6 @@
       ],
       "phase": "expert",
       "supplier": "feats-srd:vqSLlUdEvkAPJIQM",
-      "restriction": "Your bonded apparition can supply additional options.",
       "linked": true
     }
   },
@@ -20983,9 +21070,10 @@
       ],
       "phase": "basic",
       "supplier": "feats-srd:QRqs9NIWeh0ONRSP",
-      "restriction": "At least one of the two starting cantrips must require a spell attack roll. New ranks grant common spells only.",
       "linked": true,
-      "common_only": true
+      "learning": {
+        "kind": "common"
+      }
     }
   },
   "feats-srd:QSBuAkJ5GMLcuZg9": {
@@ -22940,7 +23028,6 @@
         "divine"
       ],
       "phase": "expert",
-      "restriction": "Your bonded apparition’s spells are also available to prepare.",
       "linked": false
     }
   },
@@ -22990,7 +23077,6 @@
         "divine"
       ],
       "phase": "entry",
-      "restriction": "You can also prepare Red Mantis school spells as divine spells. Extra Vernai Training slots are restricted to the school.",
       "cantrips": 0
     }
   },
@@ -23443,7 +23529,6 @@
         "divine"
       ],
       "phase": "master",
-      "restriction": "Your bonded apparition’s spells are also available to prepare.",
       "linked": false
     }
   },
@@ -23516,7 +23601,6 @@
       ],
       "phase": "master",
       "supplier": "feats-srd:vqSLlUdEvkAPJIQM",
-      "restriction": "Your bonded apparition can supply additional options.",
       "linked": true
     }
   },
@@ -23603,7 +23687,6 @@
       ],
       "phase": "expert",
       "supplier": "feats-srd:mWbIoWKDi1wANHDZ",
-      "restriction": "If you already cast from spell slots, check the existing casting branch.",
       "linked": true
     }
   },
@@ -23783,8 +23866,7 @@
       "traditions": [
         "divine"
       ],
-      "phase": "breadth",
-      "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font."
+      "phase": "breadth"
     }
   },
   "feats-srd:XVQ0grwx919KQ6ak": {
@@ -25993,7 +26075,6 @@
         "divine"
       ],
       "phase": "master",
-      "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font.",
       "linked": true
     }
   },
@@ -26067,7 +26148,6 @@
         "divine"
       ],
       "phase": "expert",
-      "restriction": "You can also prepare Red Mantis school spells as divine spells. Extra Vernai Training slots are restricted to the school.",
       "linked": false
     }
   },
@@ -26393,11 +26473,11 @@
     "path": {
       "entry": "feats-srd:UuPZ7drPBnSmI8Eo",
       "track": "prepare",
+      "preparation": "red_mantis_school",
       "traditions": [
         "divine"
       ],
-      "phase": "breadth",
-      "restriction": "You can also prepare Red Mantis school spells as divine spells. Extra Vernai Training slots are restricted to the school."
+      "phase": "breadth"
     }
   },
   "feats-srd:cpsyKarYRHiOF0Nd": {
@@ -26832,8 +26912,12 @@
       ],
       "phase": "entry",
       "supplier": "feats-srd:fVP8jX7yRUpyrcVO",
-      "restriction": "If you already cast from slots, learn a cantrip from your own tradition instead.",
-      "cantrips": 1
+      "cantrips": 1,
+      "requires_no_slots": true,
+      "additional_when_casting": true,
+      "cantrip_pool": {
+        "kind": "common_or_access"
+      }
     }
   },
   "feats-srd:dor2F3g8gL2KVwX6": {
@@ -27582,7 +27666,6 @@
       ],
       "phase": "basic",
       "supplier": "feats-srd:fVP8jX7yRUpyrcVO",
-      "restriction": "If you already cast from slots, learn a cantrip from your own tradition instead.",
       "linked": true
     }
   },
@@ -27945,11 +28028,11 @@
     "path": {
       "entry": "feats-srd:smCDaPlpRDA47xjK",
       "track": "prepare",
+      "preparation": "deity",
       "traditions": [
         "divine"
       ],
       "phase": "basic",
-      "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font.",
       "linked": true
     }
   },
@@ -29763,11 +29846,11 @@
     "path": {
       "entry": "feats-srd:5hFFM5TmhKYSQwtG",
       "track": "prepare",
+      "preparation": "bonded_apparition",
       "traditions": [
         "divine"
       ],
       "phase": "basic",
-      "restriction": "Your bonded apparition’s spells are also available to prepare.",
       "linked": false
     }
   },
@@ -30760,7 +30843,6 @@
       ],
       "phase": "basic",
       "supplier": "feats-srd:mWbIoWKDi1wANHDZ",
-      "restriction": "If you already cast from spell slots, check the existing casting branch.",
       "linked": true
     }
   },
@@ -31477,17 +31559,13 @@
     "name": "Order Magic",
     "source_hash": "db1778a6df1e2d15e9802d8538e7d4b0f848f62c0e696d20e37f53eed4758523",
     "kind": "benefit",
-    "effects": [
-      {
-        "change": {
-          "kind": "focus"
-        },
-        "text": "Gain the initial spell of a different order previously selected with Order Explorer.",
-        "limit": {
-          "kind": "prior_selection"
-        }
-      }
-    ]
+    "threshold": 4,
+    "benefit_origin": {
+      "kind": "class",
+      "tradition": "primal"
+    },
+    "order_explorer": "feats-srd:9onf3uGvZRnNLPR6",
+    "shared_terms": "Choose an order you selected with Order Explorer. Each time you take Order Magic, choose a different order."
   },
   "feats-srd:oIfCpkpH0Jb1mzj9": {
     "name": "Basic Magus Spellcasting",
@@ -31756,7 +31834,11 @@
       "phase": "entry",
       "supplier": "feats-srd:5MG4dBTsFZVbHcX7",
       "cantrips": 1,
-      "entry_casting": "without_slots"
+      "requires_no_slots": true,
+      "requires_attack": true,
+      "cantrip_pool": {
+        "kind": "common_or_access"
+      }
     }
   },
   "feats-srd:p353WH847errsNvh": {
@@ -32581,11 +32663,11 @@
     "path": {
       "entry": "feats-srd:5hFFM5TmhKYSQwtG",
       "track": "prepare",
+      "preparation": "bonded_apparition",
       "traditions": [
         "divine"
       ],
-      "phase": "breadth",
-      "restriction": "Your bonded apparition’s spells are also available to prepare."
+      "phase": "breadth"
     }
   },
   "feats-srd:rq0lnwZ51AtJ0aux": {
@@ -32839,7 +32921,6 @@
         "divine"
       ],
       "phase": "entry",
-      "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font.",
       "cantrips": 2
     }
   },
@@ -33334,7 +33415,6 @@
       ],
       "phase": "entry",
       "supplier": "feats-srd:vqSLlUdEvkAPJIQM",
-      "restriction": "Your bonded apparition can supply additional options.",
       "cantrips": 2
     }
   },
@@ -33667,8 +33747,10 @@
       ],
       "phase": "basic",
       "supplier": "feats-srd:vqSLlUdEvkAPJIQM",
-      "restriction": "Your bonded apparition can supply additional options.",
-      "linked": true
+      "linked": true,
+      "learning": {
+        "kind": "common_or_learned_or_access"
+      }
     }
   },
   "feats-srd:vsSbYfsRTHveef24": {
@@ -34934,25 +35016,6 @@
     "effects": [
       {
         "change": {
-          "kind": "focus"
-        },
-        "pool": {
-          "kind": "chosen_source"
-        },
-        "cast_rank": {
-          "kind": "half_level_up"
-        },
-        "limit": {
-          "kind": "prior_selection"
-        },
-        "amount": {
-          "kind": "add",
-          "count": 1
-        },
-        "text": "Your emotion’s focus spell, usable only during emotional fervor."
-      },
-      {
-        "change": {
           "kind": "focus_pool"
         },
         "limit": {
@@ -34968,7 +35031,94 @@
           "kind": "first_focus"
         }
       }
-    ]
+    ],
+    "threshold": 4,
+    "branch": "catharticMageDedication",
+    "journal_branch": {
+      "page": "EWiUv3UiR3RHSGlA",
+      "producer": "classfeatures:aSOgbQWMwStTTmap",
+      "digest": "26011499690781d926537200ee29b2f849c9ca122b0222be9f4709f790da1757"
+    },
+    "branches": [
+      "anger",
+      "awe",
+      "dedication",
+      "fear",
+      "hatred",
+      "joy",
+      "love",
+      "misery",
+      "pride",
+      "remorse"
+    ],
+    "spells": [
+      "spells-srd:UGJzJRJDoonfWqqI",
+      "spells-srd:zul5cBTfr7NXHBZf",
+      "spells-srd:rQYob0QMJ0I1U2sU",
+      "spells-srd:DU5daB09xwfE1y38",
+      "spells-srd:0H1ozccQGGFLUwFI",
+      "spells-srd:gwOYh5zMVZB0HNcT",
+      "spells-srd:YGRpHU5yxw73mls8",
+      "spells-srd:xn0V2HDrmDWNzPEt",
+      "spells-srd:Q25JQAgnJSGgFDKZ",
+      "spells-srd:rhJyqB9g3ziImQgM"
+    ],
+    "printed_ranks": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "fervor_focus"
+      },
+      {
+        "kind": "fervor_focus"
+      },
+      {
+        "kind": "fervor_focus"
+      },
+      {
+        "kind": "fervor_focus"
+      },
+      {
+        "kind": "fervor_focus"
+      },
+      {
+        "kind": "fervor_focus"
+      },
+      {
+        "kind": "fervor_focus"
+      },
+      {
+        "kind": "fervor_focus"
+      },
+      {
+        "kind": "fervor_focus"
+      },
+      {
+        "kind": "fervor_focus"
+      }
+    ],
+    "written_names": {
+      "spells-srd:UGJzJRJDoonfWqqI": "Athletic Rush",
+      "spells-srd:zul5cBTfr7NXHBZf": "Dazzling Flash",
+      "spells-srd:rQYob0QMJ0I1U2sU": "Protector's Sacrifice",
+      "spells-srd:DU5daB09xwfE1y38": "Waking Nightmare",
+      "spells-srd:0H1ozccQGGFLUwFI": "Cry of Destruction",
+      "spells-srd:gwOYh5zMVZB0HNcT": "Unimpeded Stride",
+      "spells-srd:YGRpHU5yxw73mls8": "Soothing Words",
+      "spells-srd:xn0V2HDrmDWNzPEt": "Savor the Sting",
+      "spells-srd:Q25JQAgnJSGgFDKZ": "Veil of Confidence",
+      "spells-srd:rhJyqB9g3ziImQgM": "Healer's Blessing"
+    }
   },
   "feats-srd:ytgmam8COVq8B7Do": {
     "name": "Ancestor's Rage",
@@ -35047,7 +35197,6 @@
       ],
       "phase": "master",
       "supplier": "feats-srd:mWbIoWKDi1wANHDZ",
-      "restriction": "If you already cast from spell slots, check the existing casting branch.",
       "linked": true
     }
   },

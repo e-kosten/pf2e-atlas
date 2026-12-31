@@ -51,12 +51,10 @@ impl Preparation {
         self.owners.observe(record);
         let rules = progression::RuleInputs::read(record);
         self.classes.observe(&rules, hash);
-        if record.key().pack().as_str() == "journals" {
-            self.spells.observe_journal(record, hash);
-        }
         self.support.observe(&rules);
         self.deferred.observe(&rules);
         self.selectors.observe(&rules, hash);
+        self.spells.observe(&rules, hash, &self.selectors.decisions);
         if let Some(receiver) = ReceiptReceiver::from_source(&rules) {
             self.receivers.insert(record.key().clone(), receiver);
         }

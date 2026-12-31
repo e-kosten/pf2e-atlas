@@ -229,10 +229,8 @@ pub(super) fn paths(
     };
     let change = match s.effect {
         Benefit::Rule { rule } => rule.change,
-        Benefit::SpellbookAdditions { .. } | Benefit::SpellbookCantrips { .. } => SpellChange::Book,
-        Benefit::RepertoireAdditions { .. } | Benefit::RepertoireCantrips { .. } => {
-            SpellChange::Repertoire
-        }
+        Benefit::SpellbookCantrips { .. } => SpellChange::Book,
+        Benefit::RepertoireCantrips { .. } => SpellChange::Repertoire,
         Benefit::InnateCantrip { .. } => SpellChange::Innate,
         _ => return Err(invalid()),
     };

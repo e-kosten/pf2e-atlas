@@ -174,6 +174,88 @@ fn repertoire_gifts_only_extend_the_matching_class_option_at_the_learned_rank() 
 }
 
 #[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_order_magic_uses_explored_orders_once_each() {
+    use crate::progression::{
+        RuleInputs,
+        awards::attach_receipts,
+        decisions::Decisions,
+        tests::{record, visit},
+    };
+    use sha2::{Digest, Sha256};
+    let root =
+        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
+    let mut prep = SpellAdvancementPreparation::default();
+    let mut decisions = Decisions::default();
+    let load = |path: &str| {
+        let bytes = std::fs::read(root.join(format!("feats/class/druid/{path}.json"))).unwrap();
+        (
+            record("feats-srd", serde_json::from_slice(&bytes).unwrap()),
+            format!("{:x}", Sha256::digest(bytes)),
+        )
+    };
+    let (explorer, digest) = load("level-2/order-explorer");
+    let (magic, hash) = load("level-4/order-magic");
+    let storm = key("classfeatures:acqqlYmti8D9QJi0");
+    let surge = key("spells-srd:ho1jSoYKrHUNnM90");
+    visit(&root.join("class-features"), &mut |path, value| {
+        if !value["system"]["traits"]["otherTags"]
+            .as_array()
+            .is_some_and(|tags| tags.iter().any(|tag| tag == "druid-order"))
+        {
+            return;
+        }
+        let order = record("classfeatures", value);
+        let hash = format!("{:x}", Sha256::digest(std::fs::read(path).unwrap()));
+        prep.observe(&RuleInputs::read(&order), &hash, &decisions);
+    });
+    assert_eq!(prep.orders.len(), 9);
+    let prompt = RuleInputs::read(&explorer);
+    decisions.observe(&prompt, "stale");
+    prep.observe(&prompt, &digest, &decisions);
+    assert!(prep.named(&magic, &hash, &[], |_, _, _| true).is_err());
+    decisions.observe(&prompt, &digest);
+    prep.observe(&prompt, &digest, &decisions);
+    assert!(
+        prep.named(&explorer, &digest, &[], |_, _, _| true)
+            .unwrap()
+            .is_empty()
+    );
+    let awards = prep.named(&magic, &hash, &[], |_, _, _| true).unwrap();
+    assert_eq!(awards.len(), 8);
+    let tempest = awards.iter().find(|a| a.receipt.target == surge).unwrap();
+    let selected = |k: &RecordKey| {
+        ActivationCondition::Test(GuardTest::PriorSelection {
+            providers: vec![k.to_string()],
+            flag: "order".into(),
+            value: "storm-order".into(),
+        })
+    };
+    assert_eq!(
+        tempest.condition,
+        Some(ActivationCondition::All(vec![
+            selected(explorer.key()),
+            ActivationCondition::Not(Box::new(selected(magic.key()))),
+        ]))
+    );
+    let selection = SpellAdvancementPreparation::selection(magic.key(), &tempest.receipt).unwrap();
+    assert_eq!(selection.suppliers, [storm]);
+    assert_eq!(tempest.timing.earliest_level, Some(4));
+    let shared = awards
+        .iter()
+        .find(|a| a.receipt.target == key("spells-srd:vQuwLqtFFYt0K15N"))
+        .unwrap();
+    assert!(
+        matches!(&shared.condition, Some(ActivationCondition::Any(branches)) if branches.len()==2)
+    );
+    let mut grants = vec![];
+    attach_receipts(&mut grants, awards, &[], &[]).unwrap();
+    assert_eq!(grants.len(), 1);
+    assert!(grants[0].valid());
+    assert_eq!(grants[0].grant.choice.as_ref().unwrap().options[0].picks, 1);
+}
+
+#[test]
 fn school_options_share_the_same_pick_as_the_feats_direct_options() {
     let base = key("feats-srd:Af7vcTToxetHThj4");
     let upgrade = key("feats-srd:UTgVD8LwSjFVMlqc");
@@ -278,4 +360,86 @@ fn pinned_entry_guards_and_class_expansion_keep_distinct_benefits() {
         .map(str::to_owned)
         .into()
     );
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn dedication_cantrips_keep_casting_history_separate_from_access_and_attack_limits() {
+    use atlas_domain::{SpellOrigin, SpellPool as Pool};
+    let read = |path: &str| {
+        let file = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+            .join("packs/pf2e/feats/archetype")
+            .join(format!("{path}.json"));
+        let record = crate::progression::tests::record(
+            "feats-srd",
+            serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap(),
+        );
+        let (grants, unresolved) = SpellAdvancementPreparation::default().grants(&record);
+        assert!(unresolved.is_empty());
+        stages(grants)
+    };
+    let prophet = read("prophet-of-kalistrade/prophet-of-kalistrade-dedication");
+    assert_eq!(prophet.len(), 1);
+    let rule = terms(&prophet[0].0);
+    assert_eq!(rule.trigger, Trigger::WithoutSlotCasting);
+    assert_eq!(rule.pool, Pool::Common);
+    assert_eq!(rule.learned_rank, Rank::Cantrip);
+    assert_eq!(rule.picks(), Some(2));
+    assert_eq!(rule.limit, Limit::None);
+    assert!(prophet[0].1.is_some());
+    let named = sources::source(&key("feats-srd:OGCb4N1RL0w6JkR8")).unwrap();
+    for target in ["spells-srd:Qw3fnUlaUbnn7ipC", "spells-srd:OhD2Z6rIGGD5ocZA"] {
+        let (choice, _) = named.member(&key(target)).unwrap();
+        assert_eq!(choice.trigger, Trigger::WithoutSlotCasting);
+        assert_eq!(choice.pool, Pool::Named);
+        assert_eq!(choice.picks(), Some(1));
+    }
+    let bloodrager = read("bloodrager/bloodrager-dedication");
+    assert_eq!(bloodrager.len(), 2);
+    for (spell, _) in bloodrager {
+        let rule = terms(&spell);
+        assert_eq!(rule.trigger, Trigger::Acquisition);
+        assert_eq!(rule.learned_rank, Rank::Cantrip);
+        assert_eq!(rule.pool, Pool::CommonOrAccess);
+        assert_eq!(rule.picks(), Some(2));
+        assert_eq!(rule.limit, Limit::MinimumSpellAttacks { count: 1 });
+        assert!(!spell.written.contains("New ranks"));
+    }
+    let mage = read("cathartic-mage/cathartic-mage-dedication");
+    assert_eq!(mage.len(), 12);
+    for tradition in [
+        SpellTradition::Arcane,
+        SpellTradition::Divine,
+        SpellTradition::Occult,
+        SpellTradition::Primal,
+    ] {
+        let mut branches = vec![];
+        for (spell, guard) in mage.iter().filter(|(s, _)| s.tradition == Some(tradition)) {
+            let rule = terms(spell);
+            assert!(guard.is_some());
+            assert_eq!(rule.limit, Limit::None);
+            assert_eq!(rule.pool, Pool::CommonOrAccess);
+            assert_eq!(rule.learned_rank, Rank::Cantrip);
+            assert_eq!(rule.picks(), Some(1));
+            branches.push((rule.trigger, rule.change, rule.origin, spell.mode.unwrap()));
+        }
+        assert_eq!(branches.len(), 3);
+        assert!(branches.contains(&(
+            Trigger::WithoutSlotCasting,
+            Change::Repertoire,
+            SpellOrigin::Archetype { tradition },
+            CastingMode::Repertoire
+        )));
+        for (mode, change) in [
+            (CastingMode::Prepared, Change::Preparation),
+            (CastingMode::Repertoire, Change::Repertoire),
+        ] {
+            assert!(branches.contains(&(
+                Trigger::PriorSlotCasting,
+                change,
+                SpellOrigin::PreviousCastingSource,
+                mode
+            )));
+        }
+    }
 }

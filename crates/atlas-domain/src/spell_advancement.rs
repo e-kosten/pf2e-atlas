@@ -53,11 +53,8 @@ pub enum SpellAdvancementEffect {
         count: u8,
     },
     /// At each new spell rank granted by the same archetype.
-    SpellbookAdditions {
-        count: u8,
-    },
-    RepertoireAdditions {
-        count: u8,
+    RankAdditions {
+        rule: crate::SpellRule,
     },
     SpellSlot {
         rank: u8,

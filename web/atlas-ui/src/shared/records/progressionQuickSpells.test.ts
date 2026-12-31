@@ -75,7 +75,25 @@ function rankOffer(rank: number, onward: number, provider = "Wizard Spellcasting
           level: null,
           mode: null,
           tradition: "arcane",
-          effect: { kind: "spellbook_additions", count: 2 },
+          effect: {
+            kind: "rule",
+            rule: {
+              limit: { kind: "none" },
+              pool: { kind: "common_or_access" },
+              origin: { kind: "class", tradition: "arcane" },
+              change: { kind: "book" },
+              amount: { kind: "choose", minimum: 2, maximum: 2, distinct: true },
+              cast_rank: { kind: "unspecified" },
+              learned_rank: rank
+                ? { kind: "through", maximum: rank }
+                : { kind: "cantrip" },
+              listed_rank: { kind: "unspecified" },
+              slot_rank: { kind: "unspecified" },
+              recipient: { kind: "caster" },
+              duration: { kind: "lasting" },
+              trigger: { kind: "level" },
+            },
+          },
         },
         graph: {
           rank,

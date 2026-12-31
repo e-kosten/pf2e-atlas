@@ -52,8 +52,9 @@ function triggeredSources(entries: Connection[], offers: readonly Offer[]) {
         JSON.stringify(condition) === JSON.stringify(spell.condition) &&
         (JSON.stringify(effect.value.value) === JSON.stringify(spell.source) ||
           (spell.source.effect.kind === "rule" &&
-            (effect.value.value.effect.kind === "spellbook_additions" ||
-              effect.value.value.effect.kind === "repertoire_additions") &&
+            effect.value.value.effect.kind === "rank_additions" &&
+            effect.value.value.effect.rule.change.kind ===
+              spell.source.effect.rule.change.kind &&
             effect.value.value.archetype === spell.source.archetype &&
             effect.value.value.mode === spell.source.mode &&
             effect.value.value.tradition === spell.source.tradition &&

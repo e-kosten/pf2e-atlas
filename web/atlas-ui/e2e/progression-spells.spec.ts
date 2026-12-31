@@ -258,7 +258,7 @@ test("a spell offer opens scoped Search and the graph shows only onward paths", 
     inspector
       .getByRole("region", { name: "Compare paths" })
       .getByRole("button", {
-        name: /^Compare Basic Wizard Spellcasting and Each time you gain a spell slot of a new rank/,
+        name: /^Compare Basic Wizard Spellcasting and Spellbook · Choose 2 rank-1 arcane spells$/,
       })
       .first(),
   ).toBeVisible();
@@ -1690,7 +1690,9 @@ for (const embedded of [false, true]) {
           .locator(".ant-select-dropdown:visible")
           .getByText(label, { exact: true })
           .click();
-        await expect(field).toContainText(label);
+        // A pending edit already shows the requested label with an ellipsis.
+        // Wait for the bound field before opening the next menu.
+        await expect(field.getByTitle(label, { exact: true })).toBeVisible();
       }
       await expect(eidolon).toBeVisible();
       await expect(details).toBeVisible();

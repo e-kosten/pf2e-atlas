@@ -226,6 +226,7 @@ pub(crate) fn summary(
                 Casting if rule.limit == RepertoireRequired => {
                     "Requires this spell in your repertoire · Use a spell slot".into()
                 }
+                Casting if rule.limit == Fervor => "During emotional fervor · Spend a slot of at least the spell’s rank and cast at that rank".into(),
                 Casting if rule.limit == SlotFreeChoice => "Choose one · Cast once per day without a slot".into(),
                 Casting if rule.limit == SlotFreeAlternative => "Cast at rank 8 instead · Shares the daily use".into(),
                 Casting if rule.limit == DailyCast => {
@@ -350,6 +351,7 @@ pub(crate) fn summary(
                     FocusGrant if rule.recipient == atlas_domain::SpellRecipient::Eidolon => {
                         "Eidolon casts · Shared focus pool".into()
                     }
+                    FervorFocus => "Focus spell · Only during emotional fervor".into(),
                     FocusGrant => "Focus spell".into(),
                     AccessibleFocusChoice => {
                         "Qi spell choice · Other accessible spells of this rank also qualify".into()

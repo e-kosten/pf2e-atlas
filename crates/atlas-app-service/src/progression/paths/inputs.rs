@@ -16,6 +16,7 @@ pub(in crate::progression) struct Question {
     limit: usize,
     pub(in crate::progression) values: BTreeMap<String, String>,
     origin: Option<String>,
+    pub(super) spell_input: Option<Box<atlas_app_model::ProgressionSpellInputView>>,
     restriction: Option<local::Restriction>,
     // A member repeated under another source is a different answer.
     bound_to: Option<String>,
@@ -29,6 +30,7 @@ impl Question {
             limit,
             values: BTreeMap::new(),
             origin: None,
+            spell_input: None,
             restriction: None,
             bound_to: None,
         }

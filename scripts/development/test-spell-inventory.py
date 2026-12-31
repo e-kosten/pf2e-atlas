@@ -45,6 +45,27 @@ class SpellInventory(unittest.TestCase):
     def snapshot(self, catalog=None):
         return audit.snapshot(self.db, self.root, catalog or {})
 
+    def test_order_magic_excludes_archetypes_and_prior_order_picks(self):
+        prompt = dict(key="ChoiceSet", flag="order", choices={
+            "filter": ["item:tag:druid-order", {"not": "item:tag:class-archetype"}]})
+        def order(name, tags):
+            text = f"<p><strong>Order Spell</strong> @UUID[{UUID}]</p>"
+            return {}, dict(name=name, system=dict(traits=dict(otherTags=tags), description=dict(value=text)))
+        owners = {
+            audit.ORDER_EXPLORER: ({}, dict(system=dict(rules=[prompt]))),
+            "classfeatures:Storm": order("Storm Order", ["druid-order"]),
+            "classfeatures:Excluded": order("Special Order", ["druid-order", "class-archetype"]),
+        }
+        issues = []
+        event, = audit.order_events(owners, {"Fireball": {SPELL}}, issues)
+        self.assertEqual(issues, [])
+        self.assertEqual(event["roster"], ["classfeatures:Storm"])
+        previous, excluded = event["conditions"]["value"]
+        self.assertEqual(previous["value"]["providers"], [audit.ORDER_EXPLORER])
+        self.assertEqual(excluded["kind"], "not")
+        self.assertEqual(excluded["value"]["value"]["providers"], [audit.ORDER_MAGIC])
+        self.assertEqual(excluded["value"]["value"]["value"], "storm-order")
+
     def test_spell_list_is_symbolic_and_checked_against_the_class(self):
         self.add(FEAT, "Spellcasting", "feat", {})
         grant = {"target": {"kind": "spell_list", "tradition": "primal"}, "operation": {"kind": "grant"}}

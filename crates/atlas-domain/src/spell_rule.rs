@@ -54,9 +54,13 @@ terms!(SpellPool {
     Common,
     CommonOrAccess,
     CommonOrLearned,
+    CommonOrLearnedOrAccess,
     Known,
     Prepared,
     AvailableSlots,
+    DeitySpells,
+    BondedApparition,
+    RedMantisSchool,
     ChosenSource,
     None
 });
@@ -117,7 +121,7 @@ terms!(SpellLimit {
     Muse, Composition, ProtectedCantrip, OncePerDayEach, AtWill,
     PerDay { count:u8 }, OncePerHour, PerWeek { count:u8 }, EveryTenMinutes, SingleUse,
     SharedDailyChoice, PreparedDailyChoice, PreparedCantripChoice, DailyChoice { picks:u8 }, FocusChoice,
-    RepertoireRequired, UnspecifiedFrequency, RepertoireChoice { picks:u8 }, RepertoireAddition, ApparitionAddition, DailyCast, SlotFreeChoice, SlotFreeAlternative, AccessibleFocusChoice,
+    RepertoireRequired, UnspecifiedFrequency, RepertoireChoice { picks:u8 }, RepertoireAddition, ApparitionAddition, DailyCast, SlotFreeChoice, SlotFreeAlternative, Fervor, FervorFocus, AccessibleFocusChoice,
     ExcludeHighest { count: u8 }, RankTen, OncePerRank, InterruptedRetainsOriginal,
     SameRankIncludingCantrip, ProtectedRepertoire { origin: ProtectedSpellOrigin }, DistinctRanks, BloodlineGiftPool, ConsciousMindGiftPool, MysteryGiftPool,
     PermanentSelfChoice { lower:SpellUse, higher:SpellUse }, SharedInnateChoice { daily:u8 },
@@ -125,7 +129,7 @@ terms!(SpellLimit {
     SignatureBattleForm { daily:u8 }, TwoPreparedOneCast, NoDuration, CriticalFailureAsFailure,
     TwoRanksBelow, QualificationOnly, SummonOrIncarnate, NoCost, Refocus, FocusCost { points:u8 }, SuccessfulCheckAndInstruction, RetryAfterLevelGain, PriorSelection,
     SignatureVersions, SameRankInputs { maximum_increase: u8 }, OneSlotOnly,
-    FocusCap { maximum: u8 }, RequiresAttunement, Creed, Channel, BothFonts, Combination, Reservoir, KnownVersion, MissingVersion, Halcyon, EvenLevel, Cold, SpellAttack, IllusionOrMental, PetSpell { hourly:bool }, MentalNotKnown { daily:u8, minutes:u8 }, InnateChoice, CovenChoice, ListOnly, RestrictedCast, Medic, FocusGrant,
+    FocusCap { maximum: u8 }, RequiresAttunement, Creed, Channel, BothFonts, Combination, Reservoir, KnownVersion, MissingVersion, Halcyon, EvenLevel, Cold, SpellAttack, MinimumSpellAttacks { count: u8 }, IllusionOrMental, PetSpell { hourly:bool }, MentalNotKnown { daily:u8, minutes:u8 }, InnateChoice, CovenChoice, ListOnly, RestrictedCast, Medic, FocusGrant,
     AncestryInnate, LizardfolkTradition, OtherTradition, AtMost, RetrainingOnly,
     MindOnly, FlexibleCollection, FixedCantrip, CantripChoice, Order, Conflux, StudiousSpell, Grave, Link, HexChoice, Hex, FamiliarChoice, Gift, Bloodline, AdvancedBloodline, GreaterBloodline, Dirge, Familiar, FeyGift, DestroyThrall,
     PrimaryApparition, PsiRecovery, AttunedSignature, MysteryGift, InitialRevelation,
@@ -199,7 +203,10 @@ impl SpellRule {
     pub fn is_list_pick(self) -> bool {
         matches!(
             self.pool,
-            SpellPool::Common | SpellPool::CommonOrAccess | SpellPool::CommonOrLearned
+            SpellPool::Common
+                | SpellPool::CommonOrAccess
+                | SpellPool::CommonOrLearned
+                | SpellPool::CommonOrLearnedOrAccess
         ) && self.picks().is_some()
             && matches!(
                 self.candidate_rank(),

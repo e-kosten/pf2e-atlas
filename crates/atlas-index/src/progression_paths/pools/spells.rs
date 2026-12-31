@@ -185,8 +185,8 @@ impl SqliteIndexReader {
     ) -> Result<Vec<PoolOffer>, IndexError> {
         let policy = admitted_pack("r", "?1");
         let filter = if providers.is_some() {
-            "AND (o.operation IN ('spellbook_additions','repertoire_additions') OR o.owner_record_id IN
-                (SELECT r.record_id FROM json_each(?2) k JOIN records r ON r.key=k.value))"
+            "AND o.owner_record_id IN
+                (SELECT r.record_id FROM json_each(?2) k JOIN records r ON r.key=k.value)"
         } else {
             ""
         };
@@ -198,7 +198,19 @@ impl SqliteIndexReader {
              {filter} AND {policy} ORDER BY r.name_lookup_key,r.key,o.ordinal");
         self.count_statement();
         let mut stmt = self.native()?.prepare_cached(&sql)?;
-        let providers_json = serde_json::to_string(&providers)?;
+        // A later tier may use an earlier learning rule. Read only its
+        // declared supplier, then keep that supplier's own slots out of
+        // this provider-specific projection.
+        let owners = providers.map(|keys| {
+            let mut owners = keys.clone();
+            owners.extend(
+                keys.iter()
+                    .filter_map(atlas_record::progression::SpellAdvancementPreparation::supplier)
+                    .cloned(),
+            );
+            owners
+        });
+        let providers_json = serde_json::to_string(&owners)?;
         let mut rows = stmt.query(params_from_iter(
             std::iter::once(packs).chain(providers.map(|_| providers_json.as_str())),
         ))?;
@@ -231,9 +243,7 @@ impl SqliteIndexReader {
             match change.as_ref() {
                 Advancement::Capability(c) if matches!(c.target, Capability::SpellList { .. }) => {}
                 Advancement::Spell(s) => match s.effect {
-                    Benefit::RepertoireAdditions { .. } | Benefit::SpellbookAdditions { .. }
-                        if s.archetype.is_some() =>
-                    {
+                    Benefit::RankAdditions { .. } if s.archetype.is_some() => {
                         additions.push((provider, s, &occurrence.condition));
                         continue;
                     }
@@ -245,6 +255,9 @@ impl SqliteIndexReader {
                     _ => continue,
                 },
                 _ => continue,
+            }
+            if providers.is_some_and(|p| !p.contains(&provider)) {
+                continue;
             }
             let spell = PoolSpell {
                 scheduled_level: change.scheduled_level(occurrence.timing),
@@ -486,22 +499,9 @@ impl List {
             offer.members = members;
             return Ok(());
         }
-        let mut candidates = if let Some(trigger) = &spell.trigger
-            && let Benefit::SpellSlot { rank, .. } = trigger.effect
-        {
-            let mut members = self.ranks.get(&rank).cloned().unwrap_or_default();
-            members.retain(|k| !self.cantrips.contains(k));
-            members
-        } else {
-            self.cantrips.clone()
-        };
+        let mut candidates = self.cantrips.clone();
         match benefit.effect {
-            Benefit::SpellbookCantrips { .. } | Benefit::SpellbookAdditions { .. } => {
-                candidates.retain(|k| self.common.contains(k))
-            }
-            Benefit::RepertoireAdditions { .. } => {
-                offer.conditional_members = candidates.difference(&self.common).cloned().collect()
-            }
+            Benefit::SpellbookCantrips { .. } => candidates.retain(|k| self.common.contains(k)),
             Benefit::RepertoireCantrips { .. } if benefit.archetype.is_some() => {
                 offer.conditional_members = candidates.difference(&self.common).cloned().collect()
             }

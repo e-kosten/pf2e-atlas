@@ -354,13 +354,20 @@ pub(super) fn collection(
             });
         let access_qualification = if let atlas_domain::SpellAdvancementEffect::Rule { rule } =
             source.effect
-            && (rule.pool == atlas_domain::SpellPool::CommonOrAccess
-                || rule.limit.includes_repertoire_gifts()
+            && (matches!(
+                rule.pool,
+                atlas_domain::SpellPool::CommonOrAccess
+                    | atlas_domain::SpellPool::CommonOrLearnedOrAccess
+            ) || rule.limit.includes_repertoire_gifts()
                 || rule.limit == atlas_domain::SpellLimit::FeyGift)
         {
             let mut clause = if let Some(source) = gift_source(rule.limit) {
                 format!(
                     "Choose common spells, spells granted by your {source}, or others you’ve learned or discovered."
+                )
+            } else if rule.pool == atlas_domain::SpellPool::CommonOrLearnedOrAccess {
+                String::from(
+                    "Choose common spells or others you’ve learned, discovered, or have access to.",
                 )
             } else if rule.pool == atlas_domain::SpellPool::CommonOrLearned {
                 String::from("Choose common spells or others you’ve learned or discovered.")

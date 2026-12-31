@@ -1316,6 +1316,28 @@ fn delayed_basic_benefits_keep_the_threshold_without_backdating_the_offer() {
         let list = atlas.graph(provider, None, Outgoing);
         let mut slots = 0;
         let mut signatures = 0;
+        let mut attacks = 0;
+        for link in ranked(&atlas, provider, Outgoing) {
+            let Some(spell) = link.step.as_ref().and_then(|s| s.spell.as_ref()) else {
+                continue;
+            };
+            let Some(summary) = spell.graph.as_ref().filter(|g| g.rank == 0) else {
+                continue;
+            };
+            let SpellAdvancementEffect::Rule { rule } = spell.source.effect else {
+                continue;
+            };
+            let attack = rule.limit == atlas_domain::SpellLimit::SpellAttack;
+            assert_eq!(
+                summary.details.iter().any(|s| s.contains("spell attack")),
+                attack
+            );
+            if rule.change == atlas_domain::SpellChange::Preparation {
+                assert!(summary.details.iter().any(|s| s.contains("in addition")));
+            }
+            attacks += usize::from(attack);
+        }
+        assert_eq!(attacks, traditions);
         for link in &list.links {
             let ProgressionPathAccessView::Relation(route) = &link.route else {
                 continue;

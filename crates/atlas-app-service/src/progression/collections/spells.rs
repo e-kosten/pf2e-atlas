@@ -42,12 +42,19 @@ pub(super) fn restriction(offer: &PoolOffer, member: &RecordKey) -> String {
             format!("Requires {names} as your {family}{alternative}.")
         };
     }
-    if matches!(offer.spell.as_ref().map(|s|&s.advancement),Some(Advancement::Spell(s)) if matches!(s.effect,Benefit::Rule {rule} if rule.pool==SpellPool::CommonOrAccess))
+    if let Some(spell) = &offer.spell
+        && let Advancement::Spell(source) = &spell.advancement
+        && let Benefit::Rule { rule } = source.effect
     {
-        "Requires access to this spell.".into()
-    } else {
-        "Requires learning or discovery.".into()
+        match rule.pool {
+            SpellPool::CommonOrAccess => return "Requires access to this spell.".into(),
+            SpellPool::CommonOrLearnedOrAccess => {
+                return "Requires learning, discovery, or access to this spell.".into();
+            }
+            _ => {}
+        }
     }
+    "Requires learning or discovery.".into()
 }
 
 pub(super) fn filter_note(count: usize, total: usize) -> String {
@@ -228,16 +235,6 @@ pub(in crate::progression) fn search_action(
                 rank == SpellRank::Cantrip,
                 rule.pool == SpellPool::Common,
                 rank,
-            )
-        }
-        Benefit::SpellbookAdditions { .. } | Benefit::RepertoireAdditions { .. } => {
-            let Benefit::SpellSlot { rank, .. } = spell.trigger.as_ref()?.effect else {
-                return None;
-            };
-            (
-                false,
-                matches!(source.effect, Benefit::SpellbookAdditions { .. }),
-                SpellRank::Exact { rank },
             )
         }
         _ => (

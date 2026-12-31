@@ -161,15 +161,20 @@ fn mixed_options_and_schedules_share_their_stored_decision() {
     assert_eq!(formula.len(), 1);
     assert_eq!(formula[0].grant.steps.len(), 4);
     let bard = grants("feats-srd:NSyzjkDdQU2A75mX");
-    assert_eq!(bard.len(), 2); // Repertoire rule plus one sourced schedule.
+    assert_eq!(bard.len(), 1); // The learning rule belongs to this schedule.
+    assert!(
+        matches!(&bard[0].grant.steps[0].effects[0], atlas_domain::Effect::Advancement(effect)
+        if matches!(effect.as_ref(), atlas_domain::Advancement::Spell(spell)
+            if matches!(spell.effect, atlas_domain::SpellAdvancementEffect::RankAdditions { rule } if rule.change == atlas_domain::SpellChange::Repertoire)))
+    );
     assert_eq!(
-        bard[1]
+        bard[0]
             .grant
             .steps
             .iter()
             .map(|s| s.effects.len())
             .collect::<Vec<_>>(),
-        [1, 2, 1]
+        [2, 2, 1]
     );
 }
 
@@ -273,6 +278,17 @@ fn contributed_decisions_are_atomic_in_every_direction() {
                 .read_outcome_paths(Some(owner), None, offset, 1)
                 .unwrap();
             let more = page.has_more;
+            // The first-focus benefit is a separate outcome, never a second cantrip decision.
+            if page.grants.is_empty() {
+                assert_eq!((owner, offset), (&psi, 1));
+                assert!(!more);
+                assert!(
+                    matches!(&page.entries[..], [entry] if matches!(&entry.outcome,
+                    atlas_domain::Effect::Advancement(a) if matches!(a.as_ref(),atlas_domain::Advancement::Spell(s)
+                        if matches!(s.effect, atlas_domain::SpellAdvancementEffect::Rule { rule } if rule.change == atlas_domain::SpellChange::FocusPool))))
+                );
+                break;
+            }
             assert_eq!(page.grants.len(), 1, "{owner}, offset {offset}");
             assert!(
                 seen.insert(*page.grants.keys().next().unwrap()),
@@ -373,4 +389,35 @@ fn contributed_decisions_are_atomic_in_every_direction() {
             .contributions
             .is_empty()
     );
+}
+
+#[test]
+#[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
+fn archetype_spell_benefit_facet_uses_the_declared_destination() {
+    let reader = open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
+    let mut roles = reader
+        .native()
+        .unwrap()
+        .prepare(
+            "SELECT DISTINCT o.spell_benefit FROM progression_outcomes o
+         JOIN records r ON r.record_id=o.owner_record_id
+         WHERE r.key=?1 AND o.spell_benefit IS NOT NULL ORDER BY o.spell_benefit",
+        )
+        .unwrap();
+    for (provider, expected) in [
+        ("feats-srd:nU5Pow4HMzoDHa8Z", &["capacity", "familiar"][..]),
+        ("feats-srd:EwXyc7vjIDpIDtc2", &["capacity", "dirge"]),
+        ("feats-srd:SHUfHzElHZPXJFiP", &["book", "capacity"]),
+        ("feats-srd:gc24C5CyWgqn1Lbl", &["capacity", "preparation"]),
+        ("feats-srd:l64p70oQ6a3AtMq9", &["capacity", "preparation"]),
+        ("feats-srd:rmmqfzs9XYR9XDok", &["capacity"]),
+        ("feats-srd:cppQZwnuoXqX8mgF", &["capacity"]),
+    ] {
+        let actual = roles
+            .query_map([provider], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(actual, expected, "{provider}");
+    }
 }

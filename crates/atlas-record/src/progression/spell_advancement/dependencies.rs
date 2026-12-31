@@ -12,6 +12,10 @@ pub enum SpellDependency {
     Eidolon,
     OtherTradition,
     AncestryInnate,
+    Preparation {
+        pool: atlas_domain::SpellPool,
+        candidates: &'static RecordKey,
+    },
     InitialDomain {
         rows: &'static [SpellDomain],
         alternate: bool,
@@ -41,6 +45,9 @@ impl super::SpellAdvancementPreparation {
             || row.path.as_ref().is_some_and(|p| p.uses_eidolon())
         {
             return Some(SpellDependency::Eidolon);
+        }
+        if let Some(choice) = row.path.as_ref().and_then(|p| p.preparation_source()) {
+            return Some(choice);
         }
         if row.roster_source.is_some() {
             return Some(SpellDependency::ChosenSchool {

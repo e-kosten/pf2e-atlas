@@ -56,7 +56,10 @@ pub(super) fn questions(
     let mut spell = Question::new(SPELL, "Innate spell from this source", 1);
     spell.bound_to = Some(selected.into());
     let member = answer(answers, SPELL).and_then(|k| RecordKey::parse(k).ok());
+    let mut condition = None;
+    let mut earlier = None;
     if let Some((route, grant)) = &prior.literal {
+        earlier = Some(Box::new(grant.clone()));
         let mut terms = grant.written.clone();
         let mut candidates = route.candidates.clone();
         if let Some(mut question) = local::question(reader, route)? {
@@ -67,6 +70,13 @@ pub(super) fn questions(
             candidates.retain(|candidate| rule.permits(candidate, branch));
             if let Some(name) = branch.first().and_then(|k| question.values.get(k)) {
                 terms.push_str(&format!(" {} · {name}", question.label));
+                condition = branch.first().map(|value| {
+                    Box::new(ActivationCondition::Test(GuardTest::PriorSelection {
+                        providers: vec![selected.into()],
+                        flag: question.key.clone(),
+                        value: value.clone(),
+                    }))
+                });
             }
             out.push(question);
         }
@@ -95,13 +105,28 @@ pub(super) fn questions(
             };
             active
         };
+        let witness = offer.spell.as_ref().ok_or_else(invalid)?;
+        let atlas_domain::Advancement::Spell(stage) = &witness.advancement else {
+            return Err(invalid());
+        };
+        earlier = Some(Box::new(stage.clone()));
+        condition = witness.condition.clone().map(Box::new);
         spell.records(reader, &offer.members)?;
         spell.origin = Some(source_notes(offer, member.as_ref()).join(" "));
     } else {
         spell.records(reader, &prior.receipts.keys().cloned().collect())?;
-        if let Some(Some(condition)) = member.as_ref().and_then(|k| prior.receipts.get(k)) {
-            spell.origin = Some(guard(condition)?);
+        if let Some(Some(test)) = member.as_ref().and_then(|k| prior.receipts.get(k)) {
+            spell.origin = Some(guard(test)?);
+            condition = Some(Box::new(test.clone()));
         }
+    }
+    if let Some(member) = member.filter(|key| spell.values.contains_key(&key.to_string())) {
+        spell.spell_input = Some(Box::new(ProgressionSpellInputView::AncestryInnate {
+            source: RecordKey::parse(selected).map_err(|_| invalid())?,
+            spell: member,
+            offer: earlier,
+            condition,
+        }));
     }
     if !spell.values.is_empty() {
         out.push(spell);
@@ -109,15 +134,10 @@ pub(super) fn questions(
     Ok(())
 }
 
-pub(super) fn bind(answers: &Answers, result: &mut Resolution) {
-    let selected_key = |name| RecordKey::parse(answer(answers, name)?).ok();
-    if let (Some(source), Some(spell)) = (selected_key(SOURCE), selected_key(SPELL)) {
-        result.contributions.spell_input =
-            Some(ProgressionSpellInputView::AncestryInnate { source, spell });
-        result.contributions.prior_spell_terms = result
-            .controls
-            .iter()
-            .find(|input| input.key == SPELL)
-            .and_then(|input| input.origin.clone());
+pub(super) fn bind(result: &mut Resolution) {
+    if let Some(spell) = result.controls.iter().find(|input| input.key == SPELL) {
+        if result.contributions.spell_input.is_some() {
+            result.contributions.prior_spell_terms = spell.origin.clone();
+        }
     }
 }

@@ -75,6 +75,7 @@ pub(in crate::progression) struct SourceRule {
     #[serde(default)]
     pub(super) written_names: BTreeMap<RecordKey, String>,
     pub(super) curriculum_source: Option<RecordKey>,
+    pub(super) order_explorer: Option<RecordKey>,
     pub(super) roster_source: Option<RecordKey>,
     #[serde(default)]
     pub(super) roster_includes: Vec<RecordKey>,
@@ -113,6 +114,7 @@ pub(in crate::progression) struct SourceRule {
     pub selector: Option<atlas_domain::ClassTraditionSource>,
     #[serde(default)]
     pub tradition_options: Vec<SpellTradition>,
+    pub(super) journal_branch: Option<JournalBranch>,
     pub branch: Option<String>,
     #[serde(default)]
     pub branches: Vec<String>,
@@ -127,6 +129,13 @@ pub(in crate::progression) struct SourceRule {
     pub printed_ranks: Vec<u8>,
     pub parent: Option<RecordKey>,
     pub unresolved: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct JournalBranch {
+    pub digest: String,
+    pub page: String,
+    pub producer: RecordKey,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -500,6 +509,11 @@ impl SourceRule {
         target: &RecordKey,
         limit: Limit,
     ) -> Option<ActivationCondition> {
+        if matches!(limit, Limit::CantripChoice | Limit::FixedCantrip)
+            && let Some(test) = self.path.as_ref().and_then(super::paths::Path::entry_guard)
+        {
+            return Some(ActivationCondition::Test(GuardTest::Capability { test }));
+        }
         if let Some(domain) = domains::member(target, limit) {
             let text = if let Some(prior) = &self.requirement {
                 format!("{} · {prior}", domain.slug)
@@ -517,7 +531,7 @@ impl SourceRule {
                 test: atlas_domain::CapabilityGuard::Restriction { text },
             }));
         }
-        if let Some(condition) = self.inherited_condition(target) {
+        if let Some(condition) = self.inherited_condition(provider, target) {
             return Some(condition);
         }
         let base = self.condition(limit);
@@ -545,6 +559,10 @@ impl SourceRule {
         provider: &RecordKey,
         target: &RecordKey,
     ) -> Option<ActivationCondition> {
+        let provider = self
+            .journal_branch
+            .as_ref()
+            .map_or(provider, |j| &j.producer);
         let flag = self.branch.as_ref()?;
         let index = self.spells.iter().position(|k| k == target)?;
         let at = index.checked_sub(self.spells.len().checked_sub(self.branches.len())?)?;
@@ -709,6 +727,7 @@ impl SourceRule {
                         Change::Casting
                     }
                     Limit::FocusGrant
+                    | Limit::FervorFocus
                     | Limit::FocusChoice
                     | Limit::AccessibleFocusChoice
                     | Limit::Grave
@@ -723,6 +742,7 @@ impl SourceRule {
                     Limit::Dirge => Change::Dirge,
                     Limit::Familiar => Change::Familiar,
                     Limit::DailyCast
+                    | Limit::Fervor
                     | Limit::SlotFreeChoice
                     | Limit::SlotFreeAlternative
                     | Limit::OnDeath => Change::Casting,
@@ -756,6 +776,7 @@ impl SourceRule {
                     {
                         Rank::Unspecified
                     }
+                    Limit::Fervor => Rank::SameAsReplaced,
                     Limit::RepertoireRequired => Rank::Unspecified,
                     Limit::FocusAccess
                     | Limit::ListOnly
@@ -788,22 +809,24 @@ impl SourceRule {
                     role
                 {
                     choose(picks)
-                } else if matches!(
-                    role,
-                    Limit::SlotFreeChoice
-                        | Limit::TemporaryRepertoire
-                        | Limit::CovenChoice
-                        | Limit::FrequencyChoice { .. }
-                        | Limit::InnateChoice
-                        | Limit::PetSpell { .. }
-                        | Limit::MythicInnateChoice { .. }
-                        | Limit::SharedInnateChoice { .. }
-                        | Limit::PreparedCantripChoice
-                        | Limit::PreparedDailyChoice
-                        | Limit::SharedDailyChoice
-                        | Limit::FocusChoice
-                        | Limit::AccessibleFocusChoice
-                ) {
+                } else if self.order_explorer.is_some()
+                    || matches!(
+                        role,
+                        Limit::SlotFreeChoice
+                            | Limit::TemporaryRepertoire
+                            | Limit::CovenChoice
+                            | Limit::FrequencyChoice { .. }
+                            | Limit::InnateChoice
+                            | Limit::PetSpell { .. }
+                            | Limit::MythicInnateChoice { .. }
+                            | Limit::SharedInnateChoice { .. }
+                            | Limit::PreparedCantripChoice
+                            | Limit::PreparedDailyChoice
+                            | Limit::SharedDailyChoice
+                            | Limit::FocusChoice
+                            | Limit::AccessibleFocusChoice
+                    )
+                {
                     choose(1)
                 } else if matches!(
                     change,
@@ -825,7 +848,7 @@ impl SourceRule {
                     Limit::TemporaryRepertoire => {
                         (Trigger::Cast, SpellDuration::UntilReusePreparationOrDay)
                     }
-                    Limit::OnDeath => (Trigger::Cast, SpellDuration::OneCast),
+                    Limit::Fervor | Limit::OnDeath => (Trigger::Cast, SpellDuration::OneCast),
                     Limit::TurnReplacement => (
                         Trigger::Substitution { minutes: 0 },
                         SpellDuration::UntilPreparation,
@@ -927,6 +950,10 @@ impl SourceRule {
                     trigger: match role {
                         Limit::Gift if level > 1 => Trigger::NewRank,
                         Limit::StudiousSpell => Trigger::Level,
+                        Limit::CantripChoice | Limit::FixedCantrip => self
+                            .path
+                            .as_ref()
+                            .map_or(Trigger::Acquisition, super::paths::Path::entry_trigger),
                         _ => Trigger::Acquisition,
                     },
                     cast_rank: if change == Change::Focus || printed == 0 {

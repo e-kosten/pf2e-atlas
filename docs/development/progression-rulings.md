@@ -88,3 +88,19 @@ ordinary repertoire additions. Magnum Opus gives two common rank-10
 spells and the table supplies one slot. A heightened version can have
 a lower printed rank. A signature designation changes which versions
 can be cast without another repertoire entry.
+
+## Dependent spell choices
+
+A selection shared by several suppliers has a single allowance. A spell
+listed by both a school and its branch still costs one pick. Later
+selections of a repeatable feat can have different eligible members.
+Reclaimant Plea offers six spells initially, eight on the second selection
+from level 14 and nine on the third from level 18. The rank-7 increase
+requires the third selection. Reaching level 18 alone does not grant it.
+
+Divine Access borrows a deity’s listed spells through a domain of the
+selected mystery. Preserve the original list rank and provider on each
+offer. The Oracle schedule supplies the earliest repertoire entry for a
+selected spell. A spell already granted by that mystery gives no extra
+selection. For a discrepancy between listed and printed rank, leave the
+timing unresolved unless another rule explains the difference.

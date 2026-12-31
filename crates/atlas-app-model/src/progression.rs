@@ -782,6 +782,10 @@ pub enum ProgressionOutcomeLayout {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProgressionSpellInputView {
+    PreparationSource {
+        source: atlas_domain::RecordKey,
+        pool: atlas_domain::SpellPool,
+    },
     OtherTradition {
         source: atlas_domain::RecordKey,
         spell: atlas_domain::RecordKey,
@@ -791,6 +795,13 @@ pub enum ProgressionSpellInputView {
     AncestryInnate {
         source: atlas_domain::RecordKey,
         spell: atlas_domain::RecordKey,
+        /// The provider can have several picks with the same member.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        offer: Option<Box<atlas_domain::SpellAdvancement>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        condition: Option<Box<atlas_domain::ActivationCondition>>,
     },
 }
 

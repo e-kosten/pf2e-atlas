@@ -3,6 +3,38 @@
 use super::*;
 
 pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), String> {
+    // Leaf and Cultivation both supply the same spell. The order, not
+    // the destination spell, is the answer excluded on a later selection.
+    let mut orders = BTreeMap::<RecordKey, Vec<RecordKey>>::new();
+    for (key, order) in rules
+        .iter()
+        .filter(|(_, r)| r.kind == Kind::Roster && r.roles.contains(&Limit::Order))
+    {
+        if order.roles != [Limit::Order]
+            || order.printed_ranks != [1]
+            || order.spells.len() != 1
+            || order.tradition != Some(SpellTradition::Primal)
+            || key.pack().as_str() != "classfeatures"
+        {
+            return Err(format!("Invalid initial order spell on {key}"));
+        }
+        orders
+            .entry(order.spells[0].clone())
+            .or_default()
+            .push(key.clone());
+    }
+    for (key, row) in rules
+        .iter_mut()
+        .filter(|(_, row)| row.order_explorer.is_some())
+    {
+        if row.kind != Kind::Benefit || !row.spells.is_empty() || orders.is_empty() {
+            return Err(format!("Invalid order spell roster on {key}"));
+        }
+        row.indirect.clone_from(&orders);
+        row.spells.extend(orders.keys().cloned());
+        row.roles = vec![Limit::Order; orders.len()];
+        row.printed_ranks = vec![1; orders.len()];
+    }
     // Access to a fixed curriculum does not grant the school’s own
     // spellbook picks, focus spells or additional slots.
     let dependencies: Vec<_> = rules
@@ -117,24 +149,43 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
 }
 
 impl SourceRule {
-    pub(super) fn inherited_condition(&self, target: &RecordKey) -> Option<ActivationCondition> {
-        let owner = self.roster_source.as_ref()?;
+    pub(super) fn inherited_condition(
+        &self,
+        provider: &RecordKey,
+        target: &RecordKey,
+    ) -> Option<ActivationCondition> {
         let witnesses = self.indirect.get(target)?;
-        if witnesses
-            .iter()
-            .any(|provider| !self.allowed_schools.contains(provider))
+        let owner = self
+            .order_explorer
+            .as_ref()
+            .or(self.roster_source.as_ref())?;
+        if self.order_explorer.is_none()
+            && witnesses
+                .iter()
+                .any(|provider| !self.allowed_schools.contains(provider))
         {
             return None;
         }
         let mut guards = witnesses
             .iter()
             .filter_map(|key| {
-                let value = source(key)?.name.to_ascii_lowercase();
-                Some(ActivationCondition::Test(GuardTest::PriorSelection {
-                    providers: vec![owner.to_string()],
-                    flag: "sin".to_owned(),
-                    value,
-                }))
+                let name = &source(key)?.name;
+                let selected = |by: &RecordKey, flag: &str, value: String| {
+                    ActivationCondition::Test(GuardTest::PriorSelection {
+                        providers: vec![by.to_string()],
+                        flag: flag.to_owned(),
+                        value,
+                    })
+                };
+                Some(if self.order_explorer.is_some() {
+                    let value = crate::source_record::foundry_slug(name);
+                    ActivationCondition::All(vec![
+                        selected(owner, "order", value.clone()),
+                        ActivationCondition::Not(Box::new(selected(provider, "order", value))),
+                    ])
+                } else {
+                    selected(owner, "sin", name.to_ascii_lowercase())
+                })
             })
             .collect::<Vec<_>>();
         if guards.len() == 1 {

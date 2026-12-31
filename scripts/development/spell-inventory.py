@@ -35,6 +35,8 @@ DEDICATION = "feats-srd:OW3W2vMARiojda7e"
 DEVELOPMENT = "feats-srd:HkbP5zbN2meRiP7w"
 PARALLEL = "feats-srd:KgD26HpSrKyciB8f"
 HARROWER = "feats-srd:0i4zOM1p0rFxnc5m"
+ORDER_EXPLORER = "feats-srd:9onf3uGvZRnNLPR6"
+ORDER_MAGIC = "feats-srd:oHdUwzUUblg3neCT"
 EXPANSION = "feats-srd:A7ofsoPva0UtjqrX"
 OTHERWORLDLY = "feats-srd:Pat4H0VbmApblZxc"
 PREFIX = "Compendium.pf2e.spells-srd."
@@ -240,6 +242,39 @@ def domain_events(owners, root, index, ranks, issues):
     return events
 
 
+def order_events(owners, index, issues):
+    """Read the explorer's filter and each eligible order's initial spell directly."""
+    rules = owners.get(ORDER_EXPLORER, ({}, {}))[1].get("system", {}).get("rules", [])
+    prompts = [r for r in rules if r.get("key") == "ChoiceSet" and r.get("flag") == "order"]
+    if len(prompts) != 1 or prompts[0].get("choices") != {
+        "filter": ["item:tag:druid-order", {"not": "item:tag:class-archetype"}]
+    }:
+        issues.append([ORDER_EXPLORER, "order_selector"])
+        return
+    choices = defaultdict(dict)
+    for key, (_, data) in sorted(owners.items()):
+        if not key.startswith("classfeatures:"):
+            continue
+        system = data["system"]
+        tags = system.get("traits", {}).get("otherTags", [])
+        if "druid-order" not in tags or "class-archetype" in tags:
+            continue
+        spells = [resolve(uuid, index) for p in BREAK.split(system["description"]["value"])
+                  if "<strong>Order Spell</strong>" in p for uuid in LINK.findall(p)]
+        if len(spells) != 1 or not spells[0]:
+            issues.append([key, "initial_order_spell"])
+            continue
+        choices[spells[0]][key] = data["name"].lower().replace(" ", "-")
+    for target, orders in sorted(choices.items()):
+        def prior(provider, value):
+            return dict(kind="test", value=dict(kind="prior_selection", providers=[provider],
+                                                 flag="order", value=value))
+        branches = [dict(kind="all", value=[prior(ORDER_EXPLORER, slug),
+                         dict(kind="not", value=prior(ORDER_MAGIC, slug))]) for slug in orders.values()]
+        yield dict(field=DESCRIPTION, target=target, proposed="order_magic", roster=list(orders),
+                   conditions=branches[0] if len(branches) == 1 else dict(kind="any", value=branches))
+
+
 def expected(owner, review, minds, system, index):
     if source := SPELL_SOURCES.get(owner):
         kind = source["kind"]
@@ -383,6 +418,16 @@ def psychic_guard(condition):
 def compatible(event, receipt):
     kind = event["proposed"]
     benefit = receipt["benefit"] or {}
+    if kind == "order_magic":
+        rule = benefit.get("rule", {})
+        return (receipt["target"] == event["target"] and receipt["role"] == "offer"
+                and receipt["field"] == DESCRIPTION and receipt["condition"] == event["conditions"]
+                and receipt["timing"] == dict(trigger="acquisition", earliest_level=4)
+                and benefit.get("kind") == "rule" and rule.get("change") == dict(kind="focus")
+                and rule.get("limit") == dict(kind="order")
+                and rule.get("origin") == dict(kind="class", tradition="primal")
+                and rule.get("listed_rank") == dict(kind="exact", rank=1)
+                and rule.get("amount") == dict(kind="choose", minimum=1, maximum=1, distinct=True))
     if kind == "learn_ritual":
         literal = event["literal"]
         guard = None
@@ -547,6 +592,8 @@ def snapshot(db, root, catalog):
                 structured.append(dict(field=f"/system/rules/{i}/uuid", authored=uuid,
                                        target=resolve(uuid, index)))
         events = list(expected(key, review, minds, system, index))
+        if key == ORDER_MAGIC:
+            events.extend(order_events(owners, index, issues))
         declaration = SPELL_SOURCES.get(key, {})
         if declaration.get("kind") == "domain":
             allowed = set(declaration.get("domains", []))
@@ -575,6 +622,22 @@ def snapshot(db, root, catalog):
                 structured.append({k: event[k] for k in ("target", "field", "authored")})
             elif name := declaration.get("written_names", {}).get(event["target"]):
                 text = unescape(re.sub(r"<[^>]+>", "", system["description"]["value"]))
+                if roster := declaration.get("journal_branch"):
+                    meta_j, journal = owners["journals:vx5FGEG34AxI2dow"]
+                    if sha256((root / meta_j["path"]).read_bytes()).hexdigest() != roster["digest"]:
+                        issues.append([key, "changed_journal"])
+                    page = next(page for page in journal["pages"] if page["_id"] == roster["page"])
+                    prompt = next(rule for rule in owners[roster["producer"]][1]["system"]["rules"]
+                                  if rule.get("flag") == declaration["branch"])
+                    choices = {c["value"]["option"]: c["value"]["label"] for c in prompt["choices"]}
+                    flag = declaration["branches"][declaration["spells"].index(event["target"])]
+                    sections = {re.sub("<[^>]+>", "", s.split("</h3>")[0]): s.split("<h2>")[0]
+                                for s in page["text"]["content"].split("<h3>")[1:]}
+                    text = sections[choices[flag]]
+                    links = [resolve(link, index) for link in LINK.findall(text)]
+                    column = 0 if event["proposed"] == "named_fervor" else 1
+                    if len(links) != 2 or links[column] != event["target"]:
+                        issues.append([key, flag, "wrong_journal_column"])
                 if name.casefold() not in text.casefold() or literal_names.get(name.casefold()) != {event["target"]}:
                     issues.append([key, event["target"], "wrong_literal_name"])
             elif event["target"] and not {"producer", "journal", "roster"}.intersection(event) and not any(
@@ -642,9 +705,10 @@ def check_tiers(records):
             supplier = path.get("supplier")
             if not supplier:
                 continue
-            role = "repertoire_additions" if grant["mode"] == "repertoire" else "spellbook_additions"
+            destination = "book" if path["track"] == "keepsake" else path["track"]
             producers = [row for kind, row, condition in published_effects(supplier)
-                         if role == kind and condition == guard and
+                         if kind == "rank_additions" and condition == guard and
+                         row["effect"]["rule"]["change"]["kind"] == destination and
                          all(grant[k] == row[k] for k in ("archetype", "mode", "tradition"))]
             if len(producers) != 1:
                 problems.append([owner, "slot_supplier", supplier, len(producers)])
@@ -688,6 +752,12 @@ def acceptance(report):
         problems.append(["review_counts", counts, expected_counts])
     if report["scanned"].get("class") != 29:
         problems.append(["class_count", report["scanned"].get("class")])
+    orders = {item["target"]: item["roster"] for owner, item in rows if owner == ORDER_MAGIC
+              and item["proposed"] == "order_magic"}
+    if (len(orders) != 8 or sum(map(len, orders.values())) != 9
+            or orders.get("spells-srd:ho1jSoYKrHUNnM90") != ["classfeatures:acqqlYmti8D9QJi0"]
+            or records.get(ORDER_EXPLORER, {}).get("receipts")):
+        problems.append([ORDER_MAGIC, "order_coverage"])
     for owner in BOUNDARIES:
         record = records.get(owner, {})
         if not record.get("leads") or any(row["role"] != "display_only" for row in record["receipts"]):

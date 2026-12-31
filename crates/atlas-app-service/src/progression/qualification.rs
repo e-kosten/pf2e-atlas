@@ -78,6 +78,9 @@ pub(super) fn project<'a, 'r>(
                 );
                 if receipt.receipt.spell.is_some() {
                     selection.named.insert(target.clone());
+                    if let Some(guard) = &receipt.condition {
+                        super::graph::prior_selection_keys(guard, &mut selection.named)?;
+                    }
                     if receipt.receipt.occurrence.is_some() {
                         passage(&description(&provider));
                     }
@@ -180,6 +183,19 @@ pub(super) fn project<'a, 'r>(
                     })) = &receipt.condition
                 {
                     route.notes.push(text.clone());
+                } else if receipt.receipt.spell.is_some()
+                    && let Some(guard) = &receipt.condition
+                    && matches!(
+                        guard,
+                        Expression::All(_)
+                            | Expression::Any(_)
+                            | Expression::Not(_)
+                            | Expression::Test(atlas_domain::GuardTest::PriorSelection { .. })
+                    )
+                    && predicate::text(guard, Timing::OnGrant).is_none()
+                    && let Some(text) = super::outcomes::condition(guard, &page.summaries)
+                {
+                    route.notes.push(format!("Available if {text}."));
                 }
                 route.award = Some(Box::new(award_view(
                     receipt,

@@ -23768,6 +23768,28 @@
         "oneOf": [
           {
             "properties": {
+              "kind": {
+                "enum": [
+                  "preparation_source"
+                ],
+                "type": "string"
+              },
+              "pool": {
+                "$ref": "#/components/schemas/SpellPool"
+              },
+              "source": {
+                "$ref": "#/components/schemas/RecordKey"
+              }
+            },
+            "required": [
+              "source",
+              "pool",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
               "cast_as": {
                 "$ref": "#/components/schemas/SpellTradition"
               },
@@ -23798,11 +23820,18 @@
           },
           {
             "properties": {
+              "condition": {
+                "$ref": "#/components/schemas/Condition"
+              },
               "kind": {
                 "enum": [
                   "ancestry_innate"
                 ],
                 "type": "string"
+              },
+              "offer": {
+                "$ref": "#/components/schemas/SpellAdvancement",
+                "description": "The provider can have several picks with the same member."
               },
               "source": {
                 "$ref": "#/components/schemas/RecordKey"
@@ -32862,40 +32891,18 @@
           {
             "description": "At each new spell rank granted by the same archetype.",
             "properties": {
-              "count": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
               "kind": {
                 "enum": [
-                  "spellbook_additions"
+                  "rank_additions"
                 ],
                 "type": "string"
+              },
+              "rule": {
+                "$ref": "#/components/schemas/SpellRule"
               }
             },
             "required": [
-              "count",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "count": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "kind": {
-                "enum": [
-                  "repertoire_additions"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "count",
+              "rule",
               "kind"
             ],
             "type": "object"
@@ -34578,6 +34585,34 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "fervor"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "fervor_focus"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "accessible_focus_choice"
                 ],
                 "type": "string"
@@ -35260,6 +35295,26 @@
               }
             },
             "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "minimum_spell_attacks"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
               "kind"
             ],
             "type": "object"
@@ -36649,6 +36704,20 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "common_or_learned_or_access"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "known"
                 ],
                 "type": "string"
@@ -36678,6 +36747,48 @@
               "kind": {
                 "enum": [
                   "available_slots"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "deity_spells"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "bonded_apparition"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "red_mantis_school"
                 ],
                 "type": "string"
               }

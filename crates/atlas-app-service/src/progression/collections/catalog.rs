@@ -321,8 +321,6 @@ impl Visit<'_> {
                     SpellAdvancementEffect::Rule { rule } => rule.picks().ok_or_else(invalid)?,
                     SpellAdvancementEffect::SpellbookCantrips { count }
                     | SpellAdvancementEffect::RepertoireCantrips { count }
-                    | SpellAdvancementEffect::RepertoireAdditions { count }
-                    | SpellAdvancementEffect::SpellbookAdditions { count }
                     | SpellAdvancementEffect::InnateCantrip { count, .. } => count,
                     _ => return Ok(vec![]),
                 };

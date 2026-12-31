@@ -48,6 +48,50 @@ fn rules(
 
 #[test]
 #[ignore = "requires pinned full index"]
+fn prior_preparation_sources_bind_only_the_archetypes_eligible_slots() {
+    use atlas_domain::{
+        SpellChange::{Capacity, Preparation},
+        SpellPool::{BondedApparition, DeitySpells},
+    };
+    let atlas = Atlas::open();
+    for (owner, change, pool) in [
+        ("feats-srd:gc24C5CyWgqn1Lbl", Preparation, DeitySpells),
+        ("feats-srd:l64p70oQ6a3AtMq9", Preparation, BondedApparition),
+        ("feats-srd:rmmqfzs9XYR9XDok", Capacity, BondedApparition),
+        ("feats-srd:5hFFM5TmhKYSQwtG", Preparation, BondedApparition),
+    ] {
+        let open = atlas.context(owner, None, None).unwrap();
+        let question = open
+            .controls
+            .iter()
+            .find(|q| q.key == "preparation-source")
+            .unwrap_or_else(|| panic!("missing preparation choice at {owner}"));
+        assert!(question.total > 1);
+        let option = question.options.first().unwrap();
+        let prior = atlas
+            .context(owner, None, Some((&question.key, Set, &option.key)))
+            .unwrap();
+        assert_eq!(
+            rules(&atlas, owner, prior.visit_scope.as_deref()),
+            [(
+                change,
+                Some(ProgressionSpellInputView::PreparationSource {
+                    source: RecordKey::parse(&option.key).unwrap(),
+                    pool,
+                })
+            )]
+        );
+        assert_eq!(rules(&atlas, owner, None), [(change, None)]);
+        assert!(
+            notes(&atlas, owner, prior.visit_scope.as_deref())
+                .iter()
+                .any(|s| s.contains(&option.title))
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires pinned full index"]
 fn eidolon_tradition_rebinds_the_spells_and_the_matching_skill() {
     let atlas = Atlas::open();
     let dragon = "classfeatures:JttI3raKFGG4C8up";
@@ -202,7 +246,9 @@ fn off_list_and_innate_selections_are_bound_to_the_exact_previous_source() {
             SpellChange::Repertoire,
             Some(ProgressionSpellInputView::AncestryInnate {
                 source: RecordKey::parse("heritages:gf2CfXocpIQgRsCY").unwrap(),
-                spell: RecordKey::parse("spells-srd:0zU8CPejjQFnhZFI").unwrap()
+                spell: RecordKey::parse("spells-srd:0zU8CPejjQFnhZFI").unwrap(),
+                offer: None,
+                condition: None
             })
         )]
     );
@@ -304,15 +350,11 @@ fn ancestry_feat_can_supply_a_chosen_innate_cantrip_without_awarding_its_pool() 
             .any(|s| s == "Add Ignition from Studious Magic to your repertoire."),
         "{display:?}"
     );
-    assert_eq!(
-        rules(&atlas, mage, selected.visit_scope.as_deref()),
-        [(
-            SpellChange::Repertoire,
-            Some(ProgressionSpellInputView::AncestryInnate {
-                source: RecordKey::parse(studious_magic).unwrap(),
-                spell: RecordKey::parse(ignition).unwrap()
-            })
-        )]
+    let selected_rules = rules(&atlas, mage, selected.visit_scope.as_deref());
+    assert!(
+        matches!(selected_rules.as_slice(), [(SpellChange::Repertoire, Some(
+        ProgressionSpellInputView::AncestryInnate { source, spell, offer:Some(_), .. }
+    ))] if source.to_string() == studious_magic && spell.to_string() == ignition)
     );
     for scope in [None, pool.visit_scope.as_deref()] {
         assert_eq!(

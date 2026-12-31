@@ -50,24 +50,6 @@ impl Terms {
             Benefit::SpellbookCantrips { count } => (0, Change::Book, count, true),
             Benefit::RepertoireCantrips { count } => (0, Change::Repertoire, count, false),
             Benefit::InnateCantrip { count, .. } => (0, Change::Innate, count, false),
-            Benefit::SpellbookAdditions { count } | Benefit::RepertoireAdditions { count } => {
-                let Benefit::SpellSlot { rank, .. } =
-                    spell.trigger.as_ref().ok_or_else(invalid)?.effect
-                else {
-                    return Err(invalid());
-                };
-                let book = matches!(s.effect, Benefit::SpellbookAdditions { .. });
-                (
-                    rank,
-                    if book {
-                        Change::Book
-                    } else {
-                        Change::Repertoire
-                    },
-                    count,
-                    book,
-                )
-            }
             _ => return Err(invalid()),
         };
         Ok(Self {
@@ -512,6 +494,27 @@ fn project(
                 }
         ) {
             details.push("Cast at will as an innate spell.".into());
+        }
+        if rank == 0
+            && spell.schedule_track.is_none()
+            && let Benefit::Rule { rule } = spell.source.effect
+        {
+            let restriction = match rule.limit {
+                SpellLimit::SpellAttack => {
+                    Some("The cantrip must require a spell attack roll.".to_owned())
+                }
+                SpellLimit::IllusionOrMental => {
+                    Some("Only illusion or mental cantrips qualify.".to_owned())
+                }
+                SpellLimit::MinimumSpellAttacks { count } => Some(format!(
+                    "At least {count} of your choices must require a spell attack roll."
+                )),
+                _ => None,
+            };
+            details.extend(restriction);
+            if rule.change == Change::Preparation {
+                details.push("Prepare it in addition to your usual cantrips each day.".into());
+            }
         }
         let group = match terms.change {
             Change::Book => "Spellbook",

@@ -27,15 +27,6 @@ enum Phase {
     Master,
     Breadth,
 }
-/// The entry point determines which casting history supplies a cantrip.
-/// Later tier feats grant ordinary spells, without the entry attack condition.
-#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-enum EntryCasting {
-    WithoutSlots,
-    AdditionalWhenCasting,
-}
-
 #[derive(Deserialize, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
 enum Gifts {
@@ -43,6 +34,24 @@ enum Gifts {
     Mystery,
 }
 
+/// Named preparation sources augment the ordinary list, or exclusively
+/// supply the extra slots granted by a restricted breadth feat.
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum Preparation {
+    Deity,
+    BondedApparition,
+    RedMantisSchool,
+}
+impl Preparation {
+    fn terms(self) -> (Pool, &'static str) {
+        match self {
+            Self::Deity => (Pool::DeitySpells, "your deity’s spells"),
+            Self::BondedApparition => (Pool::BondedApparition, "your bonded apparition’s spells"),
+            Self::RedMantisSchool => (Pool::RedMantisSchool, "Red Mantis school spells"),
+        }
+    }
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Path {
@@ -50,6 +59,7 @@ pub(super) struct Path {
     pub supplier: Option<RecordKey>,
     phase: Phase,
     gifts: Option<Gifts>,
+    preparation: Option<Preparation>,
     pub(super) initial_ability: Option<RecordKey>,
     track: Track,
     traditions: Vec<SpellTradition>,
@@ -57,11 +67,16 @@ pub(super) struct Path {
     restriction: Option<String>,
     #[serde(default)]
     lower: bool,
-    #[serde(default)]
-    common_only: bool,
+    learning: Option<Pool>,
     #[serde(default)]
     cold: bool,
-    entry_casting: Option<EntryCasting>,
+    cantrip_pool: Option<Pool>,
+    #[serde(default)]
+    requires_no_slots: bool,
+    #[serde(default)]
+    additional_when_casting: bool,
+    #[serde(default)]
+    requires_attack: bool,
     #[serde(default)]
     linked: bool,
     #[serde(default)]
@@ -70,6 +85,15 @@ pub(super) struct Path {
     extra_slots: bool,
 }
 impl Path {
+    pub(super) fn preparation_source(&'static self) -> Option<super::SpellDependency> {
+        let (pool, _) = self.preparation?.terms();
+        let candidates = match pool {
+            Pool::DeitySpells => &self.entry,
+            Pool::BondedApparition => sources::attunements().first()?.0,
+            _ => return None,
+        };
+        Some(super::SpellDependency::Preparation { pool, candidates })
+    }
     pub(super) fn uses_eidolon(&self) -> bool {
         self.selector == Some(atlas_domain::ClassTraditionSource::Eidolon)
     }
@@ -78,6 +102,37 @@ impl Path {
             [t] => Some(*t),
             _ => None,
         }
+    }
+    pub(super) fn entry_trigger(&self) -> Trigger {
+        if self.requires_no_slots {
+            Trigger::WithoutSlotCasting
+        } else {
+            Trigger::Acquisition
+        }
+    }
+    pub(super) fn entry_guard(&self) -> Option<Guard> {
+        self.requires_no_slots.then(|| Guard::Restriction {
+            text: "If you don’t already cast spells from spell slots.".into(),
+        })
+    }
+    fn default_pool(&self) -> Pool {
+        if self.track == Track::Repertoire {
+            Pool::CommonOrLearned
+        } else {
+            Pool::Common
+        }
+    }
+    fn learning_pool(&self) -> Pool {
+        self.learning.unwrap_or_else(|| {
+            if self.cold {
+                Pool::CommonOrAccess
+            } else {
+                self.default_pool()
+            }
+        })
+    }
+    fn learning_restriction(&self) -> Option<&str> {
+        self.restriction.as_deref()
     }
     fn grants_bloodline_options(&self) -> bool {
         self.selector == Some(atlas_domain::ClassTraditionSource::Bloodline)
@@ -159,7 +214,7 @@ impl Path {
             schedule = Some(tiers);
         }
         for &tradition in &self.traditions {
-            let guard = if self.entry_casting == Some(EntryCasting::WithoutSlots) {
+            let guard = if self.requires_no_slots && self.traditions.len() > 1 {
                 Some(Guard::Restriction {
                     text: format!(
                         "If you don’t already cast spells from spell slots and choose the {} tradition.",
@@ -167,14 +222,20 @@ impl Path {
                     ),
                 })
             } else {
-                self.guard(tradition)
+                self.entry_guard().or_else(|| self.guard(tradition))
             };
             let origin = SpellOrigin::Archetype { tradition };
             let mut stages = vec![];
             let mut add = |effect, at: Option<u8>, note: String| {
-                let written = match &self.restriction {
-                    Some(r) => format!("{note} {r}"),
-                    None => note,
+                let written = match &effect {
+                    Effect::RankAdditions { .. }
+                    | Effect::Rule { .. }
+                    | Effect::PrepareCantrips { .. }
+                        if let Some(text) = self.restriction.as_deref() =>
+                    {
+                        format!("{note} {text}")
+                    }
+                    _ => note,
                 };
                 let row = SpellAdvancement {
                     field: description().into(),
@@ -200,21 +261,13 @@ impl Path {
                 let count = self.cantrips;
                 if self.track != Track::Prepare {
                     let cantrip = SpellRule {
-                        trigger: if self.entry_casting == Some(EntryCasting::WithoutSlots) {
-                            Trigger::WithoutSlotCasting
-                        } else {
-                            Trigger::Acquisition
-                        },
-                        pool: if self.entry_casting.is_some() {
-                            Pool::CommonOrAccess
-                        } else if self.track == Track::Repertoire {
-                            Pool::CommonOrLearned
-                        } else {
-                            Pool::Common
-                        },
+                        trigger: self.entry_trigger(),
                         learned_rank: Rank::Cantrip,
-                        limit: if self.entry_casting.is_some() {
+                        pool: self.cantrip_pool.unwrap_or_else(|| self.default_pool()),
+                        limit: if self.requires_attack && count == 1 {
                             Limit::SpellAttack
+                        } else if self.requires_attack {
+                            Limit::MinimumSpellAttacks { count: 1 }
                         } else if self.grants_bloodline_options() {
                             Limit::BloodlineGiftPool
                         } else {
@@ -231,7 +284,7 @@ impl Path {
                     add(
                         Effect::Rule { rule: cantrip },
                         None,
-                        if self.entry_casting.is_some() {
+                        if cantrip.limit == Limit::SpellAttack {
                             format!(
                                 "Choose 1 {} cantrip requiring a spell attack roll for your {store}.",
                                 tradition.as_str()
@@ -243,10 +296,16 @@ impl Path {
                             } else {
                                 ""
                             };
-                            format!(
+                            let mut text = format!(
                                 "Choose {count} {rarity}{} {noun} for your {store}.",
                                 tradition.as_str()
-                            )
+                            );
+                            if let Limit::MinimumSpellAttacks { count } = cantrip.limit {
+                                text.push_str(&format!(
+                                    " At least {count} must require a spell attack roll."
+                                ));
+                            }
+                            text
                         },
                     );
                 }
@@ -263,6 +322,35 @@ impl Path {
                     );
                 }
             }
+            if matches!(self.phase, Phase::Entry | Phase::Basic)
+                && let Some((pool, source)) = self.preparation.map(Preparation::terms)
+            {
+                let entry = self.phase == Phase::Entry;
+                let rank = if entry {
+                    Rank::Cantrip
+                } else {
+                    Rank::EachAvailable
+                };
+                add(
+                    Effect::Rule {
+                        rule: SpellRule {
+                            pool,
+                            slot_rank: rank,
+                            trigger: Trigger::DailyPreparations,
+                            ..rule(origin, Change::Preparation)
+                        },
+                    },
+                    None,
+                    if entry {
+                        "Your bonded apparition’s cantrip is also available to prepare.".into()
+                    } else {
+                        format!(
+                            "You can also prepare {source} as {} spells in archetype slots of the appropriate rank.",
+                            tradition.as_str()
+                        )
+                    },
+                );
+            }
             if let Some((slots, ordinal)) = schedule {
                 if self.phase == Phase::Basic && self.supplier.as_ref() == Some(record.key()) {
                     let count = match self.track {
@@ -270,10 +358,29 @@ impl Path {
                         Track::Keepsake => 3,
                         _ => 2,
                     };
-                    let effect = if self.track == Track::Repertoire {
-                        Effect::RepertoireAdditions { count }
-                    } else {
-                        Effect::SpellbookAdditions { count }
+                    let effect = Effect::RankAdditions {
+                        rule: SpellRule {
+                            amount: choose(count),
+                            trigger: Trigger::NewRank,
+                            learned_rank: Rank::EachAvailable,
+                            slot_rank: Rank::EachAvailable,
+                            recipient: if self.track == Track::Familiar {
+                                atlas_domain::SpellRecipient::Familiar
+                            } else {
+                                atlas_domain::SpellRecipient::Caster
+                            },
+                            pool: self.learning_pool(),
+                            limit: if self.cold {
+                                Limit::Cold
+                            } else if self.track == Track::Keepsake {
+                                Limit::Keepsake
+                            } else if self.lower {
+                                Limit::AtMost
+                            } else {
+                                self.granted_options()
+                            },
+                            ..rule(origin, destination)
+                        },
                     };
                     add(
                         effect,
@@ -304,18 +411,37 @@ impl Path {
             }
             if self.phase == Phase::Breadth || self.extra_slots {
                 let except = if self.extra_slots { 0 } else { 2 };
-                add(
-                    Effect::SlotCapacity {
-                        increase: 1,
-                        except_highest_ranks: except,
-                    },
-                    None,
-                    if except == 0 {
-                        "One additional slot at every rank in this archetype.".into()
-                    } else {
-                        "One additional slot at each archetype rank except its two highest.".into()
-                    },
-                );
+                if let Some((pool, source)) = self.preparation.map(Preparation::terms) {
+                    add(
+                        Effect::Rule {
+                            rule: SpellRule {
+                                amount: atlas_domain::SpellAmount::Add { count: 1 },
+                                slot_rank: Rank::EachAvailable,
+                                limit: Limit::ExcludeHighest { count: except },
+                                pool,
+                                ..rule(origin, Change::Capacity)
+                            },
+                        },
+                        None,
+                        format!(
+                            "One additional slot at each archetype rank except its two highest. Prepare only {source} in these slots."
+                        ),
+                    );
+                } else {
+                    add(
+                        Effect::SlotCapacity {
+                            increase: 1,
+                            except_highest_ranks: except,
+                        },
+                        None,
+                        if except == 0 {
+                            "One additional slot at every rank in this archetype.".into()
+                        } else {
+                            "One additional slot at each archetype rank except its two highest."
+                                .into()
+                        },
+                    );
+                }
                 if self.track == Track::Repertoire && self.phase == Phase::Breadth {
                     add(
                         Effect::Rule {
@@ -336,9 +462,8 @@ impl Path {
             if !stages.is_empty() {
                 result.push(super::schedule(Some(level), stages));
             }
-            if self.entry_casting == Some(EntryCasting::AdditionalWhenCasting) {
+            if self.additional_when_casting {
                 // "One additional cantrip" belongs to the existing casting source.
-                // Only the dedication’s first cantrip requires an attack roll.
                 for (mode, change, casting, benefit) in [
                     (
                         CastingMode::Prepared,
@@ -419,18 +544,11 @@ impl SpellAdvancementPreparation {
         let Effect::SpellSlot { rank, .. } = slot.effect else {
             return None;
         };
-        let (change, count) = match (path.track, &addition.effect) {
-            (Track::Repertoire, Effect::RepertoireAdditions { count }) => {
-                (Change::Repertoire, *count)
-            }
-            (Track::Dirge, Effect::SpellbookAdditions { count }) => (Change::Dirge, *count),
-            (Track::Familiar, Effect::SpellbookAdditions { count }) => (Change::Familiar, *count),
-            (Track::Book | Track::Keepsake, Effect::SpellbookAdditions { count }) => {
-                (Change::Book, *count)
-            }
-            _ => return None,
+        let Effect::RankAdditions { rule: mut terms } = addition.effect else {
+            return None;
         };
-        let learned_rank = if path.track == Track::Keepsake {
+        let count = terms.picks()?;
+        let learned_rank = if terms.limit == Limit::Keepsake {
             Rank::Through {
                 maximum: match path.phase {
                     Phase::Basic => 1,
@@ -439,48 +557,21 @@ impl SpellAdvancementPreparation {
                     _ => return None,
                 },
             }
-        } else if path.lower {
+        } else if terms.limit == Limit::AtMost {
             Rank::Through { maximum: rank }
         } else {
             Rank::Exact { rank }
         };
         let mut row = addition.clone();
-        let terms = SpellRule {
-            learned_rank,
-            slot_rank: Rank::Exact { rank },
-            amount: choose(count),
-            recipient: if path.track == Track::Familiar {
-                atlas_domain::SpellRecipient::Familiar
-            } else {
-                atlas_domain::SpellRecipient::Caster
-            },
-            pool: if path.cold {
-                Pool::CommonOrAccess
-            } else if path.track == Track::Repertoire && !path.common_only {
-                Pool::CommonOrLearned
-            } else {
-                Pool::Common
-            },
-            limit: if path.cold {
-                Limit::Cold
-            } else {
-                path.granted_options()
-            },
-            trigger: Trigger::NewRank,
-            ..rule(
-                SpellOrigin::Archetype {
-                    tradition: row.tradition?,
-                },
-                change,
-            )
-        };
-        let store = match path.track {
-            Track::Repertoire => "repertoire",
-            Track::Dirge => "dirge",
-            Track::Familiar => "familiar",
-            Track::Keepsake => "keepsake",
-            Track::Book => "spellbook",
-            Track::Prepare => return None,
+        terms.learned_rank = learned_rank;
+        terms.slot_rank = Rank::Exact { rank };
+        let store = match terms.change {
+            Change::Repertoire => "repertoire",
+            Change::Dirge => "dirge",
+            Change::Familiar => "familiar",
+            Change::Book if terms.limit == Limit::Keepsake => "keepsake",
+            Change::Book => "spellbook",
+            _ => return None,
         };
         let rarity = if terms.pool == Pool::Common {
             "common "
@@ -495,9 +586,9 @@ impl SpellAdvancementPreparation {
         };
         let tradition = row.tradition?.as_str();
         row.written = format!("Add {count} {rarity}{tradition} {noun} {range} to your {store}.");
-        if path.track != Track::Familiar
+        if terms.change != Change::Familiar
             && !terms.limit.includes_repertoire_gifts()
-            && let Some(text) = &path.restriction
+            && let Some(text) = path.learning_restriction()
         {
             row.written.push(' ');
             row.written.push_str(text);

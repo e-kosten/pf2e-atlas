@@ -3,6 +3,7 @@
 use super::*;
 use atlas_record::progression::{SpellAdvancementPreparation as Preparation, SpellDependency};
 
+const PREPARATION: &str = "preparation-source";
 const DEITY: &str = "domain-deity";
 const MYSTERY: &str = "domain-mystery";
 const INITIAL: &str = "initial-domain";
@@ -51,6 +52,25 @@ pub(super) fn questions(
     out: &mut Vec<Question>,
 ) -> AppServiceResult<()> {
     match Preparation::dependency(owner) {
+        Some(SpellDependency::Preparation { pool, candidates }) => {
+            let (label, mode) = match pool {
+                atlas_domain::SpellPool::DeitySpells => {
+                    ("Deity from Cleric Dedication", Terms::Devotion)
+                }
+                atlas_domain::SpellPool::BondedApparition => ("Bonded apparition", Terms::Literal),
+                _ => return Err(invalid()),
+            };
+            if let Some(route) = reader
+                .catalog
+                .from_provider(candidates)
+                .find(|r| r.decision.mode == mode)
+                && !route.candidates.is_empty()
+            {
+                let mut question = Question::new(PREPARATION, label, 1);
+                question.records(reader, &route.candidates)?;
+                out.push(question);
+            }
+        }
         Some(SpellDependency::InitialDomain { alternate, .. }) => {
             let deities = reader
                 .catalog
@@ -190,6 +210,16 @@ pub(in crate::progression::paths) fn restrict(
         result.contributions.exclude_spell(key.clone());
     };
     match Preparation::dependency(owner) {
+        Some(SpellDependency::Preparation { pool, .. }) => {
+            if let Some(source) = answers
+                .get(PREPARATION)
+                .and_then(|v| v.first())
+                .and_then(|s| RecordKey::parse(s).ok())
+            {
+                result.contributions.spell_input =
+                    Some(ProgressionSpellInputView::PreparationSource { source, pool });
+            }
+        }
         Some(SpellDependency::InitialDomain { rows, alternate }) => {
             let Some(deity) = answers
                 .get(DEITY)

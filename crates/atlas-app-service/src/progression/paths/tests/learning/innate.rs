@@ -78,6 +78,11 @@ fn named_heritage_and_hag_options_require_their_own_prior_decisions() {
             .iter()
             .any(|n| n.contains("Sea hag") && n.contains("rank-4 occult innate spell"))
     );
+    let bound = rules(&atlas, MAGE, water.visit_scope.as_deref());
+    assert!(
+        matches!(bound.as_slice(), [(_, Some(ProgressionSpellInputView::AncestryInnate { condition:Some(test), .. }))] if
+        matches!(test.as_ref(), atlas_domain::ActivationCondition::Test(atlas_domain::GuardTest::PriorSelection {value,..}) if value == "sea"))
+    );
     let scope = water.visit_scope.unwrap();
     let changed = select(&atlas, Some(&scope), "mother-hag", "iron").unwrap();
     assert_eq!(changed.cleared, ["Water Walk"]);

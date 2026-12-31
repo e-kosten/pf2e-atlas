@@ -20,7 +20,7 @@ pub(crate) struct SelectorTerms {
 
 #[derive(Default)]
 pub(crate) struct SelectorPreparation {
-    decisions: Decisions,
+    pub(crate) decisions: Decisions,
     checked: BTreeMap<RecordKey, (Pool, u8)>,
 }
 

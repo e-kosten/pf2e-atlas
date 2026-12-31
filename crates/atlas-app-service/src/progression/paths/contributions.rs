@@ -275,10 +275,13 @@ impl Contributions {
     pub(in crate::progression) fn include_spell_input(&self, records: &mut BTreeSet<RecordKey>) {
         if let Some(input) = &self.spell_input {
             match input {
+                ProgressionSpellInputView::PreparationSource { source, .. } => {
+                    records.insert(source.clone());
+                }
                 ProgressionSpellInputView::OtherTradition { spell, .. } => {
                     records.insert(spell.clone());
                 }
-                ProgressionSpellInputView::AncestryInnate { spell, source } => {
+                ProgressionSpellInputView::AncestryInnate { spell, source, .. } => {
                     records.extend([spell.clone(), source.clone()]);
                 }
             }
@@ -299,6 +302,14 @@ impl Contributions {
         let SpellAdvancementEffect::Rule { rule } = spell.effect else {
             return None;
         };
+        if let ProgressionSpellInputView::PreparationSource { pool, .. } = binding {
+            return (*pool == rule.pool
+                && matches!(
+                    rule.change,
+                    atlas_domain::SpellChange::Preparation | atlas_domain::SpellChange::Capacity
+                ))
+            .then(|| binding.clone());
+        }
         matches!(
             (binding, rule.limit),
             (
