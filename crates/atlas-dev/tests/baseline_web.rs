@@ -10,6 +10,9 @@ fn startup_identifies_the_executable_actually_launched_for_each_selection() {
     let checkout = temporary.path().canonicalize().unwrap();
     assert!(
         Command::new("git")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", &checkout)
             .args(["init", "--quiet"])
             .arg(&checkout)
             .status()

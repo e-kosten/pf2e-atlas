@@ -242,6 +242,8 @@ mod tests {
         ];
         let (groups, variants) = blurb_candidates(&actors);
         assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].publication, "Book");
+        assert_eq!(groups[0].source_directory, "pack/chapter");
         assert_eq!(groups[0].descriptor, "kasesh triarch");
         assert_eq!(
             groups[0]

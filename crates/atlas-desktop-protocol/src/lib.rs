@@ -348,15 +348,28 @@ mod tests {
             target.path(),
             "/records/journals%3Aabcdefghijklmnop?at=1.Az_9-"
         );
+        let prefix = "pf2e-atlas://v1/record-selection/journals%3Aabcdefghijklmnop/";
+        assert_eq!(target.uri(), format!("{prefix}1.Az_9-"));
         assert_eq!(EntityLink::parse(&target.uri()), Ok(target));
+        let limit = "a".repeat(16_384 - 2);
+        assert!(EntityLink::parse(&format!("{prefix}1.{limit}")).is_ok());
+        assert!(EntityLink::parse(&format!("{prefix}1.{limit}a")).is_err());
         for invalid in ["1.", "2.token", "1.test?at=other", "1.test/else", "1.%2F"] {
             assert!(EntityLink::record_selection("journals:abcdefghijklmnop", invalid).is_err());
+            assert!(
+                EntityLink::parse(&format!("{prefix}{invalid}")).is_err(),
+                "{invalid}"
+            );
         }
     }
 
     #[test]
     fn exact_key_round_trip() {
         let target = EntityLink::from_key("record", "spells:100%2Fé/?#\\").unwrap();
+        assert_eq!(
+            target.uri(),
+            "pf2e-atlas://v1/record/spells%3A100%252F%C3%A9%2F%3F%23%5C"
+        );
         assert_eq!(EntityLink::parse(&target.uri()).unwrap(), target);
     }
 
@@ -405,6 +418,8 @@ mod tests {
             let target = EntityLink::from_key(kind, key).unwrap();
             assert_eq!(EntityLink::parse(&target.uri()).unwrap(), target);
             assert_eq!(target.path(), path);
+            let (_, encoded) = path.rsplit_once('/').unwrap();
+            assert_eq!(target.uri(), format!("pf2e-atlas://v1/{kind}/{encoded}"));
             assert_eq!(EntityLink::from_path(path), Some(target.clone()));
             assert_eq!(
                 EntityLink::from_path(&format!("{}/", path.replace("%3A", ":"))),
@@ -424,6 +439,9 @@ mod tests {
             "pf2e-atlas://v1/record/spells%3Aone?x",
             "pf2e-atlas://v1/record/spells%3Aone/extra",
             "pf2e-atlas://v1/record/spells%3A%zz",
+            "pf2e-atlas://v1/record/spells%3Aone%2",
+            "pf2e-atlas://v1/record/spells%3A%FF",
+            "pf2e-atlas://v1/record-selection/spells%3Aone",
             "pf2e-atlas://v1/record/spells%3A%00",
             "pf2e-atlas://v1/party/character_1234567890abcdef1234567890abcdef",
             "pf2e-atlas://v1/character/character_1234567890abcdef",
