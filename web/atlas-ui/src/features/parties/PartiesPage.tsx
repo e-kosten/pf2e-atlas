@@ -32,9 +32,25 @@ function NewParty({ onClose }: { onClose: () => void }) {
   const paused = useSavedWritesPaused();
   const inFlight = useRef<Promise<unknown> | null>(null);
   const committed = useRef(false);
+  const tab = useDesktopTab();
+  const { history } = useRouter();
+  useLayoutEffect(() => {
+    if (!tab) return;
+    // The party directory stays mounted between the index and individual rosters.
+    // Close only once a traversal actually leaves this page.
+    let pathname = history.location.pathname;
+    return history.subscribe(({ action, location }) => {
+      const changed = location.pathname !== pathname;
+      pathname = location.pathname;
+      if (changed && action.type !== "PUSH" && action.type !== "REPLACE")
+        setClosing(true);
+    });
+  }, [history, tab]);
   const dirty = () => !committed.current && Boolean(form.getFieldValue("name")?.trim());
-  const { blocker, waiting } = useDraftNavigation(dirty, () =>
-    committed.current ? null : inFlight.current,
+  const { blocker, waiting } = useDraftNavigation(
+    dirty,
+    () => (committed.current ? null : inFlight.current),
+    tab,
   );
   const save = useMutation({
     retry: false,
@@ -66,7 +82,7 @@ function NewParty({ onClose }: { onClose: () => void }) {
         okText="Create party"
         onOk={() => form.submit()}
         onCancel={close}
-        confirmDiscard={{ when: dirty, onDiscard: close }}
+        confirmDiscard={{ when: dirty, onDiscard: close, windowsHistory: "route" }}
         confirmLoading={save.isPending}
         closable={!save.isPending}
         keyboard={!save.isPending}
