@@ -623,7 +623,9 @@ mod tests {
             reason: atlas_domain::FacetUnavailableReason::TextContext,
         })
         .unwrap_err();
-        let message = error.to_string();
+        let error = error.into_app_error();
+        assert_eq!(error.code, AppErrorCode::InvalidRequest);
+        let message = error.message;
         assert!(
             message.contains("Omit the record-content query"),
             "{message}"
@@ -649,7 +651,10 @@ mod tests {
                 atlas_domain::SearchContentScope::All,
                 atlas_domain::SearchContentScope::Core,
             ] {
-                assert!(context_parts(context(text.clone(), Some(scope))).is_err());
+                let Err(error) = context_parts(context(text.clone(), Some(scope))) else {
+                    panic!("explicit scope accepted without text")
+                };
+                assert_eq!(error.into_app_error().code, AppErrorCode::InvalidRequest);
             }
         }
         assert_eq!(
@@ -733,7 +738,7 @@ mod tests {
                             search_content: None,
                             search_profile: None,
                             expected_artifact_generation: None,
-                            filter: Some(predicate),
+                            filter: Some(predicate.clone()),
                             text: None,
                         },
                         field_id: "kind".into(),
@@ -746,7 +751,12 @@ mod tests {
                 .into_app_error();
             assert_eq!(count_error.code, AppErrorCode::FilterInvalid);
             assert_eq!(
-                f.worker.discover_filter_editor(editor_request()).unwrap(),
+                f.worker
+                    .discover_filter_editor(DiscoverFilterEditorRequest {
+                        filter: Some(predicate),
+                        ..editor_request()
+                    })
+                    .unwrap(),
                 baseline,
             );
         }
@@ -797,7 +807,19 @@ mod tests {
             .iter()
             .find(|field| field.definition.id == "effect.duration.rounds")
             .unwrap();
-        assert_eq!(duration.unit_fields.len(), 4);
+        assert_eq!(
+            duration
+                .unit_fields
+                .iter()
+                .map(|f| (f.unit.as_str(), f.field_id.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("rounds", "effect.duration.rounds"),
+                ("minutes", "effect.duration.minutes"),
+                ("hours", "effect.duration.hours"),
+                ("days", "effect.duration.days")
+            ]
+        );
         assert_eq!(duration.label, "Duration");
     }
 
@@ -925,33 +947,36 @@ mod tests {
         use FilterOperandView::{List, Predicate, Range, Scalar, State};
         let f = fixture_worker();
         let editor = f.worker.discover_filter_editor(editor_request()).unwrap();
-        let actual: BTreeMap<_, _> = editor
-            .groups
-            .iter()
-            .flat_map(|group| &group.fields)
-            .flat_map(|field| &field.operators)
-            .map(|operator| (operator.operator.as_str(), operator.operand))
-            .collect();
-        assert_eq!(
-            actual,
-            BTreeMap::from([
-                ("eq", Scalar),
-                ("neq", Scalar),
-                ("lt", Scalar),
-                ("lte", Scalar),
-                ("gt", Scalar),
-                ("gte", Scalar),
-                ("includes", Scalar),
-                ("in", List),
-                ("includes_any", List),
-                ("includes_all", List),
-                ("excludes_any", List),
-                ("between", Range),
-                ("state", State),
-                ("exists", Predicate),
-            ])
-        );
-
+        let expected = BTreeMap::from([
+            ("eq", Scalar),
+            ("neq", Scalar),
+            ("lt", Scalar),
+            ("lte", Scalar),
+            ("gt", Scalar),
+            ("gte", Scalar),
+            ("includes", Scalar),
+            ("in", List),
+            ("includes_any", List),
+            ("includes_all", List),
+            ("excludes_any", List),
+            ("between", Range),
+            ("state", State),
+            ("exists", Predicate),
+        ]);
+        let mut seen = std::collections::BTreeSet::new();
+        for field in editor.groups.iter().flat_map(|group| &group.fields) {
+            for operator in &field.operators {
+                let name = operator.operator.as_str();
+                assert_eq!(
+                    expected.get(name),
+                    Some(&operator.operand),
+                    "{} {name}",
+                    field.definition.id
+                );
+                seen.insert(name);
+            }
+        }
+        assert_eq!(seen, expected.keys().copied().collect());
         let includes = |values| {
             serde_json::from_value::<QueryPredicate>(json!({
                 "kind":"set_match","field":"traits","op":"includes","values":values
