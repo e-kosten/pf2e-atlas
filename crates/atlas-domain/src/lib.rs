@@ -43,8 +43,9 @@ pub use progression::{
 };
 mod spell_rule;
 pub use spell_rule::{
-    SpellAmount, SpellChange, SpellDuration, SpellLimit, SpellOrigin, SpellPool, SpellRank,
-    SpellRecipient, SpellRule, SpellSelection, SpellTrigger,
+    ProtectedSpellOrigin, SpellAdmission, SpellAmount, SpellChange, SpellDomain, SpellDuration,
+    SpellLimit, SpellOccurrence, SpellOrigin, SpellPool, SpellRank, SpellRecipient, SpellRule,
+    SpellSelection, SpellTrigger, SpellUse,
 };
 mod spell_advancement;
 pub use spell_advancement::{SpellAdvancement, SpellAdvancementEffect, SpellScheduleEvidence};

@@ -17,8 +17,14 @@ use scraper::{Html, Selector};
 
 pub(super) mod sources;
 pub(super) const DECLARATIONS: &str = include_str!("spell_advancement/sources.json");
+pub(super) const DOMAINS: &str = include_str!("spell_advancement/domains.json");
+mod dependencies;
+mod domains;
+pub use dependencies::SpellDependency;
 mod benefits;
 mod paths;
+#[cfg(test)]
+mod regression;
 type Milestones = (&'static [(Option<u8>, u8)], u8);
 fn milestones(level: u8) -> Option<(&'static str, Milestones)> {
     match level {
@@ -71,6 +77,31 @@ impl SpellAdvancementPreparation {
         }
         Ok(())
     }
+    /// A literal decision may already be represented by its typed awards.
+    /// Match the entire allowance, never a partial member overlap.
+    pub fn covers_literal(
+        key: &RecordKey,
+        candidates: &std::collections::BTreeSet<RecordKey>,
+        picks: u8,
+    ) -> bool {
+        let Some(row) = sources::source(key) else {
+            return false;
+        };
+        row.kind == sources::Kind::Benefit
+            && !row.spells.is_empty()
+            && row.spells.len() == candidates.len()
+            && row.spells.iter().all(|spell| {
+                candidates.contains(spell)
+                    && row
+                        .member(spell)
+                        .is_some_and(|(rule, _)| rule.picks() == Some(picks))
+            })
+    }
+
+    pub fn shared_terms(key: &RecordKey) -> Option<&'static str> {
+        sources::source(key)?.shared_terms.as_deref()
+    }
+
     pub fn selection(
         key: &RecordKey,
         receipt: &atlas_domain::Receipt,
@@ -80,7 +111,25 @@ impl SpellAdvancementPreparation {
         };
         rule.picks()?;
         let row = sources::source(key)?;
+        let occurrences = if row.occurrences.is_empty() {
+            Vec::new()
+        } else {
+            let (_, first) = row.member(&receipt.target)?;
+            row.occurrences
+                .iter()
+                .copied()
+                .filter(|pick| pick.minimum_level >= first)
+                .collect()
+        };
         Some(atlas_domain::SpellSelection {
+            occurrences,
+            admission: None,
+            suppliers: row
+                .indirect
+                .get(&receipt.target)
+                .cloned()
+                .unwrap_or_default(),
+            domain: domains::member(&receipt.target, rule.limit).cloned(),
             owner: row.parent.clone().unwrap_or_else(|| key.clone()),
             extension: row.parent.as_ref().map(|_| key.clone()),
             field: receipt.field.clone(),
@@ -120,26 +169,52 @@ impl SpellAdvancementPreparation {
     }
     pub fn named(
         &self,
-        key: &RecordKey,
+        record: &SourceBackedRecord,
         hash: &str,
         links: &[super::ProficiencyLink],
-        receiver: impl Fn(&RecordKey, atlas_domain::SpellBenefit) -> bool,
+        receiver: impl Fn(&RecordKey, atlas_domain::SpellBenefit, Option<&str>) -> bool,
     ) -> Result<Vec<super::awards::Award>, String> {
+        let key = record.key();
         match sources::check(key, hash)? {
             None => Ok(vec![]),
-            Some(row) => row.awards(key, links, receiver),
+            Some(row) if row.kind == sources::Kind::Domain && !self.domains_verified => {
+                Err(format!("Missing or changed Domains journal for {key}"))
+            }
+            Some(row) => {
+                if !row.written_names.is_empty() {
+                    let html = super::access::description_text(record)
+                        .ok_or_else(|| format!("Missing spell evidence on {key}"))?;
+                    let text = Html::parse_fragment(html)
+                        .root_element()
+                        .text()
+                        .collect::<String>()
+                        .to_lowercase();
+                    if row
+                        .written_names
+                        .values()
+                        .any(|name| !text.contains(&name.to_lowercase()))
+                    {
+                        return Err(format!("Missing written spell name on {key}"));
+                    }
+                }
+                row.awards(key, links, |target, benefit| {
+                    receiver(
+                        target,
+                        benefit,
+                        row.written_names.get(target).map(String::as_str),
+                    )
+                })
+            }
         }
     }
 }
 const PAGE: &str = "DOc3Pf8wmVxanTIv";
 const JOURNAL_TEXT: &str = "/text/content";
-const WIZARD: &str = "oQ6EZRFXbHWCx08C";
-const BARD: &str = "dIH771mt4PcVTyAs";
-
 #[derive(Default)]
 pub struct SpellAdvancementPreparation {
     resolver: SourceReferenceIndex,
     journal: Option<PreparedSourceContent>,
+    domains_verified: bool,
 }
 
 fn prepared(
@@ -176,41 +251,6 @@ fn prepared(
     .ok()
 }
 
-#[derive(Clone, Copy)]
-enum Source {
-    Prepared,
-    Repertoire,
-    Innate,
-}
-
-impl Source {
-    fn row(self, effect: Effect, written: &str) -> SpellAdvancement {
-        let (id, tradition, mode) = match self {
-            Self::Prepared => (
-                Some(WIZARD),
-                SpellTradition::Arcane,
-                Some(CastingMode::Prepared),
-            ),
-            Self::Repertoire => (
-                Some(BARD),
-                SpellTradition::Occult,
-                Some(CastingMode::Repertoire),
-            ),
-            Self::Innate => (None, SpellTradition::Arcane, None),
-        };
-        SpellAdvancement {
-            field: description().into(),
-            archetype: id.and_then(|id| RecordKey::parse(&format!("feats-srd:{id}")).ok()),
-            level: None,
-            tradition: Some(tradition),
-            mode,
-            effect,
-            journal: None,
-            written: written.into(),
-        }
-    }
-}
-
 impl SpellAdvancementPreparation {
     /// Read just the owned text page used by the reviewed links. A duplicate
     /// page has no stable locator, so cannot silently win by source order.
@@ -225,6 +265,18 @@ impl SpellAdvancementPreparation {
             state.journal = prepared(record, vec![owner], JOURNAL_TEXT, &state.resolver);
         }
         state
+    }
+
+    pub fn observe_journal(&mut self, record: &SourceBackedRecord, hash: &str) {
+        if record.key().to_string() == ARCHETYPES_JOURNAL {
+            let state = Self::from_journal(record);
+            self.journal = state.journal;
+            self.resolver = state.resolver;
+        } else if let Ok(book) = domains::catalog()
+            && &book.journal == record.key()
+        {
+            self.domains_verified = hash == book.digest;
+        }
     }
 
     pub fn grants(&self, record: &SourceBackedRecord) -> (Vec<Grant>, Vec<SpellAdvancement>) {
@@ -273,120 +325,7 @@ impl SpellAdvancementPreparation {
         {
             return path.grants(self, record, level, mode);
         }
-        let origin = match reviewed.kind {
-            sources::Kind::PreparedArchetype => Source::Prepared,
-            sources::Kind::SpontaneousArchetype => Source::Repertoire,
-            sources::Kind::Otherworldly => Source::Innate,
-            _ => return Default::default(),
-        };
-        if !feat_facts(record).is_some_and(|(n, _, _, _)| n == level) {
-            return Default::default();
-        }
-        let Some(content) = prepared(record, vec![], description(), &self.resolver) else {
-            return Default::default();
-        };
-        let mut grants = Vec::new();
-        let mut unresolved = Vec::new();
-        let mut add = |effect, written: &str| {
-            if content.text.contains(written) {
-                grants.push(schedule(
-                    Some(level),
-                    vec![(Advancement::Spell(origin.row(effect, written)), None)],
-                ));
-            }
-        };
-        match (origin, level) {
-            (Source::Prepared, 2) => {
-                add(
-                    Effect::SpellbookCantrips { count: 4 },
-                    "gaining a spellbook with four common arcane cantrips of your choice",
-                );
-                add(
-                    Effect::PrepareCantrips { count: 2 },
-                    "You can prepare two cantrips each day from your spellbook.",
-                );
-            }
-            (Source::Repertoire, 2) => add(
-                Effect::RepertoireCantrips { count: 2 },
-                "You gain a spell repertoire with two common cantrips from the occult spell list or any other occult cantrips you've learned or discovered.",
-            ),
-            (Source::Prepared, 8) => add(
-                Effect::SlotCapacity {
-                    increase: 1,
-                    except_highest_ranks: 2,
-                },
-                "Increase the spell slots you gain from wizard archetype feats by 1 for each spell rank other than your two highest wizard spell slots.",
-            ),
-            (Source::Innate, _) => add(
-                Effect::InnateCantrip {
-                    count: 1,
-                    at_will: true,
-                },
-                "Choose one cantrip from the arcane spell list. You can cast this cantrip as an arcane innate spell at will. A cantrip is heightened to a spell rank equal to half your level rounded up.",
-            ),
-            _ => {
-                if level == 4 {
-                    match origin {
-                        Source::Prepared => add(
-                            Effect::SpellbookAdditions { count: 2 },
-                            "Each time you gain a spell slot of a new rank from the wizard archetype, add two common spells of that rank to your spellbook.",
-                        ),
-                        Source::Repertoire => add(
-                            Effect::RepertoireAdditions { count: 1 },
-                            "Each time you gain a spell slot of a new rank from the bard archetype, add a common occult spell of the appropriate rank, or another appropriate occult spell you learned or discovered, to your repertoire.",
-                        ),
-                        Source::Innate => return Default::default(),
-                    }
-                }
-                self.schedule(origin, level, &content, &mut grants, &mut unresolved);
-            }
-        }
-        (grants, unresolved)
-    }
-
-    fn schedule(
-        &self,
-        origin: Source,
-        level: u8,
-        content: &PreparedSourceContent,
-        grants: &mut Vec<Grant>,
-        unresolved: &mut Vec<SpellAdvancement>,
-    ) {
-        let Some((tier, (slots, signature))) = milestones(level) else {
-            return;
-        };
-        let heading = format!("{tier} Spellcasting Feat");
-        let grant = format!("You gain the {heading} benefits.");
-        if !content.text.starts_with(&grant) {
-            return;
-        }
-        let Some((evidence, paragraph)) = self.section(content, &heading) else {
-            unresolved.push(origin.row(Effect::UnresolvedSchedule, &grant));
-            return;
-        };
-        if !checked_schedule(level, &paragraph) {
-            let mut row = origin.row(Effect::UnresolvedSchedule, &grant);
-            row.journal = Some(evidence);
-            unresolved.push(row);
-            return;
-        }
-        let mut stages = vec![];
-        let mut append = |effect, level| {
-            let mut row = origin.row(effect, &paragraph);
-            row.level = level;
-            row.journal = Some(evidence.clone());
-            stages.push((Advancement::Spell(row), None));
-        };
-        for &(level, rank) in slots {
-            append(Effect::SpellSlot { rank, count: 1 }, level);
-        }
-        if matches!(origin, Source::Repertoire) {
-            append(
-                Effect::SignatureSpell { ordinal: signature },
-                if level == 4 { Some(6) } else { None },
-            );
-        }
-        grants.push(schedule(Some(level), stages));
+        Default::default()
     }
 
     fn section(
@@ -603,13 +542,25 @@ mod tests {
                 assert_eq!(row.mode, Some(mode));
                 assert_eq!(row.tradition, Some(tradition));
             }
+            let Effect::Rule { rule } = dedication[0].effect else {
+                panic!("typed dedication choice")
+            };
+            use atlas_domain::{SpellChange as Change, SpellPool as Pool, SpellRank as Rank};
+            assert_eq!(rule.learned_rank, Rank::Cantrip);
             if mode == CastingMode::Prepared {
-                assert_eq!(dedication[0].effect, Effect::SpellbookCantrips { count: 4 });
+                assert_eq!(
+                    (rule.change, rule.pool, rule.amount),
+                    (Change::Book, Pool::Common, sources::choose(4))
+                );
                 assert_eq!(dedication[1].effect, Effect::PrepareCantrips { count: 2 });
             } else {
                 assert_eq!(
-                    dedication[0].effect,
-                    Effect::RepertoireCantrips { count: 2 }
+                    (rule.change, rule.pool, rule.amount),
+                    (
+                        Change::Repertoire,
+                        Pool::CommonOrLearned,
+                        sources::choose(2)
+                    )
                 );
             }
             let mut slots = Vec::new();
@@ -667,15 +618,33 @@ mod tests {
                 assert_eq!(additions, [Effect::RepertoireAdditions { count: 1 }]);
             }
         }
-        let innate = rows("feats/ancestry/elf/level-1/otherworldly-magic");
-        assert_eq!(
-            innate[0].effect,
-            Effect::InnateCantrip {
-                count: 1,
-                at_will: true
-            }
+        let mut grants = vec![];
+        let mut notes = vec![];
+        prepared.benefits(
+            &record(
+                "feats-srd",
+                read("feats/ancestry/elf/level-1/otherworldly-magic"),
+            ),
+            None,
+            &mut grants,
+            &mut notes,
         );
-        assert_eq!(innate[0].mode, None);
-        assert_eq!(innate[0].archetype, None);
+        assert!(notes.is_empty());
+        let atlas_domain::Effect::Advancement(advancement) = &grants[0].steps[0].effects[0] else {
+            panic!()
+        };
+        let Advancement::Spell(innate) = advancement.as_ref() else {
+            panic!()
+        };
+        let Effect::Rule { rule } = innate.effect else {
+            panic!()
+        };
+        assert_eq!(rule.change, atlas_domain::SpellChange::Innate);
+        assert_eq!(rule.amount, sources::choose(1));
+        assert_eq!(rule.limit, atlas_domain::SpellLimit::AtWill);
+        assert_eq!(rule.cast_rank, atlas_domain::SpellRank::HalfLevelUp);
+        assert_eq!(innate.tradition, Some(SpellTradition::Arcane));
+        assert_eq!(innate.mode, None);
+        assert_eq!(innate.archetype, None);
     }
 }

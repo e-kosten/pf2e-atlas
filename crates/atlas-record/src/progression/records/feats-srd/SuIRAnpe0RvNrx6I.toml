@@ -1,0 +1,9 @@
+# Feast Planner
+owner = "feats-srd:SuIRAnpe0RvNrx6I"
+
+[spells]
+kind = "learn_ritual"
+level = 10
+description = "c41aef691068f309a29b880d5b3371040cef159b8e360e5762b7376031153c12"
+targets = ["spells-srd:yRf59eFtZ50cGlem"]
+restriction = "Prepare a lavish meal instead of drinks. Act as both primary and secondary caster."

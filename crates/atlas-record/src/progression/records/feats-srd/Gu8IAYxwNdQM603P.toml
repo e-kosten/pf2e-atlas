@@ -1,0 +1,10 @@
+# Read the Land
+owner = "feats-srd:Gu8IAYxwNdQM603P"
+
+[spells]
+kind = "learn_ritual"
+level = 12
+description = "2af9453e1e34a72a3d3de3cc4d7eb994f33e423aad35c6576c1a728453950de4"
+targets = ["spells-srd:7DN13ILADW2N9Z1t"]
+ritual_rule = 0
+restriction = "Learn Commune only if you do not already know it."

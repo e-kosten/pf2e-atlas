@@ -1,0 +1,9 @@
+# Awaken Others
+owner = "feats-srd:IsQEDgcyM10kyHTq"
+
+[spells]
+kind = "learn_ritual"
+level = 13
+description = "04bc58662b25bd644a2c3318bd023fa3578a76d726ff5e8dce7a68610ab2c0b0"
+targets = ["spells-srd:B4dDkYsHFo1H0CIF"]
+ritual_rule = 0

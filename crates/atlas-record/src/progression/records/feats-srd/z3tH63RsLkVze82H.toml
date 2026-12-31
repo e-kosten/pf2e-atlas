@@ -1,0 +1,9 @@
+# The Bitter Scholar's Promotion
+owner = "feats-srd:z3tH63RsLkVze82H"
+
+[spells]
+kind = "learn_ritual"
+level = 16
+description = "c559b8556360ef33e884f2aeb1795c07f2fb36b1cd39641b4838159c2209c771"
+targets = ["spells-srd:c3b6LdLlQDPngNIb"]
+restriction = "Create only gashadokuro, jiang-shi and shui gui."

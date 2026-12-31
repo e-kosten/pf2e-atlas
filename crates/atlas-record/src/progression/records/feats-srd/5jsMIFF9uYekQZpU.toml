@@ -1,0 +1,8 @@
+# Patron Reborn
+owner = "feats-srd:5jsMIFF9uYekQZpU"
+
+[spells]
+kind = "learn_ritual"
+level = 20
+description = "d48888b22d05ef332c4c01e4f8323044bf1f9df18225f2867efad82c1653a96a"
+targets = ["spells-srd:6dDtGIUerazSHIOu"]

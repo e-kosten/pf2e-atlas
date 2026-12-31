@@ -160,6 +160,20 @@ impl Advancement {
             Self::Spell(s) => &s.field,
         }
     }
+    /// A schedule keeps the source threshold, even when a later provider
+    /// prevents the benefit from appearing that early. Leave acquisition-only
+    /// entries unnumbered.
+    pub fn scheduled_level(&self, timing: crate::OutcomeTiming) -> Option<u8> {
+        match self {
+            Self::Spell(s) => s
+                .level
+                .map(|level| level.max(timing.earliest_level.unwrap_or_default())),
+            Self::Capability(c) if matches!(c.target, Capability::SpellList { .. }) => {
+                timing.earliest_level
+            }
+            Self::Capability(c) => c.level,
+        }
+    }
     pub fn level(&self) -> Option<u8> {
         match self {
             Self::Capability(c) => c.level,

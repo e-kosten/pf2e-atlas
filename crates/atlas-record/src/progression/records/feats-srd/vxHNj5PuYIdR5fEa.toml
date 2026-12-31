@@ -1,0 +1,8 @@
+# Rites of Liberation
+owner = "feats-srd:vxHNj5PuYIdR5fEa"
+
+[spells]
+kind = "learn_ritual"
+level = 14
+description = "9d0a7cfc1501d327ed9751c5d4fbf3fc4db111d0c51d5eccd796183e70cff2c3"
+targets = ["spells-srd:4ddJSjC9Zz5DX0oG"]

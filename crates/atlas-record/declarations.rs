@@ -515,15 +515,22 @@ impl types::admission::Spells {
     fn valid(&self, owner: &RecordKey) -> bool {
         use types::admission::SpellRule::*;
         let (pack, count) = match self.kind {
-            DevotionChoice => ("classfeatures", 3),
-            PsychicExpansion => ("feats-srd", 0),
-            Devotion | ArcaneSense | LearnRitual => ("feats-srd", 1),
+            DevotionChoice => ("classfeatures", 3..=3),
+            PsychicExpansion => ("feats-srd", 0..=0),
+            LearnRitual if self.ritual_rule.is_none() => ("feats-srd", 1..=2),
+            Devotion | ArcaneSense | LearnRitual => ("feats-srd", 1..=1),
         };
         self.description.len() == 64
             && self.description.bytes().all(|b| b.is_ascii_hexdigit())
             && (1..=20).contains(&self.level)
             && owner.pack().as_str() == pack
-            && self.targets.len() == count
+            && count.contains(&self.targets.len())
+            && (self.kind == LearnRitual
+                || (self.ritual_rule.is_none() && self.restriction.is_none()))
+            && self
+                .restriction
+                .as_ref()
+                .is_none_or(|s| !s.trim().is_empty())
             && if self.kind == DevotionChoice {
                 use atlas_domain::DivineFont;
                 self.requires_font.len() == 2
@@ -541,6 +548,6 @@ impl types::admission::Spells {
                 .targets
                 .iter()
                 .all(|k| k.pack().as_str() == "spells-srd")
-            && self.targets.iter().collect::<BTreeSet<_>>().len() == count
+            && self.targets.iter().collect::<BTreeSet<_>>().len() == self.targets.len()
     }
 }

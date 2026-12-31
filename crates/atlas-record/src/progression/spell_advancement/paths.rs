@@ -27,12 +27,30 @@ enum Phase {
     Master,
     Breadth,
 }
+/// The entry point determines which casting history supplies a cantrip.
+/// Later tier feats grant ordinary spells, without the entry attack condition.
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum EntryCasting {
+    WithoutSlots,
+    AdditionalWhenCasting,
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum Gifts {
+    ConsciousMind,
+    Mystery,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Path {
     pub entry: RecordKey,
     pub supplier: Option<RecordKey>,
     phase: Phase,
+    gifts: Option<Gifts>,
+    pub(super) initial_ability: Option<RecordKey>,
     track: Track,
     traditions: Vec<SpellTradition>,
     selector: Option<atlas_domain::ClassTraditionSource>,
@@ -43,8 +61,7 @@ pub(super) struct Path {
     common_only: bool,
     #[serde(default)]
     cold: bool,
-    #[serde(default)]
-    attack: bool,
+    entry_casting: Option<EntryCasting>,
     #[serde(default)]
     linked: bool,
     #[serde(default)]
@@ -53,10 +70,35 @@ pub(super) struct Path {
     extra_slots: bool,
 }
 impl Path {
+    pub(super) fn uses_eidolon(&self) -> bool {
+        self.selector == Some(atlas_domain::ClassTraditionSource::Eidolon)
+    }
     pub(super) fn fixed(&self) -> Option<SpellTradition> {
         match self.traditions.as_slice() {
             [t] => Some(*t),
             _ => None,
+        }
+    }
+    fn grants_bloodline_options(&self) -> bool {
+        self.selector == Some(atlas_domain::ClassTraditionSource::Bloodline)
+            && self.track == Track::Repertoire
+    }
+    fn granted_options(&self) -> Limit {
+        if self.grants_bloodline_options() {
+            return Limit::BloodlineGiftPool;
+        }
+        // Expert and master slots use the exact Basic feat's rule. An
+        // Oracle Dedication cantrip has no such mystery exception.
+        let gifts = self
+            .supplier
+            .as_ref()
+            .and_then(sources::source)
+            .and_then(|r| r.path.as_ref())
+            .and_then(|p| p.gifts);
+        match gifts {
+            Some(Gifts::ConsciousMind) => Limit::ConsciousMindGiftPool,
+            Some(Gifts::Mystery) => Limit::MysteryGiftPool,
+            None => Limit::None,
         }
     }
     fn tier_level(&self) -> Option<u8> {
@@ -117,7 +159,16 @@ impl Path {
             schedule = Some(tiers);
         }
         for &tradition in &self.traditions {
-            let guard = self.guard(tradition);
+            let guard = if self.entry_casting == Some(EntryCasting::WithoutSlots) {
+                Some(Guard::Restriction {
+                    text: format!(
+                        "If you don’t already cast spells from spell slots and choose the {} tradition.",
+                        tradition.as_str()
+                    ),
+                })
+            } else {
+                self.guard(tradition)
+            };
             let origin = SpellOrigin::Archetype { tradition };
             let mut stages = vec![];
             let mut add = |effect, at: Option<u8>, note: String| {
@@ -149,14 +200,23 @@ impl Path {
                 let count = self.cantrips;
                 if self.track != Track::Prepare {
                     let cantrip = SpellRule {
-                        pool: if self.track == Track::Repertoire {
+                        trigger: if self.entry_casting == Some(EntryCasting::WithoutSlots) {
+                            Trigger::WithoutSlotCasting
+                        } else {
+                            Trigger::Acquisition
+                        },
+                        pool: if self.entry_casting.is_some() {
+                            Pool::CommonOrAccess
+                        } else if self.track == Track::Repertoire {
                             Pool::CommonOrLearned
                         } else {
                             Pool::Common
                         },
                         learned_rank: Rank::Cantrip,
-                        limit: if self.attack {
+                        limit: if self.entry_casting.is_some() {
                             Limit::SpellAttack
+                        } else if self.grants_bloodline_options() {
+                            Limit::BloodlineGiftPool
                         } else {
                             Limit::None
                         },
@@ -171,10 +231,23 @@ impl Path {
                     add(
                         Effect::Rule { rule: cantrip },
                         None,
-                        format!(
-                            "Choose {count} {} cantrip(s) for your {store}.",
-                            tradition.as_str()
-                        ),
+                        if self.entry_casting.is_some() {
+                            format!(
+                                "Choose 1 {} cantrip requiring a spell attack roll for your {store}.",
+                                tradition.as_str()
+                            )
+                        } else {
+                            let noun = if count == 1 { "cantrip" } else { "cantrips" };
+                            let rarity = if cantrip.pool == Pool::Common {
+                                "common "
+                            } else {
+                                ""
+                            };
+                            format!(
+                                "Choose {count} {rarity}{} {noun} for your {store}.",
+                                tradition.as_str()
+                            )
+                        },
                     );
                 }
                 if self.track != Track::Repertoire {
@@ -182,7 +255,11 @@ impl Path {
                     add(
                         Effect::PrepareCantrips { count },
                         None,
-                        format!("Prepare {count} cantrip(s) each day."),
+                        if count == 1 {
+                            "Prepare 1 cantrip each day.".into()
+                        } else {
+                            format!("Prepare {count} cantrips each day.")
+                        },
                     );
                 }
             }
@@ -201,7 +278,10 @@ impl Path {
                     add(
                         effect,
                         None,
-                        format!("At each new slot rank add {count} spell(s) to your {store}."),
+                        format!(
+                            "At each new slot rank add {count} {} to your {store}.",
+                            if count == 1 { "spell" } else { "spells" }
+                        ),
                     );
                 }
                 for &(at, rank) in slots {
@@ -254,7 +334,62 @@ impl Path {
                 }
             }
             if !stages.is_empty() {
-                result.push(super::schedule(Some(level), stages))
+                result.push(super::schedule(Some(level), stages));
+            }
+            if self.entry_casting == Some(EntryCasting::AdditionalWhenCasting) {
+                // "One additional cantrip" belongs to the existing casting source.
+                // Only the dedication’s first cantrip requires an attack roll.
+                for (mode, change, casting, benefit) in [
+                    (
+                        CastingMode::Prepared,
+                        Change::Preparation,
+                        "prepare",
+                        "Prepare it in addition to your usual cantrips each day.",
+                    ),
+                    (
+                        CastingMode::Repertoire,
+                        Change::Repertoire,
+                        "spontaneously cast",
+                        "Add it to your repertoire.",
+                    ),
+                ] {
+                    let condition = Guard::Restriction {
+                        text: format!(
+                            "If you already {casting} {} spells using slots.",
+                            tradition.as_str()
+                        ),
+                    };
+                    let row = SpellAdvancement {
+                        field: description().into(),
+                        archetype: Some(self.entry.clone()),
+                        level: None,
+                        tradition: Some(tradition),
+                        mode: Some(mode),
+                        journal: None,
+                        effect: Effect::Rule {
+                            rule: SpellRule {
+                                trigger: Trigger::PriorSlotCasting,
+                                amount: choose(1),
+                                learned_rank: Rank::Cantrip,
+                                slot_rank: if mode == CastingMode::Prepared {
+                                    Rank::Cantrip
+                                } else {
+                                    Rank::Unspecified
+                                },
+                                pool: Pool::CommonOrAccess,
+                                ..rule(SpellOrigin::PreviousCastingSource, change)
+                            },
+                        },
+                        written: format!(
+                            "Learn 1 additional {} cantrip. {benefit}",
+                            tradition.as_str()
+                        ),
+                    };
+                    result.push(super::schedule(
+                        Some(level),
+                        vec![(Advancement::Spell(row), Some(condition))],
+                    ));
+                }
             }
         }
         (result, unresolved)
@@ -262,10 +397,8 @@ impl Path {
 }
 impl SpellAdvancementPreparation {
     pub fn prepares_from_book(entry: &RecordKey) -> bool {
-        sources::source(entry).is_some_and(|s| {
-            matches!(s.kind, sources::Kind::PreparedArchetype)
-                || s.path.as_ref().is_some_and(|p| p.track == Track::Book)
-        })
+        sources::source(entry)
+            .is_some_and(|s| s.path.as_ref().is_some_and(|p| p.track == Track::Book))
     }
 
     pub fn varies_by_tradition(key: &RecordKey) -> bool {
@@ -328,7 +461,11 @@ impl SpellAdvancementPreparation {
             } else {
                 Pool::Common
             },
-            limit: if path.cold { Limit::Cold } else { Limit::None },
+            limit: if path.cold {
+                Limit::Cold
+            } else {
+                path.granted_options()
+            },
             trigger: Trigger::NewRank,
             ..rule(
                 SpellOrigin::Archetype {
@@ -359,6 +496,7 @@ impl SpellAdvancementPreparation {
         let tradition = row.tradition?.as_str();
         row.written = format!("Add {count} {rarity}{tradition} {noun} {range} to your {store}.");
         if path.track != Track::Familiar
+            && !terms.limit.includes_repertoire_gifts()
             && let Some(text) = &path.restriction
         {
             row.written.push(' ');
@@ -367,11 +505,47 @@ impl SpellAdvancementPreparation {
         row.effect = Effect::Rule { rule: terms };
         Some(row)
     }
+    /// A summoner dedication omits the initial eidolon ability. Acquiring
+    /// it later can widen the same selection, never the slot or pick count.
+    pub fn fey_archetype_option(
+        provider: &RecordKey,
+        advancement: &Advancement,
+        condition: Option<&atlas_domain::ActivationCondition>,
+    ) -> Option<(
+        &'static RecordKey,
+        Advancement,
+        atlas_domain::ActivationCondition,
+    )> {
+        use atlas_domain::{ActivationCondition as When, GrantOption};
+        let Advancement::Spell(spell) = advancement else {
+            return None;
+        };
+        let Effect::Rule { mut rule } = spell.effect else {
+            return None;
+        };
+        if spell.tradition != Some(SpellTradition::Primal)
+            || spell.archetype.is_none()
+            || rule.change != Change::Repertoire
+            || !rule.is_list_pick()
+        {
+            return None;
+        }
+        let path = sources::source(Self::supplier(provider)?)?.path.as_ref()?;
+        if !path.uses_eidolon() {
+            return None;
+        }
+        let ability = path.initial_ability.as_ref()?;
+        let branch = When::All(vec![
+            condition?.clone(),
+            sources::guard(GrantOption::Feature, "fey-eidolon"),
+            sources::guard(GrantOption::Feat, "initial-eidolon-ability"),
+        ]);
+        let mut extended = spell.clone();
+        rule.limit = Limit::FeyGift;
+        extended.effect = Effect::Rule { rule };
+        Some((ability, Advancement::Spell(extended), branch))
+    }
     pub fn supplier(key: &RecordKey) -> Option<&'static RecordKey> {
-        let source = sources::source(key)?;
-        source
-            .supplier
-            .as_ref()
-            .or_else(|| source.path.as_ref()?.supplier.as_ref())
+        sources::source(key)?.path.as_ref()?.supplier.as_ref()
     }
 }

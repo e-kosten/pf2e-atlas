@@ -266,8 +266,13 @@ pub struct ReceiptReceiver {
 }
 
 impl ReceiptReceiver {
-    pub fn permits_spell(&self, benefit: atlas_domain::SpellBenefit) -> bool {
-        self.spell.as_ref().is_some_and(|s| s.permits(benefit))
+    pub fn permits_spell(
+        &self,
+        benefit: atlas_domain::SpellBenefit,
+        written_name: Option<&str>,
+    ) -> bool {
+        written_name.is_none_or(|name| self.name.eq_ignore_ascii_case(name))
+            && self.spell.as_ref().is_some_and(|s| s.permits(benefit))
     }
     pub fn from_source(rules: &RuleInputs<'_>) -> Option<Self> {
         let record = rules.record;

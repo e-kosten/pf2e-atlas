@@ -1,0 +1,9 @@
+# Undead Creator
+owner = "feats-srd:RDVkxam8T6khP1XX"
+
+[spells]
+kind = "learn_ritual"
+level = 2
+description = "7cc9f909469a83ae19ba9438569362faca072727b42942c0eca810e22ea4b06d"
+targets = ["spells-srd:c3b6LdLlQDPngNIb"]
+ritual_rule = 0

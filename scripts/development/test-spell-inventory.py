@@ -93,17 +93,25 @@ class SpellInventory(unittest.TestCase):
     def test_checked_declaration_joins_literal_once_and_detects_wording_changes(self):
         text = f"You learn the @UUID[{UUID}] ritual."
         self.add(FEAT, "Teaching", "feat", {
-            "description": {"value": text}, "rules": [{"key": "GrantItem", "uuid": UUID}]})
-        catalog = {FEAT: dict(kind="learn_ritual", targets=[SPELL],
+            "level": {"value": 2}, "description": {"value": text},
+            "rules": [{"key": "GrantItem", "uuid": UUID}]})
+        catalog = {FEAT: dict(kind="learn_ritual", targets=[SPELL], level=2, ritual_rule=0,
                               description=sha256(text.encode()).hexdigest())}
         effect = dict(kind="receive", value=dict(target=SPELL, field="/system/rules/0/uuid",
                       lane="fixed", role="automatic", spell=dict(kind="ritual")))
-        grant = dict(steps=[dict(timing={}, effects=[effect])])
+        grant = dict(steps=[dict(timing=dict(trigger="acquisition", earliest_level=2), effects=[effect])])
         self.db.execute("INSERT INTO record_progression SELECT record_id,1,?,NULL FROM records WHERE key=?",
                         (json.dumps(grant), FEAT))
-        row, = self.snapshot(catalog)["records"][FEAT]["reviewed"]
+        self.assertIn([FEAT, SPELL, "wrong_ritual_or_level"], self.snapshot(catalog)["issues"])
+        self.add(SPELL, "Fireball", "spell", {"level": {"value": 3}, "ritual": {}})
+        snapshot = self.snapshot(catalog)
+        self.assertNotIn([FEAT, SPELL, "wrong_ritual_or_level"], snapshot["issues"])
+        row, = snapshot["records"][FEAT]["reviewed"]
         self.assertEqual(row["structured_overlap"], ["/system/rules/0/uuid"])
         self.assertEqual(row["disposition"], "supported_grant")
+        catalog[FEAT]["ritual_rule"] = 1
+        row, = self.snapshot(catalog)["records"][FEAT]["reviewed"]
+        self.assertEqual(row["review"], "receipt_mismatch")
         catalog[FEAT]["description"] = "changed"
         self.assertIn([FEAT, audit.DESCRIPTION, "changed_reviewed_wording"], self.snapshot(catalog)["issues"])
 

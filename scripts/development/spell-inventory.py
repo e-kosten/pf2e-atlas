@@ -190,13 +190,11 @@ def published(db):
 # The exclusions and symbolic access cases are reviewed separately because they
 # should never generate a personal receipt to an individual spell.
 BOUNDARIES = {
-    "feats-srd:IsQEDgcyM10kyHTq": "Awaken Others keeps the display-only Awaken Animal reference.",
-    "feats-srd:Gu8IAYxwNdQM603P": "Read the Land keeps the display-only Commune reference.",
-    "feats-srd:RDVkxam8T6khP1XX": "Undead Creator keeps the display-only Create Undead reference.",
+    "feats-srd:JgM1DMPcceeHYhQ8": "Harrow Ritualist offers two choices, with Commune repeated. No fixed award.",
     "feats-srd:zAJY8rLvZjzOK0Mt": "Sin Reservoir grants a daily slot for a curriculum spell.",
 }
 OPEN = {
-    EXPANSION: "Psychic can add two occult repertoire cantrips.",
+    EXPANSION: "Two additional cantrips. Prepared capacity or repertoire depends on class and tradition.",
     OTHERWORLDLY: "One arcane innate cantrip at will, heightened with level.",
     "classfeatures:fEOj0eOBe34qYdAa": "Bard repertoire uses the occult tradition.",
     "classfeatures:gmnx7e1g08bppbqt": "Sorcerer repertoire uses the bloodline's tradition.",
@@ -208,9 +206,38 @@ PROVIDERS = {
 }
 MEANINGS = {
     "devotion": "Learn Lay on Hands as a divine devotion spell.",
-    "learn_ritual": "Learn Harrowing once, with both written and literal support.",
     "arcane_sense": "At will, arcane innate. Rank 1, then 3 at master Arcana and 4 at legendary.",
 }
+
+
+def domain_events(owners, root, index, ranks, issues):
+    """Resolve the two award columns independently from the admitted journal."""
+    book = json.loads((CATALOG.parent / "spell_advancement/domains.json").read_text())
+    journal = book["journal"]
+    if journal not in owners:
+        issues.append([journal, "missing_domain_journal"])
+        return {}
+    meta, data = owners[journal]
+    if sha256((root / meta["path"]).read_bytes()).hexdigest() != book["digest"]:
+        issues.append([journal, "changed_domain_journal"])
+    rows = []
+    events = defaultdict(list)
+    for page in data["pages"]:
+        content = page["text"]["content"].split("<hr", 1)[0]
+        keys = [resolve(link, index) for link in LINK.findall(content)]
+        if [ranks.get(key) for key in keys] != [1, 4]:
+            issues.append([journal, page["_id"], "invalid_domain_columns"])
+            continue
+        slug = page["name"].removesuffix(" Domain").lower()
+        rows.append(dict(page=page["_id"], slug=slug, initial=keys[0], advanced=keys[1]))
+        for key, rank, level, limit in zip((keys[0], keys[0], keys[1]), (1, 1, 4), (1, 4, 8),
+                                            ("domain_spell", "alternate_domain", "advanced_domain")):
+            events[limit].append(dict(field=f"/pages/{page['_id']}/text/content", target=key,
+                                      proposed="domain", listed=rank, limit=limit, level=level,
+                                      journal=journal, conditions=slug))
+    if sorted(rows, key=lambda r: r["slug"]) != book["domains"]:
+        issues.append([journal, "wrong_domain_pairs"])
+    return events
 
 
 def expected(owner, review, minds, system, index):
@@ -220,11 +247,36 @@ def expected(owner, review, minds, system, index):
             for target in choices:
                 yield dict(field=DESCRIPTION, target=target, proposed="book", listed=rank,
                            picks=2 if rank == 1 else 1, level=max(1, 2 * rank - 1), conditions=kind)
+        if school := source.get("curriculum_source"):
+            for rank, choices in enumerate(SPELL_SOURCES[school]["curriculum"]):
+                for spell in choices:
+                    yield dict(field=DESCRIPTION, target=spell, proposed="named_curriculum_access",
+                               conditions=kind, level=source["threshold"], listed=rank,
+                               limit=dict(kind="curriculum_access"), roster=school)
+        if roster := source.get("roster_source"):
+            base = SPELL_SOURCES[roster]
+            limit = source["roles"][0]
+            inherited = {} if roster == owner else dict(zip(base["spells"], base["printed_ranks"]))
+            for provider in source.get("roster_includes", []):
+                prior = SPELL_SOURCES[provider]
+                inherited.update(zip(prior["spells"], prior["printed_ranks"]))
+            for school in base["allowed_schools"]:
+                for rank, choices in enumerate(SPELL_SOURCES[school]["curriculum"]):
+                    if rank <= limit["school_maximum"]:
+                        for spell in choices:
+                            if inherited.setdefault(spell, rank) != rank:
+                                raise ValueError(f"Inconsistent curriculum rank for {spell}")
+            for spell, rank in sorted(inherited.items()):
+                yield dict(field=DESCRIPTION, target=spell, proposed="named_mythic_innate_choice",
+                           conditions=kind, level=source["threshold"], listed=rank,
+                           limit=limit, roster=roster)
         for number, target in enumerate(source.get("spells", [])):
             if roles := source.get("roles"):
                 role = roles[number]["kind"]
                 member = source.get("members", {}).get(target, {})
                 level = member.get("level", source.get("threshold", 1))
+                if source.get("benefit_duration") == dict(kind="while_equipped"):
+                    level = None
                 if role == "creed" and number >= 4:
                     level = 10 if number < 6 else 14
                 if role == "gift":
@@ -263,6 +315,13 @@ def expected(owner, review, minds, system, index):
     if not review:
         return
     kind = review["kind"]
+    if kind == "learn_ritual":
+        literal = review.get("ritual_rule")
+        for target in review["targets"]:
+            yield dict(field=DESCRIPTION, target=target, proposed=kind, level=review["level"],
+                       literal=f"/system/rules/{literal}/uuid" if literal is not None else None,
+                       restriction=review.get("restriction"),
+                       conditions=review.get("restriction", "Learn the named ritual."))
     if kind == "devotion_choice":
         for target in review["targets"]:
             font = review.get("requires_font", {}).get(target)
@@ -294,6 +353,29 @@ def expected(owner, review, minds, system, index):
                            scope=scope, proposed="psi_cantrip", role="surface", conditions=condition)
 
 
+def expansion_branches(pools):
+    """Four prepared classes share one capacity effect. Count each tradition separately."""
+    def option(name):
+        return dict(kind="test", value=dict(kind="option", family="class", value=name, producer=None))
+
+    branches = [(option("bard"), "occult"), (option("oracle"), "divine")]
+    for tradition in ("arcane", "divine", "occult", "primal"):
+        test = dict(class_tradition=dict(source="bloodline", tradition=tradition))
+        bloodline = dict(kind="test", value=dict(kind="capability", test=test))
+        branches.append((dict(kind="all", value=[option("sorcerer"), bloodline]), tradition))
+    prepared = [option(name) for name in ("cleric", "magus", "witch", "wizard")]
+    branches.append((dict(kind="any", value=prepared), None))
+    for guard, tradition in branches:
+        matches = [p["grant"] for p in pools if p.get("condition") == guard]
+        if len(matches) != 1 or matches[0].get("tradition") != tradition:
+            return False
+        rule = matches[0]["effect"].get("rule", {})
+        amount = dict(kind="choose", minimum=2, maximum=2, distinct=True) if tradition else dict(kind="add", count=2)
+        if rule.get("change") != dict(kind="repertoire" if tradition else "capacity") or rule.get("amount") != amount:
+            return False
+    return len(pools) == len(branches) + 1 and sum(psychic_guard(p["condition"]) for p in pools) == 1
+
+
 def psychic_guard(condition):
     return condition == dict(kind="test", value=dict(kind="option", family="class", value="psychic", producer=None))
 
@@ -301,13 +383,34 @@ def psychic_guard(condition):
 def compatible(event, receipt):
     kind = event["proposed"]
     benefit = receipt["benefit"] or {}
+    if kind == "learn_ritual":
+        literal = event["literal"]
+        guard = None
+        if event["restriction"]:
+            guard = dict(kind="test", value=dict(kind="capability", test=dict(
+                restriction=dict(text=event["restriction"]))))
+        return (receipt["target"] == event["target"] and benefit == dict(kind="ritual")
+                and receipt["timing"] == dict(trigger="acquisition", earliest_level=event["level"])
+                and receipt["role"] == "automatic" and receipt["lane"] == "fixed"
+                and receipt["condition"] == guard and receipt["field"] == (literal or DESCRIPTION)
+                and event["structured_overlap"] == ([literal] if literal else []))
+    if kind == "domain":
+        rule = benefit.get("rule", {})
+        return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
+                and receipt["role"] == "offer" and benefit.get("kind") == "rule"
+                and receipt["timing"].get("earliest_level") == event["level"]
+                and rule.get("listed_rank") == dict(kind="exact", rank=event["listed"])
+                and rule.get("limit") == dict(kind=event["limit"])
+                and rule.get("change") == dict(kind="focus")
+                and rule.get("amount") == dict(kind="choose", minimum=1, maximum=1, distinct=True)
+                and event["conditions"] in str(receipt["condition"]))
     if kind.startswith("named_"):
         rule = benefit.get("rule", {})
         role = kind.removeprefix("named_")
         listed = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")
         return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
-                and receipt["timing"]["earliest_level"] == event["level"]
-                and receipt["role"] == ("offer" if role.endswith("_choice") else "automatic")
+                and receipt["timing"].get("earliest_level") == event["level"]
+                and receipt["role"] == ("offer" if role in ("pet_spell", "daily_roll", "temporary_repertoire") or (role.endswith("_choice") and role != "permanent_self_choice") else "automatic")
                 and benefit.get("kind") == "rule" and rule.get("listed_rank") == listed
                 and rule.get("limit") == event["limit"]
                 and all(event.get(field) is None or event[field] == rule.get(field)
@@ -319,7 +422,7 @@ def compatible(event, receipt):
         rule = benefit.get("rule", {})
         listed = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")
         return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
-                and receipt["timing"]["earliest_level"] == event["level"]
+                and receipt["timing"].get("earliest_level") == event["level"]
                 and receipt["role"] == "automatic" and benefit.get("kind") == "rule"
                 and rule.get("listed_rank") == listed
                 and rule.get("duration", {}).get("kind") ==
@@ -335,11 +438,11 @@ def compatible(event, receipt):
         ):
             return False
         return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
-                and receipt["timing"]["earliest_level"] == event["level"]
+                and receipt["timing"].get("earliest_level") == event["level"]
                 and receipt["role"] == ("offer" if kind == "book" else "automatic")
                 and benefit.get("kind") == "rule"
                 and rule.get("change", {}).get("kind") == kind.removeprefix("muse_"))
-    category = {"arcane_sense": "arcane_innate_at_will", "learn_ritual": "ritual",
+    category = {"arcane_sense": "arcane_innate_at_will",
                 "devotion_choice": "devotion"}.get(kind, kind)
     offered = kind in ("cleric_list", "devotion_choice") or "producer" in event
     if "producer" in event:
@@ -404,6 +507,9 @@ def snapshot(db, root, catalog):
     scanned = Counter()
     counts = Counter()
     index = defaultdict(set)
+    literal_names = defaultdict(set)
+    familiar_spells = set()
+    rituals = set()
     ranks, owners, records = {}, {}, {}
     issues = []
     for key, meta, data in admitted(db, root):
@@ -411,9 +517,19 @@ def snapshot(db, root, catalog):
         if meta["kind"] == "spell":
             index[key.split(":")[1]].add(key)
             index[meta["name"]].add(key)
+            literal_names[meta["name"].casefold()].add(key)
+            system = data["system"]
+            if isinstance(system.get("ritual"), dict):
+                rituals.add(key)
+            if (system["level"]["value"] in (1, 2)
+                    and system["traits"]["rarity"] == "common"
+                    and "focus" not in system["traits"]["value"]
+                    and re.search(r"\bfamiliar\b", system["target"]["value"], re.IGNORECASE)):
+                familiar_spells.add(key)
             ranks[key] = data["system"]["level"]["value"]
         else:
             owners[key] = meta, data
+    domains = domain_events(owners, root, index, ranks, issues)
     minds = {owner: entry["roster"] for owner, entry in catalog.items() if entry["kind"] == "mind"}
     for owner in sorted(set(catalog).union(receipts, OPEN, BOUNDARIES, PROVIDERS).difference(owners)):
         issues.append([owner, "missing_owner"])
@@ -431,12 +547,37 @@ def snapshot(db, root, catalog):
                 structured.append(dict(field=f"/system/rules/{i}/uuid", authored=uuid,
                                        target=resolve(uuid, index)))
         events = list(expected(key, review, minds, system, index))
+        declaration = SPELL_SOURCES.get(key, {})
+        if declaration.get("kind") == "domain":
+            allowed = set(declaration.get("domains", []))
+            if declaration.get("mystery_domains"):
+                allowed = {slug for r in SPELL_SOURCES.values() if r["kind"] == "mystery"
+                           for slug in r["domains"]}
+            limit = declaration["domain_limit"]["kind"]
+            events.extend(dict(row, level=declaration["threshold"]) for row in domains[limit]
+                          if not allowed or row["conditions"] in allowed)
         if not (leads or events or review or structured or receipts[key] or pools[key]):
             continue
+        # Pirate’s Pet names Phase Familiar and restricts the ordinary alternatives
+        # by target, rank and rarity. Resolve the latter independently of its roster.
+        pet_choices = {target for target, role in zip(declaration.get("spells", []), declaration.get("roles", []))
+                       if role["kind"] == "pet_spell" and not role["hourly"]}
+        if pet_choices and pet_choices != familiar_spells:
+            issues.append([key, "familiar_target_pool", sorted(pet_choices ^ familiar_spells)])
         for event in events:
+            if event["target"] in pet_choices:
+                continue
+            if event["proposed"] == "learn_ritual" and (
+                event["target"] not in rituals or event["level"] != system.get("level", {}).get("value")
+            ):
+                issues.append([key, event["target"], "wrong_ritual_or_level"])
             if event["proposed"] == "cleric_list":
                 structured.append({k: event[k] for k in ("target", "field", "authored")})
-            elif event["target"] and "producer" not in event and not any(
+            elif name := declaration.get("written_names", {}).get(event["target"]):
+                text = unescape(re.sub(r"<[^>]+>", "", system["description"]["value"]))
+                if name.casefold() not in text.casefold() or literal_names.get(name.casefold()) != {event["target"]}:
+                    issues.append([key, event["target"], "wrong_literal_name"])
+            elif event["target"] and not {"producer", "journal", "roster"}.intersection(event) and not any(
                 row["field"] == event["field"] and row["target"] == event["target"] for row in leads
             ):
                 issues.append([key, event["target"], "missing_written_reference"])
@@ -481,14 +622,12 @@ def check_tiers(records):
     for owner, source in SPELL_SOURCES.items():
         path = source.get("path", {})
         phase = path.get("phase")
-        if source.get("supplier"):
-            phase = {4: "basic", 12: "expert", 18: "master"}[source["threshold"]]
         if phase not in milestones:
             continue
         tier_counts[phase] += 1
         linked += path.get("linked", True)
         slots = [(grant, guard) for role, grant, guard in published_effects(owner) if role == "spell_slot"]
-        traditions = path.get("traditions") or ["arcane" if source["kind"] == "prepared_archetype" else "occult"]
+        traditions = path["traditions"]
         if Counter((g["tradition"], g["effect"]["rank"], g["level"]) for g, _ in slots) != Counter(
                 (t, rank, level) for t in traditions for rank, level in milestones[phase]):
             problems.append([owner, "tier_schedule"])
@@ -500,7 +639,7 @@ def check_tiers(records):
                 problems.append([owner, "schedule_evidence"])
             if len(traditions) > 1 and not guard:
                 problems.append([owner, "missing_tradition_guard"])
-            supplier = path.get("supplier", source.get("supplier"))
+            supplier = path.get("supplier")
             if not supplier:
                 continue
             role = "repertoire_additions" if grant["mode"] == "repertoire" else "spellbook_additions"
@@ -536,6 +675,9 @@ def acceptance(report):
                     ("book", "muse_repertoire", "focus", "innate"))
     if named != {"book": 550, "muse_repertoire": 6, "focus": 48, "innate": 2}:
         problems.append(["spell_sources", dict(named)])
+    rituals = [item for _, item in rows if item["proposed"] == "learn_ritual"]
+    if len(rituals) != 16 or sum(bool(item["structured_overlap"]) for item in rituals) != 4:
+        problems.append(["ritual_coverage", len(rituals)])
     for role, total in {"mystery_focus": 33, "mystery_repertoire": 44,
                         "apparition_focus": 14, "apparition_repertoire": 140}.items():
         if report["counts"].get(role) != total:
@@ -552,6 +694,9 @@ def acceptance(report):
             problems.append([owner, "excluded_recipient"])
     for owner, targets in {
         HARROWER: ["ofAQyLtLEGnOIs3N"],
+        "feats-srd:FXxVmdv9BRwkbgdU": ["XkDCzMIyc0YOjw05", "ZhJ8d9Uk4lwIx86b"],
+        "feats-srd:G96zcEKvxtWLn701": ["gsYEuWv04XTDxe91", "7DN13ILADW2N9Z1t"],
+        "feats-srd:vxHNj5PuYIdR5fEa": ["4ddJSjC9Zz5DX0oG", "gwOYh5zMVZB0HNcT", "2jB9eyX7YekwoCvA"],
         "backgrounds:90vPOBrSXY27k0bL": ["kcelf6IHl3L9VXXg"],
         "backgrounds:5lcDlcXKD8eji6n3": ["41TZEjhO6D1nWw2X"],
         "feats-srd:0UhGmal2reVQVhpQ": ["BBvV7qoXGdw09q1C", "qvwIwJ9QBihy8R0t",
@@ -583,27 +728,23 @@ def acceptance(report):
                    and item.get("rank") == rank and item.get("base_rank") == base
                    for key, item in rows):
             problems.append([owner, "list_rank"])
-    for owner, tradition, kind, count in [
-        (EXPANSION, "occult", "repertoire_cantrips", 2),
-        (OTHERWORLDLY, "arcane", "innate_cantrip", 1),
-    ]:
+    pools = records.get(EXPANSION, {}).get("symbolic", [])
+    if not expansion_branches(pools):
+        problems.append([EXPANSION, "cantrip_expansion_branches"])
+    psychic = [item["grant"] for item in pools if psychic_guard(item["condition"])]
+    if (len(psychic) != 1 or psychic[0]["tradition"] != "occult"
+            or psychic[0]["effect"] != dict(kind="repertoire_cantrips", count=2)):
+        problems.append([EXPANSION, "psychic_branch"])
+    for owner, declaration in SPELL_SOURCES.items():
+        if declaration["kind"] != "arcane_cantrip":
+            continue
         pools = records.get(owner, {}).get("symbolic", [])
-        if owner == EXPANSION:
-            branches = {item["condition"]["value"]["value"]: item["grant"]["effect"]
-                        for item in pools if (item.get("condition") or {}).get("kind") == "test"
-                        and item["condition"]["value"].get("family") == "class"}
-            if (len(pools) != 3 or set(branches) != {"bard", "psychic", "wizard"}
-                    or branches["wizard"].get("rule", {}).get("change") != {"kind": "capacity"}
-                    or branches["bard"].get("rule", {}).get("change") != {"kind": "repertoire"}):
-                problems.append([owner, "cantrip_expansion_branches"])
-            pools = [item for item in pools if psychic_guard(item["condition"])]
-        if len(pools) != 1 or pools[0]["grant"]["tradition"] != tradition or any(
-            pools[0]["grant"]["effect"].get(k) != v for k, v in (("kind", kind), ("count", count))
-        ):
-            problems.append([owner, "symbolic_pool"])
-        elif owner == EXPANSION and not psychic_guard(pools[0]["condition"]):
-            problems.append([owner, "psychic_branch"])
-        elif owner == OTHERWORLDLY and pools[0]["grant"]["effect"].get("at_will") is not True:
+        rule = pools[0]["grant"]["effect"].get("rule", {}) if len(pools) == 1 else {}
+        if (rule.get("origin") != dict(kind="innate", tradition="arcane")
+                or rule.get("amount") != dict(kind="choose", minimum=1, maximum=1, distinct=True)
+                or rule.get("learned_rank") != dict(kind="cantrip")
+                or rule.get("cast_rank") != dict(kind="half_level_up")
+                or rule.get("limit") != dict(kind="at_will")):
             problems.append([owner, "innate_at_will"])
     problems.extend(check_tiers(records))
     problems.extend(check_spell_lists(report["spell_lists"], records))

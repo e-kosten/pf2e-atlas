@@ -239,6 +239,40 @@ pub enum FaithKind {
     Covenant,
 }
 
+/// A fixed eidolon writes its tradition directly. The dragon writes a
+/// selection reference instead, resolved only when exploring a chosen path.
+fn eidolon_tradition(rules: &RuleInputs<'_>) -> Option<String> {
+    use atlas_foundry_model::{
+        SourcePresence,
+        generated::{JSONValue, SourceFromSchemaAELikeSchemaMode as Mode},
+    };
+    let mut assignments = rules.indexed().filter_map(|(_, rule)| match rule {
+        RuleSource::ActiveEffectLike(effect)
+            if effect.path.as_value()?.as_str() == "flags.system.eidolon.tradition" =>
+        {
+            Some(effect)
+        }
+        _ => None,
+    });
+    let effect = assignments.next()?;
+    if assignments.next().is_some()
+        || !super::subjects::supported_fields(effect)
+        || !super::subjects::supported_rank_change(effect, Mode::Override)
+        || !matches!(effect.predicate, SourcePresence::Missing)
+        || effect.merge.as_value() == Some(&true)
+    {
+        return None;
+    }
+    match effect.value.as_value()? {
+        JSONValue::String(value)
+            if matches!(value.as_str(), "arcane" | "divine" | "occult" | "primal") =>
+        {
+            Some(value.clone())
+        }
+        _ => None,
+    }
+}
+
 pub fn member(rules: &RuleInputs<'_>) -> Option<Member> {
     let mut data = Member::default();
     let SourceNodeView::Item(item) = SourceNodeView::from(rules.record().source()) else {
@@ -347,6 +381,9 @@ pub fn member(rules: &RuleInputs<'_>) -> Option<Member> {
                 {
                     data.families.push(c);
                 }
+            }
+            if data.families.contains(&BuildChoice::Eidolon) {
+                data.tradition = eidolon_tradition(rules);
             }
             if data.families.contains(&BuildChoice::Mystery)
                 && let Some(row) = super::spell_advancement::sources::source(rules.record().key())

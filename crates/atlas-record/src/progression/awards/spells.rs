@@ -32,6 +32,7 @@ pub(in crate::progression) struct SpellTarget {
     focus: bool,
     cantrip: bool,
     psychic: bool,
+    common_familiar_target: bool,
 }
 
 impl SpellTarget {
@@ -66,6 +67,14 @@ impl SpellTarget {
             focus: item.spell_focus().value()?,
             cantrip: item.spell_cantrip().value()?,
             psychic: item.traits().value()?.iter().any(|t| t == "psychic"),
+            common_familiar_target: matches!(
+                item.rarity().value(),
+                Some(atlas_foundry_model::generated::ItemTraitsItemTraitRarity::Common)
+            ) && item.spell_target().value().is_some_and(|target| {
+                target
+                    .split(|c: char| !c.is_alphabetic())
+                    .any(|s| s.eq_ignore_ascii_case("familiar"))
+            }),
             slug: match &system.slug {
                 SourcePresence::Value(slug) => slug.clone(),
                 SourcePresence::Missing | SourcePresence::Null => {
@@ -82,6 +91,17 @@ impl SpellTarget {
         }
         match benefit {
             SpellBenefit::Rule { rule } => match rule.change {
+                atlas_domain::SpellChange::List
+                    if rule.limit == atlas_domain::SpellLimit::FocusAccess =>
+                {
+                    self.focus
+                        && rule.listed_rank
+                            == if self.cantrip {
+                                atlas_domain::SpellRank::Cantrip
+                            } else {
+                                atlas_domain::SpellRank::Exact { rank: self.rank }
+                            }
+                }
                 atlas_domain::SpellChange::Focus => {
                     (self.focus
                         || self.cantrip
@@ -127,9 +147,38 @@ impl SpellTarget {
                         }
                 }
                 atlas_domain::SpellChange::Innate
+                    if rule.limit == atlas_domain::SpellLimit::ConvertedFocus =>
+                {
+                    self.focus
+                        && !self.cantrip
+                        && rule.listed_rank == (atlas_domain::SpellRank::Exact { rank: self.rank })
+                }
+                atlas_domain::SpellChange::Innate
+                    if rule.limit == atlas_domain::SpellLimit::ConvertedFocusCantrip =>
+                {
+                    self.focus
+                        && self.cantrip
+                        && rule.listed_rank == atlas_domain::SpellRank::Cantrip
+                }
+                atlas_domain::SpellChange::Innate
+                    if matches!(rule.limit, atlas_domain::SpellLimit::PetSpell { .. }) =>
+                {
+                    !self.cantrip
+                        && rule.listed_rank == (atlas_domain::SpellRank::Exact { rank: self.rank })
+                        && match rule.limit {
+                            atlas_domain::SpellLimit::PetSpell { hourly: true } => {
+                                self.focus && self.slug == "phase-familiar"
+                            }
+                            _ => !self.focus && self.common_familiar_target && self.rank <= 2,
+                        }
+                }
+                atlas_domain::SpellChange::Innate
                 | atlas_domain::SpellChange::Casting
                 | atlas_domain::SpellChange::Preparation
                 | atlas_domain::SpellChange::Substitution
+                | atlas_domain::SpellChange::Heighten
+                | atlas_domain::SpellChange::Signature
+                | atlas_domain::SpellChange::LearnPermission
                 | atlas_domain::SpellChange::List => {
                     !self.focus
                         && match rule.listed_rank {
@@ -244,6 +293,14 @@ fn benefit(review: &Spells, target: &RecordKey) -> Option<SpellBenefit> {
     })
 }
 
+fn restriction(review: &Spells) -> Option<ActivationCondition> {
+    review.restriction.as_ref().map(|text| {
+        ActivationCondition::Test(GuardTest::Capability {
+            test: atlas_domain::CapabilityGuard::Restriction { text: text.clone() },
+        })
+    })
+}
+
 pub(super) fn written(
     record: &SourceBackedRecord,
     links: &[ProficiencyLink],
@@ -270,7 +327,8 @@ pub(super) fn written(
         }
         let mut award = spell_award(record.key(), target, benefit, review.level);
         award.receipt.occurrence.clone_from(&link.occurrence);
-        if review.kind == SpellRule::LearnRitual {
+        award.condition = restriction(review);
+        if let Some(index) = review.ritual_rule {
             // A literal and the checked clause teach one ritual. Preserve
             // the actual GrantItem, and both witnesses, on that occurrence.
             let mut literals = awards.iter_mut().filter(|a| a.receipt.target == *target);
@@ -278,21 +336,34 @@ pub(super) fn written(
                 return;
             };
             if literals.next().is_some()
-                || existing.receipt.field != "/system/rules/1/uuid"
-                || existing.receipt.role != ReceiptRole::Automatic
+                || existing.receipt.field != format!("/system/rules/{index}/uuid")
+                || existing.timing != award.timing
                 || existing.condition.is_some()
+                || !existing
+                    .receipt
+                    .declaration
+                    .as_ref()
+                    .is_some_and(|d| d.choices.is_empty())
                 || !existing
                     .proof
                     .declaration
                     .as_ref()
-                    .is_some_and(|p| p.verified)
+                    .is_some_and(|p| p.verified && p.rule_index == Some(index))
             {
                 return;
             }
+            existing.receipt.role = ReceiptRole::Automatic;
+            existing.receipt.lane = ReceiptLane::Fixed;
             existing.receipt.spell = Some(benefit);
+            existing.condition = award.condition;
             existing.receipt.occurrence = award.receipt.occurrence;
             existing.proof.supporting.push(award.receipt.field);
             existing.proof.spell = award.proof.spell;
+            return;
+        }
+        if review.kind == SpellRule::LearnRitual
+            && awards.iter().any(|a| a.receipt.target == *target)
+        {
             return;
         }
         if review.kind == SpellRule::DevotionChoice {
@@ -434,13 +505,13 @@ impl SpellProof {
         if r.spell != benefit(review, &r.target)
             || r.occurrence.is_none()
             || step.timing.earliest_level != Some(review.level)
-            || step.condition.is_some()
+            || step.condition != restriction(review)
         {
             return false;
         }
-        if review.kind == SpellRule::LearnRitual {
+        if let Some(index) = review.ritual_rule {
             return r.declaration.is_some()
-                && r.field == "/system/rules/1/uuid"
+                && r.field == format!("/system/rules/{index}/uuid")
                 && r.lane == ReceiptLane::Fixed
                 && r.role == ReceiptRole::Automatic
                 && unpicked;

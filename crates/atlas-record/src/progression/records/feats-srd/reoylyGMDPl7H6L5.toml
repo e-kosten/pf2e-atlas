@@ -1,0 +1,9 @@
+# Macabre Virtuoso
+owner = "feats-srd:reoylyGMDPl7H6L5"
+
+[spells]
+kind = "learn_ritual"
+level = 6
+description = "e7b4e9d26beb854b1e54bde65fcf7c4987786deb7a1bd38989eb6925fac38bed"
+targets = ["spells-srd:c3b6LdLlQDPngNIb"]
+restriction = "Each time you take this feat, choose two common undead types whose prerequisites you meet. The GM can grant access to others. You can change either or both types at each new level. You cannot teach these rituals or assist a primary caster who does not know them."

@@ -143,6 +143,9 @@ pub struct Spells {
     pub description: String,
     pub level: u8,
     pub kind: SpellRule,
+    /// If present, the written ritual must corroborate this exact GrantItem.
+    pub ritual_rule: Option<usize>,
+    pub restriction: Option<String>,
     #[serde(default)]
     pub targets: Vec<atlas_domain::RecordKey>,
     #[serde(default)]

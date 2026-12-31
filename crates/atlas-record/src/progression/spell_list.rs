@@ -39,19 +39,26 @@ pub fn qualify_spell_pool(children: &mut Vec<QueryPredicate>, limit: atlas_domai
             values: values.iter().map(|v| (*v).into()).collect(),
         })
     };
-    match limit{
-        Cold=>children.push(traits(&["cold"])),
-        SpellAttack=>children.push(traits(&["attack"])),
-        FeyGift=>{
-            if let Some(list)=children.iter_mut().find(|c|matches!(&c.expression,QueryExpression::SetMatch{field,..} if field=="spell.traditions")){
-                let extra=QueryPredicate::new(QueryExpression::AllOf{children:vec![
-                    QueryPredicate::new(QueryExpression::SetMatch{field:"spell.traditions".into(),op:QuerySetMatch::IncludesAny,values:vec!["arcane".into()]}),
-                    traits(&["illusion","mental"])
-                ]});
-                *list=QueryPredicate::new(QueryExpression::AnyOf{children:vec![list.clone(),extra]});
+    match limit {
+        Cold => children.push(traits(&["cold"])),
+        SpellAttack => children.push(traits(&["attack"])),
+        IllusionOrMental => children.push(traits(&["illusion", "mental"])),
+        FeyGift => {
+            if let Some(list) = children.iter_mut().find(|c| {
+                matches!(&c.expression, QueryExpression::SetMatch { field, .. } if field == "spell.traditions")
+            }) {
+                let arcane = QueryPredicate::new(QueryExpression::SetMatch {
+                    field: "spell.traditions".into(),
+                    op: QuerySetMatch::IncludesAny,
+                    values: vec!["arcane".into()],
+                });
+                let extra = QueryPredicate::new(QueryExpression::AllOf {
+                    children: vec![arcane, traits(&["illusion","mental"])],
+                });
+                *list = QueryPredicate::new(QueryExpression::AnyOf { children: vec![list.clone(),extra] });
             }
         }
-        _=>{}
+        _ => {}
     }
 }
 

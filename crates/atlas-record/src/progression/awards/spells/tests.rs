@@ -132,6 +132,68 @@ fn pinned_written_spells_require_the_reviewed_owner_and_each_exact_target() {
 
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_named_rituals_preserve_restrictions_and_require_every_target() {
+    let targets = ["call-spirit", "commune"]
+        .map(|name| record("spells-srd", fixture(&format!("spells/rituals/{name}"))));
+    let owner = record(
+        "feats-srd",
+        fixture("feats/archetype/cultivator/ghost-path-epiphany"),
+    );
+    assert!(prepare(&owner, &targets[..1]).is_empty());
+    let awards = prepare(&owner, &targets);
+    assert_eq!(awards.len(), 2);
+    for (award, target) in awards.iter().zip(&targets) {
+        assert_eq!(&award.receipt.target, target.key());
+        assert_eq!(award.receipt.spell, Some(SpellBenefit::Ritual));
+        assert_eq!(award.receipt.role, ReceiptRole::Automatic);
+        assert_eq!(award.timing.earliest_level, Some(10));
+        assert_eq!(award.receipt.field, access::description());
+        assert!(
+            matches!(&award.condition, Some(ActivationCondition::Test(GuardTest::Capability {
+            test: atlas_domain::CapabilityGuard::Restriction {text},
+        })) if text.contains("undead or entities from the Void or the Netherworld"))
+        );
+    }
+    let mut grants = check_grants(awards);
+    grants[0].grant.steps[0].condition = None;
+    assert!(!grants[0].valid());
+
+    let chooser = record(
+        "feats-srd",
+        fixture("feats/archetype/harrower/harrow-ritualist"),
+    );
+    assert!(prepare(&chooser, &targets).is_empty());
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_ritual_literals_need_both_the_reviewed_clause_and_verified_rule() {
+    let targets = [record("spells-srd", fixture("spells/rituals/commune"))];
+    let source = fixture("feats/archetype/geomancer/read-the-land");
+    let awards = prepare(&record("feats-srd", source.clone()), &targets);
+    let [award] = awards.as_slice() else {
+        panic!("expected exactly one Commune")
+    };
+    assert_eq!(award.receipt.spell, Some(SpellBenefit::Ritual));
+    assert_eq!(award.receipt.field, "/system/rules/0/uuid");
+    assert_eq!(award.receipt.role, ReceiptRole::Automatic);
+    assert!(award.condition.is_some());
+    assert_eq!(award.proof.supporting, [access::description()]);
+    check_grants(awards);
+    let mut changed = source.clone();
+    changed["system"]["description"]["value"] = json!("You know how to commune with the land.");
+    let mut temporary = source;
+    temporary["system"]["rules"][0]["inMemoryOnly"] = json!(true);
+    for invalid in [changed, temporary] {
+        let awards = prepare(&record("feats-srd", invalid), &targets);
+        assert_eq!(awards.len(), 1);
+        assert_eq!(awards[0].receipt.role, ReceiptRole::DisplayOnly);
+        assert_eq!(awards[0].receipt.spell, None);
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_deity_lists_are_independent_of_base_rank_and_not_picks() {
     let root =
         std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");

@@ -21,23 +21,28 @@ terms!(SpellOrigin {
 });
 terms!(SpellRecipient {
     Caster,
+    Follower,
+    Ally,
     Familiar,
     Eidolon
 });
 terms!(SpellRank {
     Cantrip, Exact { rank: u8 }, Through { maximum: u8 }, EachAvailable,
-    Highest { offset: u8 }, HalfLevelUp,
+    Highest { offset: u8 }, HalfLevelUp, HalfLevelMinus { ranks: u8 },
     Heightening { initial: u8, first_level: u8, interval: u8, increment: u8, maximum: u8 }, SameAsReplaced, SlotMinus { ranks:u8 }, Printed, Unspecified
 });
 terms!(SpellTrigger {
-    Acquisition, Level, NewRank, OrdinarySlot, LevelWithLearning, LearningSuccess,
-    DailyPreparations, Retraining, Attunement, Dispersal, Cast, FirstFocus, Recovery, Substitution { minutes: u8 }
+    Acquisition, WithoutSlotCasting, PriorSlotCasting, Level, NewRank, OrdinarySlot, LevelWithLearning, LearningSuccess,
+    DailyPreparations, Retraining, RetrainingDays { days:u8 }, Attunement, Dispersal, Cast, FirstFocus, Recovery, Substitution { minutes: u8 }
 });
 terms!(SpellDuration {
     Lasting,
     WhileAttuned,
+    WhileEquipped,
     UntilPreparation,
     OneCast,
+    Minutes { minutes:u8 },
+    UntilReusePreparationOrDay,
     Unknown
 });
 terms!(SpellPool {
@@ -84,22 +89,49 @@ terms!(SpellAmount {
     Choose { minimum: u8, maximum: u8, distinct: bool },
     Replace { count: u8 }, Exchange { input: u8, output: u8 }, Permission
 });
+/// Exclusions apply to an acquisition source, not every copy of a spell.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProtectedSpellOrigin {
+    Bloodline,
+    Link,
+}
+
+/// A mutually exclusive use of the same spell. The printed duration applies
+/// when the selected option does not override it.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpellUse {
+    pub rank: u8,
+    pub daily: u8,
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub minutes: Option<u16>,
+}
+
 terms!(SpellLimit {
+    FocusAccess, OnDeath, CurriculumAccess, ConvertedFocus, TemporaryRepertoire, HeightenedGrant,
+    DailyRoll { rolls:u8, sides:u8, face:u8 }, FrequencyChoice { daily:u8 }, TurnReplacement,
     None, InitialSchool, AdvancedSchool, CurriculumSlot, NewCurriculumRank,
     Muse, Composition, ProtectedCantrip, OncePerDayEach, AtWill,
     PerDay { count:u8 }, OncePerHour, PerWeek { count:u8 }, EveryTenMinutes, SingleUse,
     SharedDailyChoice, PreparedDailyChoice, PreparedCantripChoice, DailyChoice { picks:u8 }, FocusChoice,
-    RepertoireRequired, UnspecifiedFrequency, RepertoireChoice { picks:u8 }, RepertoireAddition, ApparitionAddition, DailyCast, AccessibleFocusChoice,
+    RepertoireRequired, UnspecifiedFrequency, RepertoireChoice { picks:u8 }, RepertoireAddition, ApparitionAddition, DailyCast, SlotFreeChoice, SlotFreeAlternative, AccessibleFocusChoice,
     ExcludeHighest { count: u8 }, RankTen, OncePerRank, InterruptedRetainsOriginal,
-    SameRankIncludingCantrip, TwoPreparedOneCast, NoDuration, CriticalFailureAsFailure,
-    TwoRanksBelow, QualificationOnly, SummonOrIncarnate, NoCost, Refocus, FocusCost { points:u8 }, SuccessfulCheckAndInstruction, PriorSelection,
+    SameRankIncludingCantrip, ProtectedRepertoire { origin: ProtectedSpellOrigin }, DistinctRanks, BloodlineGiftPool, ConsciousMindGiftPool, MysteryGiftPool,
+    PermanentSelfChoice { lower:SpellUse, higher:SpellUse }, SharedInnateChoice { daily:u8 },
+    MythicInnateChoice { school_maximum:u8 }, BattleFont, ReplacementSlots { next_lower:u8 },
+    SignatureBattleForm { daily:u8 }, TwoPreparedOneCast, NoDuration, CriticalFailureAsFailure,
+    TwoRanksBelow, QualificationOnly, SummonOrIncarnate, NoCost, Refocus, FocusCost { points:u8 }, SuccessfulCheckAndInstruction, RetryAfterLevelGain, PriorSelection,
     SignatureVersions, SameRankInputs { maximum_increase: u8 }, OneSlotOnly,
-    FocusCap { maximum: u8 }, RequiresAttunement, Creed, Channel, BothFonts, Combination, Reservoir, KnownVersion, MissingVersion, Halcyon, EvenLevel, Cold, SpellAttack, InnateChoice, CovenChoice, ListOnly, RestrictedCast, Medic, FocusGrant,
+    FocusCap { maximum: u8 }, RequiresAttunement, Creed, Channel, BothFonts, Combination, Reservoir, KnownVersion, MissingVersion, Halcyon, EvenLevel, Cold, SpellAttack, IllusionOrMental, PetSpell { hourly:bool }, MentalNotKnown { daily:u8, minutes:u8 }, InnateChoice, CovenChoice, ListOnly, RestrictedCast, Medic, FocusGrant,
     AncestryInnate, LizardfolkTradition, OtherTradition, AtMost, RetrainingOnly,
     MindOnly, FlexibleCollection, FixedCantrip, CantripChoice, Order, Conflux, StudiousSpell, Grave, Link, HexChoice, Hex, FamiliarChoice, Gift, Bloodline, AdvancedBloodline, GreaterBloodline, Dirge, Familiar, FeyGift, DestroyThrall,
     PrimaryApparition, PsiRecovery, AttunedSignature, MysteryGift, InitialRevelation,
     AdvancedRevelation, GreaterRevelation, DivineAccess, FontPermission, MysterySlot,
-    DomainSpell, AdvancedDomain, ApparitionSlot, Disputed
+    ConvertedFocusCantrip, FreeLearning, Keepsake, PreparedReplacement, SlotPermission, SignatureIfKnown, SharedEidolonUses,
+    DomainSpell, AlternateDomain, AdvancedDomain, ApparitionSlot, Disputed
 });
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -121,6 +153,15 @@ pub struct SpellRule {
 }
 
 impl SpellRule {
+    /// These additions recur each level, sharing one allowance across ranks.
+    pub fn adds_each_level(self) -> bool {
+        self.trigger == SpellTrigger::Level
+            && matches!(
+                self.change,
+                SpellChange::Book | SpellChange::Dirge | SpellChange::Familiar
+            )
+    }
+
     /// A spontaneous caster can learn a heightened version at the new slot rank.
     pub fn candidate_rank(self) -> SpellRank {
         if (self.trigger == SpellTrigger::OrdinarySlot || self.limit == SpellLimit::Cold)
@@ -142,9 +183,14 @@ impl SpellRule {
     /// Keep each member's actual rank on the individual receipt.
     pub fn selection_rank(self) -> SpellRank {
         match self.limit {
-            SpellLimit::SharedDailyChoice
+            SpellLimit::TemporaryRepertoire
+            | SpellLimit::DailyRoll { .. }
+            | SpellLimit::SharedDailyChoice
             | SpellLimit::PreparedDailyChoice
             | SpellLimit::DailyChoice { .. }
+            | SpellLimit::SlotFreeChoice
+            | SpellLimit::PetSpell { .. }
+            | SpellLimit::MythicInnateChoice { .. }
             | SpellLimit::AccessibleFocusChoice
             | SpellLimit::FocusChoice => SpellRank::Unspecified,
             _ => self.listed_rank,
@@ -155,6 +201,10 @@ impl SpellRule {
             self.pool,
             SpellPool::Common | SpellPool::CommonOrAccess | SpellPool::CommonOrLearned
         ) && self.picks().is_some()
+            && matches!(
+                self.candidate_rank(),
+                SpellRank::Exact { .. } | SpellRank::Through { .. } | SpellRank::Cantrip
+            )
     }
     pub fn tradition(self) -> Option<SpellTradition> {
         match self.origin {
@@ -166,6 +216,15 @@ impl SpellRule {
         }
     }
 }
+impl SpellLimit {
+    pub fn includes_repertoire_gifts(self) -> bool {
+        matches!(
+            self,
+            Self::BloodlineGiftPool | Self::ConsciousMindGiftPool | Self::MysteryGiftPool
+        )
+    }
+}
+
 impl SpellChange {
     pub const NAMES: &'static [&'static str] = &[
         "list",
@@ -218,6 +277,43 @@ impl SpellChange {
     }
 }
 
+/// The initial and advanced spells share a domain. Source page IDs
+/// identify entries in the Domains journal independently of their order.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpellDomain {
+    pub slug: String,
+    pub page: String,
+    pub initial: crate::RecordKey,
+    pub advanced: crate::RecordKey,
+}
+
+/// One permitted occurrence of a repeated selection. Later occurrences
+/// require the preceding answer from this same allowance.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpellOccurrence {
+    pub ordinal: u8,
+    pub minimum_level: u8,
+    pub exclude_previous: bool,
+    /// A new selection can also heighten earlier answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub heighten_all_to: Option<u8>,
+}
+
+/// Consequence of a list selection, distinct from the borrowed source receipt.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SpellAdmission {
+    Repertoire { class: crate::RecordKey, level: u8 },
+    AlreadyGranted { provider: crate::RecordKey },
+    Unresolved,
+}
+
 /// Semantic reference to one decision. Members supplied by a selected branch
 /// or sin share the parent's budget, even though each has its own witness.
 /// A consumer binds the actual occurrence if the provider is taken twice.
@@ -225,6 +321,19 @@ impl SpellChange {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SpellSelection {
+    /// Only occurrences permitting this specific member, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub occurrences: Vec<SpellOccurrence>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub admission: Option<SpellAdmission>,
+    /// Records supplying an indirect member. These witnesses do not create
+    /// additional picks or replace the provider's own decision identity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suppliers: Vec<crate::RecordKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub domain: Option<SpellDomain>,
     pub owner: crate::RecordKey,
     pub field: String,
     pub pool: SpellPool,
@@ -236,11 +345,24 @@ pub struct SpellSelection {
 }
 
 impl SpellSelection {
+    /// The provider's allowance is shared by every witness and extension.
+    /// A character binding this rule must also identify the occurrence of the provider.
+    pub fn budget(&self) -> (&crate::RecordKey, &str, SpellPool, SpellRank, SpellAmount) {
+        (&self.owner, &self.field, self.pool, self.rank, self.amount)
+    }
+
+    /// Resolve a specific allowance without turning repeated choices into
+    /// extra grants or assigning a later member to an earlier pick.
+    pub fn budget_at(&self, ordinal: u8) -> Option<impl Serialize + Eq + '_> {
+        let allowed = if self.occurrences.is_empty() {
+            ordinal == 1
+        } else {
+            self.occurrences.iter().any(|pick| pick.ordinal == ordinal)
+        };
+        allowed.then(|| (self.budget(), ordinal))
+    }
+
     pub fn same_budget(&self, other: &Self) -> bool {
-        self.owner == other.owner
-            && self.field == other.field
-            && self.pool == other.pool
-            && self.rank == other.rank
-            && self.amount == other.amount
+        self.budget() == other.budget()
     }
 }

@@ -1,0 +1,9 @@
+# Skeleton Commander
+owner = "feats-srd:rHBmZi95n0pcQqxs"
+
+[spells]
+kind = "learn_ritual"
+level = 13
+description = "044cdc90d1ae577b09ea5141d627950191acfdc5db98f4229163f905c073fd2c"
+targets = ["spells-srd:c3b6LdLlQDPngNIb"]
+restriction = "Choose three undead types whose prerequisites you meet. Each must have the skeleton trait or be another skeletal undead the GM approves. You cannot teach these rituals or assist a primary caster who does not know them."
