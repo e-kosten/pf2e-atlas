@@ -38,34 +38,25 @@ describe("atomic builder edits", () => {
     };
     expect(normalizeBuilderEdit(previous, next, fields, null)).toEqual(next);
   });
-  it("converts a singleton list before the scalar control is rendered", () => {
-    const previous = {
-      combinator: "and",
-      rules: [{ id: "kind", field: kind.id, operator: "in", value: ["familiar"] }],
-    } satisfies RuleGroupType;
-    const next = { ...previous, rules: [{ ...previous.rules[0], operator: "neq" }] };
-    expect(normalizeBuilderEdit(previous, next, fields, null).rules[0]).toMatchObject({
-      operator: "neq",
-      value: "familiar",
-    });
-  });
-  it("clears ambiguous lists rather than silently choosing the first value", () => {
-    const previous = {
-      combinator: "and",
-      rules: [
+  it.each([
+    { values: ["familiar"], operator: "neq", expected: "familiar" },
+    { values: ["creature", "familiar"], operator: "eq", expected: "" },
+  ])(
+    "converts $values to a scalar before rendering $operator",
+    ({ values, operator, expected }) => {
+      const previous = {
+        combinator: "and",
+        rules: [{ id: "kind", field: kind.id, operator: "in", value: values }],
+      } satisfies RuleGroupType;
+      const next = { ...previous, rules: [{ ...previous.rules[0], operator }] };
+      expect(normalizeBuilderEdit(previous, next, fields, null).rules[0]).toMatchObject(
         {
-          id: "kind",
-          field: kind.id,
-          operator: "in",
-          value: ["creature", "familiar"],
+          operator,
+          value: expected,
         },
-      ],
-    } satisfies RuleGroupType;
-    const next = { ...previous, rules: [{ ...previous.rules[0], operator: "eq" }] };
-    expect(normalizeBuilderEdit(previous, next, fields, null).rules[0]).toMatchObject({
-      value: "",
-    });
-  });
+      );
+    },
+  );
   it("converts restored rules when the library assigns their initial IDs", () => {
     const previous: RuleGroupType = {
       combinator: "and",

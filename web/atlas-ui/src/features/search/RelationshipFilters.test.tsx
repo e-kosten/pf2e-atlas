@@ -1,5 +1,5 @@
 import { ConfigProvider } from "antd";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { LinkFilterControls } from "../../shared/filters/LinkFilterControls";
 import { linkLeaf } from "../../shared/filters/linkPredicates";
 import { rootNavigation } from "../../shared/records/useReferenceReading";
@@ -35,17 +35,21 @@ function setup(filter = leaf as import("../../generated/atlas").QueryPredicate) 
 it("shows human link labels and exact scope without IDs", () => {
   const { view } = setup();
   expect(
-    screen.getByRole("button", { name: /Links to Leather Armor; Whole entry/ }),
+    screen.getByRole("button", { name: "Links to Leather Armor; Whole entry" }),
   ).toBeInTheDocument();
   expect(view.container).not.toHaveTextContent("secret-id");
 });
-it("opens the modal for the exact existing relationship and removes only its own leaf", () => {
-  const { edit, remove } = setup();
-  const opener = screen.getByRole("button", { name: /Links to Leather Armor/ });
+it("passes the selected relationship and its opener to edit and removes only that leaf", () => {
+  const other = linkLeaf({ ...leaf.relationship, direction: "outgoing" }, "two");
+  const { edit, remove } = setup({ kind: "all_of", children: [other, leaf] });
+  const chips = screen.getAllByRole("group", { name: "Relationship filter" });
+  expect(chips).toHaveLength(2);
+  const chip = within(chips[1]);
+  const opener = chip.getByRole("button", { name: /Links to Leather Armor/ });
   fireEvent.click(opener);
-  expect(edit).toHaveBeenCalledWith(leaf, opener);
-  fireEvent.click(screen.getByRole("button", { name: "Remove relationship filter" }));
-  expect(remove).toHaveBeenCalledWith(leaf);
+  expect(edit).toHaveBeenCalledExactlyOnceWith(leaf, opener);
+  fireEvent.click(chip.getByRole("button", { name: "Remove relationship filter" }));
+  expect(remove).toHaveBeenCalledExactlyOnceWith(leaf);
 });
 it("keeps grouped OR and NOT links out of independent chips", () => {
   setup({

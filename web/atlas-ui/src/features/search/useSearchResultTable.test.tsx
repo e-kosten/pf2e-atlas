@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -56,14 +57,9 @@ function wrapper() {
 beforeEach(() => getTable.mockReset());
 
 it("cancels a hidden page's request and rejects its eventual result", async () => {
-  let finish: (page: SearchTablePage) => void;
+  const pendingPage = deferred<SearchTablePage>();
   getTable
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    )
+    .mockReturnValueOnce(pendingPage.promise)
     .mockResolvedValueOnce(tablePage("spell:new", "generation-b"));
   const { result, rerender } = renderHook(
     ({
@@ -103,7 +99,7 @@ it("cancels a hidden page's request and rejects its eventual result", async () =
     epoch: 1,
   });
   await waitFor(() => expect(result.current?.rows?.has("spell:new")).toBe(true));
-  await act(async () => finish(tablePage("spell:old")));
+  await act(async () => pendingPage.resolve(tablePage("spell:old")));
   expect(result.current?.rows?.has("spell:old")).toBe(false);
   expect(getTable).toHaveBeenCalledTimes(2);
 });
@@ -125,20 +121,18 @@ it("retains List fallback on an unexpected record key and allows a projection-on
   act(() => result.current?.setShowTable(true));
   await waitFor(() => expect(result.current?.error).toBeInstanceOf(Error));
   expect(result.current?.rows).toBeUndefined();
+  expect(result.current?.tableLayout).toBe(false);
   act(() => result.current?.retry());
   await waitFor(() => expect(result.current?.rows?.has("spell:heal")).toBe(true));
+  expect(result.current?.tableLayout).toBe(true);
+  expect(result.current?.error).toBeNull();
   expect(getTable).toHaveBeenCalledTimes(2);
 });
 
 it("waits for initial table facts but keeps a committed table through compatible recovery", async () => {
-  let finish: (page: SearchTablePage) => void;
+  const pendingPage = deferred<SearchTablePage>();
   getTable
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    )
+    .mockReturnValueOnce(pendingPage.promise)
     .mockResolvedValueOnce(tablePage("spell:second", "generation-b"));
   const initialProps: Parameters<typeof useSearchResultTable>[0] = {
     offeredKind: "spells",
@@ -154,7 +148,7 @@ it("waits for initial table facts but keeps a committed table through compatible
   await waitFor(() => expect(getTable).toHaveBeenCalledTimes(1));
   expect(result.current?.showTable).toBe(true);
   expect(result.current?.tableLayout).toBe(false);
-  await act(async () => finish(tablePage("spell:first")));
+  await act(async () => pendingPage.resolve(tablePage("spell:first")));
   await waitFor(() => expect(result.current?.tableLayout).toBe(true));
 
   rerender({ offeredKind: null, confirmedKind: undefined, page: undefined, epoch: 1 });

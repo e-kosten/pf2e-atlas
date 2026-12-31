@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import type { RuleGroupType } from "react-querybuilder";
+import type { RuleGroupType, RuleType } from "react-querybuilder";
 import { editorFixture, fieldFixture } from "../../test/fixtures";
 import { decodeFilterUrl, encodeFilterUrl } from "./filterUrl";
 import { compactOutcome } from "./collectionRules";

@@ -1,6 +1,10 @@
 import type { QueryRelationship } from "../../generated/atlas";
 import { rootNavigation } from "../../shared/records/useReferenceReading";
-import { sameRelationship } from "../../shared/filters/linkPredicates";
+import {
+  appendLink,
+  linkLeaf,
+  sameRelationship,
+} from "../../shared/filters/linkPredicates";
 
 const constraint: QueryRelationship = {
   direction: "incoming",
@@ -81,8 +85,7 @@ it.each([
   },
 );
 
-it("deduplicates matching polarity through AND groups while preserving OR and NOT meaning", async () => {
-  const { appendLink, linkLeaf } = await import("../../shared/filters/linkPredicates");
+it("deduplicates matching polarity through AND groups while preserving OR and NOT meaning", () => {
   const leaf = linkLeaf(constraint, "original");
   const duplicate = linkLeaf(constraint, "new");
   expect(appendLink(leaf, duplicate)).toBe(leaf);
