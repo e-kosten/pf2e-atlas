@@ -71,6 +71,14 @@ function revealBox(box: Box, bounds: Box, view: GraphViewport): GraphViewport {
   };
 }
 
+// A stack can be much larger than the viewport. Its heading action is
+// measured in screen coordinates and only needs a pan when clipped.
+export function revealGraphControl(box: Box, viewport: CardSize, view: GraphViewport) {
+  return containsBox({ x: 0, y: 0, ...viewport }, box)
+    ? view
+    : revealBox(box, viewportBounds(viewport), view);
+}
+
 export function revealGraphCard(
   node: ProgressionNode,
   viewport: CardSize,

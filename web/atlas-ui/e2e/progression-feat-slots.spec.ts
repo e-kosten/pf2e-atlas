@@ -608,6 +608,8 @@ test("Fighter quick-add adds eight remaining slots without changing an existing 
   const remove = page
     .locator(".progression-graph__schedule-heading")
     .getByRole("button", { name: /^Remove 11 connections/ });
+  await remove.focus();
+  await expect(remove).toBeInViewport({ ratio: 0.99 });
   await remove.press("Enter");
   const prompt = page.getByRole("alertdialog", { name: "Remove from graph" });
   await expect(prompt).toContainText("11 connections · 12 cards removed");
@@ -1508,6 +1510,8 @@ test("remove the remaining stack from its heading without losing the expanded pa
   await closeQuick(picker);
   await draw(page, "Dueling Riposte", "Dueling Parry");
   const remove = stack.getByRole("button", { name: /^Remove 13 connections/ });
+  await remove.focus();
+  await expect(remove).toBeInViewport({ ratio: 0.99 });
   await remove.press("Enter");
   const prompt = page.getByRole("alertdialog", { name: "Remove from graph" });
   await expect(prompt).toContainText("13 connections");

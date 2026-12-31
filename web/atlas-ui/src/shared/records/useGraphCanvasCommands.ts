@@ -162,14 +162,14 @@ export function useGraphCanvasCommands({
     const fallback = activeBody.current?.querySelector<HTMLButtonElement>(
       `[data-graph-node="${CSS.escape(id)}"]`,
     );
-    if (trigger.isConnected) trigger.focus({ preventScroll: true });
+    if (trigger.isConnected) restoreGraphCardFocus(trigger);
     else if (fallback) restoreGraphCardFocus(fallback);
   }, [activeBody, restore]);
   function closeConfirmation(trigger?: HTMLElement) {
     setConfirmation(undefined);
     // Restore the opener before the edit snapshots focus. If the edit
     // removes that control, the regular card/inspector fallback takes over.
-    trigger?.focus({ preventScroll: true });
+    if (trigger) restoreGraphCardFocus(trigger);
   }
   function operate(command: GraphEdit | RemovalPlan, trigger: HTMLElement) {
     if (!frame) return;

@@ -47,6 +47,7 @@ import {
   reorientGraphCamera,
   reorientGraphConnector,
   revealGraphCard,
+  revealGraphControl,
   type ExpansionFraming,
   type GraphCamera,
   type GraphViewport,
@@ -92,7 +93,7 @@ type CameraActions = {
 
 const restoringFocus = new WeakSet<Element>();
 
-export function restoreGraphCardFocus(card: HTMLButtonElement) {
+export function restoreGraphCardFocus(card: HTMLElement) {
   restoringFocus.add(card);
   try {
     card.focus({ preventScroll: true });
@@ -459,11 +460,44 @@ export function ProgressionGraphCanvas({
       }
       refreshVisibility();
     }
+    // The heading buttons are portaled into X6. Listen on the DOM viewport
+    // so both stack and schedule controls are visible before Enter opens a prompt.
+    function revealHeading({ target }: FocusEvent) {
+      if (
+        !(target instanceof HTMLElement) ||
+        !target.matches(".progression-graph__remove-group:not(:active)") ||
+        restoringFocus.has(target)
+      )
+        return;
+      // During a reflow the button's DOM rect still follows its moving stack.
+      // Finish just that translation before measuring the confirmation anchor.
+      for (const animation of target.closest(".x6-node")?.getAnimations() ?? []) {
+        if (
+          animation instanceof CSSTransition &&
+          animation.transitionProperty === "transform"
+        )
+          animation.finish();
+      }
+      const host = element.getBoundingClientRect();
+      const { x, y, width, height } = target.getBoundingClientRect();
+      const view = currentView();
+      const next = revealGraphControl(
+        { x: x - host.x, y: y - host.y, width, height },
+        viewportSize(),
+        view,
+      );
+      if (next !== view) {
+        registerInput();
+        translate(view, next);
+      }
+    }
+    element.addEventListener("focusin", revealHeading);
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     resize();
     const edges = renderedEdges.current;
     return () => {
+      element.removeEventListener("focusin", revealHeading);
       detach();
       observer.disconnect();
       cancelAnimationFrame(frame);
