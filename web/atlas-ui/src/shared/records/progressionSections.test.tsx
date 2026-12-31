@@ -558,6 +558,18 @@ it("keeps path controls before alternative sources as options change, but leads 
   rerender(renderParts([providers, facts]));
   expect(container).toHaveTextContent(/Current factEdit pathAvailable through/);
   expect(edit).toHaveFocus();
+  rerender(
+    renderParts([
+      {
+        ...section("outcomes", "Spellcasting"),
+        outcome: "spellcasting",
+        body: "Class schedule",
+      },
+      providers,
+    ]),
+  );
+  expect(container).toHaveTextContent(/Edit pathSpellcastingClass schedule/);
+  expect(edit).toHaveFocus();
   rerender(renderParts([facts, providers], true));
   expect(container).toHaveTextContent(
     /Choose a sourceCharacter factsCurrent factEdit path/,

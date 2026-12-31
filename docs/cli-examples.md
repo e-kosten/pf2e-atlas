@@ -504,6 +504,22 @@ Look for **Moloch** and the shared fire domain. The second command retains
 the selected mystery. Spell filters apply when browsing a spell pool.
 They do not apply to the mystery and deity steps.
 
+To check a vessel spell, run
+`atlas record progression 'Apparition Attunement' --json`. Under
+`data.path.controls`, use an option’s `open_args` to attune **Steward of
+Stone and Fire**. Use the new result to attune a second apparition, then
+choose the Steward as **Primary apparition**. Follow the Steward’s
+`open_args` in `data.result.page.decisions.direct_options.entries` to see
+**Earth’s Bile**. Choose the other primary and open the Steward again to
+compare. Each command explores a hypothetical path. To withdraw an answer,
+run its `remove_args` under `selected`. A control’s `next_args` lists more
+options with your earlier answers intact.
+
+For **Summoner Spellcasting**, choose **Dragon Eidolon** and then **Arcane**
+under the same controls. Open a spell pool from
+`data.result.page.decisions.choices`. Its filters and later pages retain
+both answers.
+
 An offer can also add a spell to the cleric list. For Sarenrae, inspect
 the `cleric_list` benefit and its rank on each receipt. To browse a whole
 tradition, filter the spells themselves.

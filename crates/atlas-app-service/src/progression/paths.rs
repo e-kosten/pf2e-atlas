@@ -209,7 +209,11 @@ fn resolve(
     query: Option<(&str, &str, usize)>,
 ) -> AppServiceResult<Resolution> {
     if !path.trace.is_empty() {
-        forward::restore_trace(reader, path)?;
+        if path.base.is_none() {
+            inputs::spells::restore(reader, path)?;
+        } else {
+            forward::restore_trace(reader, path)?;
+        }
     }
     if let (ProgressionSubject::Record { record_key }, Some(raw)) = (&path.target, &path.base) {
         let key = RecordKey::parse(record_key).map_err(|_| invalid())?;
@@ -319,6 +323,7 @@ fn resolve(
         .contributions
         .filter(receipts, &path.answers, &mut result.excluded);
     result.select(&domains, &path.answers);
+    inputs::spells::restrict(reader, &owner, &path.answers, &mut result);
 
     forward::bind(reader, &owner, &path.answers, &mut result.excluded);
     inputs::restrict(

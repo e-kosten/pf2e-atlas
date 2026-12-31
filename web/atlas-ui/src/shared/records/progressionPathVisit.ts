@@ -2,7 +2,11 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { ProgressionMode, ProgressionTarget } from "../../app/progressionLocation";
 import type { RecordNavigationView } from "../../generated/atlas";
 import { targetKey } from "./progressionContextQueries";
-import { progressionVisitKey, type ProgressionViewState } from "./progressionVisit";
+import {
+  progressionVisitKey,
+  scheduleInspectionKey,
+  type ProgressionViewState,
+} from "./progressionVisit";
 
 export function progressionInputElement(pane: HTMLElement | null, input: string) {
   const field = [
@@ -37,5 +41,8 @@ export function readListState(
   const disclosures = client.getQueryData(
     progressionVisitKey(visit, generation, selection, "expanded"),
   );
-  return { view, expanded: disclosures };
+  const schedule = client.getQueryData<{ level: number | null }>(
+    scheduleInspectionKey(visit, generation, selection),
+  );
+  return { view, expanded: disclosures, scheduleLevel: schedule?.level };
 }

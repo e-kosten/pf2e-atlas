@@ -38,7 +38,7 @@ pub(super) enum Restriction {
     Only(String),
 }
 impl Restriction {
-    fn permits(&self, key: &RecordKey, values: &BTreeSet<String>) -> bool {
+    pub(super) fn permits(&self, key: &RecordKey, values: &BTreeSet<String>) -> bool {
         match self {
             Self::Spells(spells) => spells
                 .get(key)

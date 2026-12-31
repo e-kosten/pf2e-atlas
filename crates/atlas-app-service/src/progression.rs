@@ -735,6 +735,13 @@ fn path_page(
                     receipt,
                     ..
                 } => {
+                    if direction == ProgressionPathDirection::Outgoing
+                        && let (Some(filter), Some(award)) =
+                            (options.contributions, receipt.as_ref())
+                        && !filter.permits_receipt(&award.receipt)
+                    {
+                        continue;
+                    }
                     if hide_grants && kind.is_grant() {
                         continue;
                     }
@@ -790,7 +797,10 @@ fn path_page(
             }
         }
         // A granted neighbor can independently require this member.
-        if hide_grants && witnesses.is_empty() && access.is_empty() {
+        if direction == ProgressionPathDirection::Outgoing
+            && witnesses.is_empty()
+            && access.is_empty()
+        {
             continue;
         }
         members.push(EntryInput {

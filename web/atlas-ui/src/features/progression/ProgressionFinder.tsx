@@ -337,23 +337,19 @@ export function ProgressionFinder({
       return;
     }
     if (query.error && !query.data) return;
+    if (query.hasNextPage && pages < (bookmark.pages ?? 0)) {
+      if (!query.error && !query.isFetching) void query.fetchNextPage();
+      return;
+    }
+    initialBookmark.current = null;
+    setBookmark(bookmark, criteria);
     const list = results.current;
+    if (list) progressionScrollOwner(list).scrollTop = bookmark.scroll;
     const target = [...(list?.querySelectorAll<HTMLAnchorElement>("a") ?? [])].find(
       (link) =>
         link.dataset.progressionSubject === bookmark.subject &&
         link.hasAttribute("data-directory-rules") === Boolean(bookmark.rules),
     );
-    const saved = bookmark;
-    if (query.hasNextPage && pages < (saved.pages ?? 0)) {
-      if (!query.error && !query.isFetching) void query.fetchNextPage();
-      if (!query.error) return;
-    }
-    initialBookmark.current = null;
-    setBookmark(
-      { ...saved, pages, subject: target ? saved.subject : undefined },
-      criteria,
-    );
-    if (list) progressionScrollOwner(list).scrollTop = saved.scroll;
     if (target) {
       target.scrollIntoView({ block: "nearest" });
       target.focus({ preventScroll: true });

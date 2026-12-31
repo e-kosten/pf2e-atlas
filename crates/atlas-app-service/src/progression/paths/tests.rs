@@ -1,4 +1,6 @@
 use super::*;
+mod dependent_spells;
+mod learning;
 mod priors;
 mod roles;
 mod spells;

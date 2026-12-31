@@ -9,7 +9,6 @@ use atlas_domain::{CompanionCapability, RecordKey};
 use atlas_record::{
     progression::{
         self, CreationInput, CreationProjection, CreationSupplement,
-        access::ARCHETYPES_JOURNAL,
         awards::{self, Award, GrantPart, ReceiptReceiver},
         class_sources::ClassPreparation,
         companions::{CompanionEvidence, CompanionOwners, CompanionProvider, catalogs},
@@ -52,8 +51,8 @@ impl Preparation {
         self.owners.observe(record);
         let rules = progression::RuleInputs::read(record);
         self.classes.observe(&rules, hash);
-        if record.key().to_string() == ARCHETYPES_JOURNAL {
-            self.spells = progression::SpellAdvancementPreparation::from_journal(record);
+        if record.key().pack().as_str() == "journals" {
+            self.spells.observe_journal(record, hash);
         }
         self.support.observe(&rules);
         self.deferred.observe(&rules);
@@ -201,14 +200,14 @@ impl Prepared<'_> {
             inputs
                 .spells
                 .named(
-                    record.key(),
+                    record,
                     &source.content_hash,
                     &links,
-                    |key, benefit| {
+                    |key, benefit, written_name| {
                         inputs
                             .receivers
                             .get(key)
-                            .is_some_and(|r| r.permits_spell(benefit))
+                            .is_some_and(|r| r.permits_spell(benefit, written_name))
                     },
                 )
                 .map_err(IndexError::Invalid)?,

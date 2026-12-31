@@ -162,7 +162,7 @@ fn visit_link(
         qualifications,
     };
     if let Some(spell) = offer.and_then(|o| o.spell.as_ref())
-        && let atlas_domain::Advancement::Spell(s) = &spell.advancement
+        && spell.is_selection()
     {
         if route.member.is_some()
             && let Some(view) = link.step.as_mut().and_then(|s| s.spell.as_mut())
@@ -173,24 +173,17 @@ fn visit_link(
             }
             .scope(key)?;
         }
-        let level = s.level.or_else(|| spell.trigger.as_ref()?.level);
-        link.title = level.map_or_else(
+        link.title = spell.scheduled_level.map_or_else(
             || "Browse options".to_owned(),
             |level| format!("Level {level} · Browse options"),
         );
-        if let atlas_domain::SpellAdvancementEffect::Rule { rule } = s.effect
-            && rule.pool == atlas_domain::SpellPool::CommonOrAccess
+        if let Some(clause) = link
+            .step
+            .as_ref()
+            .and_then(|s| s.spell.as_ref())
+            .and_then(|s| s.access_qualification.as_ref())
         {
-            let mut clause = String::from("Choose common spells or others you have access to.");
-            if rule.limit == atlas_domain::SpellLimit::FeyGift {
-                clause.push_str(
-                    " Arcane illusion or mental spells also qualify. Cast them as primal.",
-                );
-            }
-            if let Some(view) = link.step.as_mut().and_then(|s| s.spell.as_mut()) {
-                view.access_qualification = Some(clause.clone());
-            }
-            link.qualifications.push(clause);
+            link.qualifications.push(clause.clone());
         }
     }
     if let Some(slot) = offer.filter(|o| o.separate_slot) {
@@ -551,8 +544,14 @@ impl<'a> Visit<'a> {
         let slice = entries.iter().skip(offset).take(LIST_PAGE_SIZE);
         let summaries = record_summaries(reader, slice.clone().map(|o| &o.provider))?;
         for offer in slice {
-            let provider =
+            let mut provider =
                 graph::record_node(reader, summaries.get(&offer.provider).ok_or_else(invalid)?);
+            if self
+                .active
+                .is_some_and(|active| std::ptr::eq(active, *offer))
+            {
+                provider.visit_scope = self.route.inputs.spell_scope(&offer.provider)?;
+            }
             let choice = self.source(reader, offer)?;
             let through = self.through(reader, offer)?;
             let member = if through.is_some() {
@@ -670,7 +669,7 @@ impl<'a> Visit<'a> {
                     ));
                 }
                 if offer.spell.is_some() && offer.conditional_members.contains(key) {
-                    qualifications.push(spells::restriction(offer).into());
+                    qualifications.push(spells::restriction(offer, key));
                 }
             }
             if immediate.is_some() && level == Some(1) {

@@ -1,0 +1,232 @@
+use super::*;
+
+const ATTUNEMENT: &str = "classfeatures:AHMjKkIx21AoMc9W";
+const STEWARD: &str = "classfeatures:ILGq8LQBnwsAz2jK";
+const SPEAKER: &str = "classfeatures:2XlUg9JXtwnSbWOY";
+const VESSEL: &str = "spells-srd:PrlR2sLWeiuTcPF2";
+
+fn index() -> String {
+    format!(
+        "--index={}",
+        std::env::var("ATLAS_PROGRESSION_CORPUS").unwrap()
+    )
+}
+
+fn overview(key: &str) -> Value {
+    successful_data(
+        &command()
+            .args([
+                "record",
+                "progression",
+                key,
+                "--path-mode=repo",
+                &index(),
+                "--json",
+            ])
+            .output()
+            .unwrap(),
+    )
+}
+
+fn replay(args: &Value) -> Vec<String> {
+    let args = serde_json::from_value::<Vec<String>>(args.clone()).unwrap();
+    assert_eq!(args[0], "atlas");
+    assert!(args.contains(&index()));
+    assert!(args.iter().any(|s| s == "--path-mode=repo"));
+    args[1..].to_vec()
+}
+
+fn run(args: &Value) -> Value {
+    successful_data(&command().args(replay(args)).output().unwrap())
+}
+
+fn by_key<'a>(values: &'a Value, key: &str) -> &'a Value {
+    values
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["key"] == key)
+        .unwrap()
+}
+
+fn control<'a>(view: &'a Value, key: &str) -> &'a Value {
+    by_key(&view["path"]["controls"], key)
+}
+
+fn choose(view: &Value, input: &str, key: &str) -> Value {
+    run(&by_key(&control(view, input)["options"], key)["open_args"])
+}
+
+fn members(view: &Value) -> &[Value] {
+    view["result"]["page"]["decisions"]["direct_options"]["entries"]
+        .as_array()
+        .unwrap()
+}
+
+fn steward(view: &Value) -> &Value {
+    &members(view)
+        .iter()
+        .find(|e| e["navigation"]["record_key"] == STEWARD)
+        .unwrap()["open_args"]
+}
+
+fn has_spell(view: &Value, key: &str) -> bool {
+    view["result"]["page"]["record_routes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["navigation"]["record_key"] == key)
+}
+
+#[test]
+#[ignore = "requires ATLAS_PROGRESSION_CORPUS"]
+fn attunement_replays_primary_changes_and_withdrawal_before_opening_vessel_spells() {
+    let before = overview("Apparition Attunement");
+    assert_eq!(control(&before, "attuned")["max_selections"], 2);
+    let one = choose(&before, "attuned", STEWARD);
+    let two = choose(&one, "attuned", SPEAKER);
+    let primary = choose(&two, "primary-apparition", STEWARD);
+    assert_eq!(members(&primary).len(), 2);
+    let args = steward(&primary);
+    assert_eq!(args.as_array().unwrap().last().unwrap(), ATTUNEMENT);
+    let spells = run(args);
+    assert_eq!(spells["record"]["navigation"]["record_key"], STEWARD);
+    assert!(has_spell(&spells, VESSEL));
+    let text = command()
+        .args(replay(args).iter().filter(|s| *s != "--json"))
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        text.contains("Bile") && text.contains("Primary apparition") && text.contains("--follow="),
+        "{text}"
+    );
+    let changed = choose(&primary, "primary-apparition", SPEAKER);
+    let other = run(steward(&changed));
+    assert!(!has_spell(&other, VESSEL));
+    assert!(has_spell(&other, "spells-srd:sxQZ6yqTn0czJxVd"));
+    let removed = run(&by_key(&control(&primary, "attuned")["selected"], STEWARD)["remove_args"]);
+    assert_eq!(
+        control(&removed, "primary-apparition")["selected"],
+        json!([])
+    );
+    assert_eq!(members(&removed).len(), 1);
+    assert_eq!(members(&removed)[0]["navigation"]["record_key"], SPEAKER);
+    let again = choose(&removed, "attuned", STEWARD);
+    assert_eq!(control(&again, "primary-apparition")["selected"], json!([]));
+    let reject = |args: Vec<String>, code: &str| {
+        let output = command().args(args).output().unwrap();
+        assert!(!output.status.success());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()["error"]["code"],
+            code
+        );
+    };
+    for (from, to) in [
+        (
+            r#""primary-apparition","set","classfeatures:ILGq8LQBnwsAz2jK""#,
+            r#""primary-apparition","set","classfeatures:95maDg6AsCTLPAmS""#,
+        ),
+        (
+            r#""member":"classfeatures:ILGq8LQBnwsAz2jK""#,
+            r#""member":"classfeatures:95maDg6AsCTLPAmS""#,
+        ),
+        (SPEAKER, STEWARD),
+        ("v3/", "v3/other/"),
+        ("v3/", &format!("v3/{}", "x".repeat(2048))),
+    ] {
+        let malformed = replay(args).into_iter().map(|arg| arg.replace(from, to));
+        reject(malformed.collect(), "invalid_request");
+    }
+    let mut wrong_record = replay(args);
+    *wrong_record.last_mut().unwrap() = "feats-srd:hT4INKGtly4QY8KN".into();
+    reject(wrong_record, "invalid_request");
+    let mut stale = replay(args);
+    *stale
+        .iter_mut()
+        .find(|arg| arg.starts_with("--artifact-generation="))
+        .unwrap() = "--artifact-generation=stale".into();
+    reject(stale, "artifact_generation_changed");
+}
+
+#[test]
+#[ignore = "requires ATLAS_PROGRESSION_CORPUS"]
+fn domain_control_continues_to_later_deities_and_filters_their_spells() {
+    let mut page = overview("feats-srd:hT4INKGtly4QY8KN");
+    let mut pages = 1;
+    let deity = "deities:g1VxllMjs2YRIJAm";
+    loop {
+        let deities = control(&page, "domain-deity");
+        if deities["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["key"] == deity)
+        {
+            break;
+        }
+        page = run(&deities["next_args"]);
+        pages += 1;
+        assert!(pages < 20);
+    }
+    assert!(pages > 1);
+    let spells = choose(&page, "domain-deity", deity);
+    assert!(has_spell(&spells, "spells-srd:oJKZi8OQgmVXHOc0"));
+    assert_eq!(
+        spells["result"]["page"]["record_routes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|route| route["navigation"]["record_key"]
+                .as_str()
+                .unwrap()
+                .starts_with("spells-srd:"))
+            .count(),
+        4
+    );
+}
+
+#[test]
+#[ignore = "requires ATLAS_PROGRESSION_CORPUS"]
+fn eidolon_answers_bind_the_spell_offer_through_later_pages_and_filters() {
+    let summoner = overview("Summoner Spellcasting");
+    let dragon = choose(&summoner, "eidolon", "classfeatures:JttI3raKFGG4C8up");
+    let arcane = choose(&dragon, "eidolon-tradition", "arcane");
+    let offers = arcane["result"]["page"]["decisions"]["choices"]
+        .as_array()
+        .unwrap();
+    assert!(
+        offers
+            .iter()
+            .all(|o| o["step"]["spell"]["source"]["tradition"] == "arcane")
+    );
+    let offer = offers
+        .iter()
+        .find(|o| o["step"]["spell"]["source"]["effect"]["rule"]["learned_rank"]["rank"] == 1)
+        .unwrap();
+    let first = run(&offer["open_args"]);
+    let next = run(&first["next_args"]);
+    assert_eq!(first["offer"]["witness"], offer["witness"]);
+    assert_eq!(next["offer"], first["offer"]);
+    assert_eq!(next["path"], arcane["path"]);
+    let total = first["result"]["options"]["entries"]
+        .as_array()
+        .unwrap()
+        .len()
+        + next["result"]["page"]["entries"].as_array().unwrap().len();
+    assert_eq!(total, 134);
+    let mut args = replay(&offer["open_args"]);
+    args.insert(2, "--spell-name=zzzzzzzz".into());
+    let empty = successful_data(&command().args(&args).output().unwrap());
+    assert_eq!(empty["result"]["options"]["entries"], json!([]));
+    assert_eq!(empty["path"], arcane["path"]);
+    // Replacing the tradition with another valid answer cannot reuse the offer.
+    let swapped = args.iter().map(|s| s.replace("\"arcane\"", "\"divine\""));
+    let output = command().args(swapped).output().unwrap();
+    assert!(!output.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()["error"]["code"],
+        "invalid_request"
+    );
+}

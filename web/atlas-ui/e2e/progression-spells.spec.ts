@@ -205,7 +205,7 @@ test("a spell offer opens scoped Search and the graph shows only onward paths", 
   await expect(casting).toContainText(
     "Prepare 2 cantrips from your spellbook each day.",
   );
-  const rule = "Add 4 common arcane cantrips of your choice to your spellbook.";
+  const rule = "Choose 4 common arcane cantrips for your spellbook.";
   await expect(page.getByText(rule, { exact: true })).toHaveCount(1);
   const browse = casting.getByRole("link", { name: /^Search [0-9]+ spells/ });
   await browse.click();
@@ -228,7 +228,9 @@ test("a spell offer opens scoped Search and the graph shows only onward paths", 
   const picker = await openQuick(page);
   await picker.getByRole("textbox").fill("cantrips");
   await expect(
-    picker.getByRole("link", { name: "Search for Choose 4 common arcane cantrips" }),
+    picker.getByRole("link", {
+      name: "Search spells · Choose 4 common arcane cantrips",
+    }),
   ).toHaveAttribute("href", /offer=/);
   await closeQuick(picker);
 
@@ -392,8 +394,8 @@ test("Explore keeps the Dragon Spit rule with its cantrips in both views", async
   const rule = page.getByText("Choose one innate arcane cantrip to cast at will.", {
     exact: true,
   });
-  const options = page.getByRole("region", { name: "Options", exact: true });
-  await expect(options.locator(rule)).toBeVisible();
+  const options = page.getByRole("region", { name: "Innate spells", exact: true });
+  await expect(rule).toBeVisible();
   await expect(options).toContainText("Electric Arc");
   await expect(rule).toHaveCount(1);
   await page.getByText("Graph", { exact: true }).click();
@@ -907,7 +909,9 @@ test("a sparse archetype starts on acquisition without assigning a class level",
   const section = page.locator(".spell-offer").first();
   await expect(section).toContainText("When you gain a rank-1 slot on acquisition.");
   await expect(
-    section.getByText(/Each time you gain a spell slot of a new rank/),
+    section.getByText("Add 2 common arcane spells of rank 1 to your spellbook.", {
+      exact: true,
+    }),
   ).toHaveCount(1);
   await expect(
     section.getByRole("link", { name: "Read Basic Wizard Spellcasting" }),
@@ -925,6 +929,9 @@ test("a sparse archetype starts on acquisition without assigning a class level",
   await middle.press("Space");
   await expect(middle).toBeFocused();
   await expect(section).toContainText("When you gain a rank-2 slot at level 6.");
+  await expect(section).toContainText(
+    "Add 2 common arcane spells of rank 2 to your spellbook.",
+  );
   await section.getByRole("cell", { name: "1 rank-3 slot" }).click();
   await expect(section).toContainText("When you gain a rank-3 slot at level 8.");
   await expect(
@@ -1067,6 +1074,8 @@ test("same-rank alternatives identify the class and retain its own terms", async
     area.getByRole("heading", { name: "Spontaneous", exact: true }),
   ).toBeVisible();
   await expect(area.locator(".spell-choices")).toHaveCount(0);
+  await expect(area.getByText(/as a cleric, magus, witch or wizard/)).toHaveCount(1);
+  await expect(area.locator(".spell-pick")).toHaveCount(4);
   const destinations = new Set();
   for (const name of ["Bard", "Psychic"]) {
     const link = area.getByRole("link", { name: "Search 40 spells · " + name });
@@ -1080,14 +1089,33 @@ test("same-rank alternatives identify the class and retain its own terms", async
     await expect(link).toHaveCSS("text-decoration-line", "underline");
     destinations.add(await link.getAttribute("href"));
   }
-  expect(destinations.size).toBe(2);
+  const sorcerer = area.locator(".spell-pick").filter({ hasText: "sorcerer cantrips" });
+  await expect(sorcerer).toContainText("Your bloodline determines the tradition.");
+  await expect(area.getByText(/oracle cantrips/)).toHaveCount(1);
+  for (const branch of [
+    "Oracle",
+    "Sorcerer · Arcane",
+    "Sorcerer · Divine",
+    "Sorcerer · Occult",
+    "Sorcerer · Primal",
+  ]) {
+    const search = area.getByRole("link", {
+      name: new RegExp("Search [1-9][0-9]* spells · " + branch + "$"),
+    });
+    await expect(search).toBeVisible();
+    await expect(search).toHaveAttribute("href", /.+/);
+    destinations.add(await search.getAttribute("href"));
+  }
+  expect(destinations.size).toBe(7);
   const paths = area
     .locator(".spell-use")
     .first()
     .getByRole("link", { name: "Detect Magic", exact: true });
   await expect(paths).toBeVisible();
   const bard = await paths.getAttribute("href");
-  await movePicker(area.getByRole("combobox", { name: "Paths through" }), "ArrowDown");
+  const picker = area.getByRole("combobox", { name: "Paths through" });
+  await picker.press("Enter");
+  await page.getByText("Psychic", { exact: true }).filter({ visible: true }).click();
   await expect(paths).not.toHaveAttribute("href", bard!);
   await expect(paths).toHaveAttribute("href", /.+/);
   await expect(area.locator(".spell-paths")).toHaveAttribute("aria-busy", "false");
@@ -1095,6 +1123,33 @@ test("same-rank alternatives identify the class and retain its own terms", async
   await expect(
     page.locator(".record-progression__pool-routes a[data-progression-subject]"),
   ).toHaveCount(24);
+  await sorcerer.getByRole("link", { name: /Sorcerer · Primal$/ }).click();
+  await page.getByRole("button", { name: "Clear refinements" }).click();
+  const scoped = await sourceDetails(page);
+  await expect(scoped).toContainText("Sorcerer · Primal");
+  await scoped.getByRole("link", { name: "View progression" }).click();
+  const detail = page.getByRole("group", { name: "Spell details" });
+  await expect(detail).toContainText("Sorcerer · Primal");
+  await expect(detail).toContainText("Your bloodline determines the tradition.");
+  await page.goto(progression("feats-srd:A7ofsoPva0UtjqrX", "graph"));
+  const pickerPanel = await openQuick(page);
+  await pickerPanel.getByRole("textbox").fill("cantrips");
+  const occultSources = new Set();
+  for (const name of ["Bard", "Psychic", "Sorcerer"]) {
+    const search = pickerPanel.getByRole("link", {
+      name: "Search " + name + " spells · Choose 2 occult cantrips",
+      exact: true,
+    });
+    await expect(search).toHaveAttribute("href", /offer=/);
+    await expect(
+      pickerPanel.getByRole("button", {
+        name: "Preview Choose 2 occult cantrips · " + name,
+        exact: true,
+      }),
+    ).toBeVisible();
+    occultSources.add(await search.getAttribute("href"));
+  }
+  expect(occultSources.size).toBe(3);
 });
 
 test("a display-only reference keeps the spell and its actual grant distinct", async ({
@@ -1548,8 +1603,14 @@ test("an embedded curriculum lets both options be explored despite one shared pi
   await graphCard(page, "Fireball").click();
   await expect(page).toHaveURL(/records\/classfeatures%3AE4GZDMn4DYk6qSEV/);
   await page.goto(progression("spells-srd:sxQZ6yqTn0czJxVd", "graph"));
+  await expect(graphCard(page, "Fireball")).toBeVisible();
+  await expect(page.locator("[data-graph-node]")).toHaveCount(1);
   const picker = await openQuick(page);
   await expect(picker).toContainText("Spellbook choices");
+  await picker.getByRole("textbox").fill("School of Battle Magic");
+  await expect(
+    picker.getByText("School of Battle Magic", { exact: true }),
+  ).toBeVisible();
   await expect(
     page
       .getByLabel("Selected graph entry")
@@ -1590,6 +1651,85 @@ test("Master Wizard Spellcasting keeps Search after all drawable paths are added
     "1 rank-8 spell slot",
   );
 });
+
+test("unnumbered acquisition remains distinct from later spell upgrades", async ({
+  page,
+}) => {
+  await page.goto(progression("feats-srd:cIClNoUqtX2SGWfz"));
+  const picker = page.getByRole("combobox", { name: "Inspect level" });
+  const details = page.getByRole("group", { name: "Spell details" });
+  await expect(details).toContainText("On acquisition");
+  await expect(details).toContainText("rank-4");
+  await movePicker(picker, "ArrowDown");
+  await expect(details).toContainText("Level 12");
+  await movePicker(picker, "ArrowUp");
+  await expect(details).toContainText("On acquisition");
+});
+
+for (const embedded of [false, true]) {
+  test(
+    "rebinding a spell schedule retains the level but replaces the offer (" +
+      (embedded ? "record" : "standalone") +
+      ")",
+    async ({ page }) => {
+      const key = "classfeatures:gWcN75VNpSZ4FqNb";
+      await page.setViewportSize({ width: embedded ? 390 : 1360, height: 900 });
+      await page.goto(
+        embedded
+          ? "/records/" +
+              encodeURIComponent(key) +
+              "?record_view=explore&record_tab=progression"
+          : progression(key),
+      );
+      const eidolon = page.locator('[data-progression-input="eidolon"]');
+      const tradition = page.locator('[data-progression-input="eidolon-tradition"]');
+      const details = page.getByRole("group", { name: "Spell details" });
+      async function pick(field: Locator, label: string) {
+        await field.getByRole("combobox").click();
+        await page
+          .locator(".ant-select-dropdown:visible")
+          .getByText(label, { exact: true })
+          .click();
+        await expect(field).toContainText(label);
+      }
+      await expect(eidolon).toBeVisible();
+      await expect(details).toBeVisible();
+      expect(
+        await eidolon.evaluate(
+          (field) =>
+            !!(
+              field.compareDocumentPosition(document.querySelector(".spell-offer")!) &
+              Node.DOCUMENT_POSITION_FOLLOWING
+            ),
+        ),
+      ).toBe(true);
+      if (embedded) {
+        await page.getByRole("combobox", { name: "Inspect level" }).click();
+        await page
+          .locator(".ant-select-dropdown:visible")
+          .getByText("Level 5", { exact: true })
+          .click();
+      } else {
+        await page
+          .getByRole("button", { name: "Inspect level 5", exact: true })
+          .click();
+      }
+      await expect(details).toContainText("Level 5");
+      await pick(eidolon, "Dragon Eidolon");
+      await expect(details).toContainText("Level 5");
+      await pick(tradition, "Arcane");
+      const arcane = details.getByRole("link", { name: "Search 424 spells" });
+      await expect(arcane).toBeVisible();
+      const href = await arcane.getAttribute("href");
+      await pick(tradition, "Primal");
+      await expect(details).toContainText("Level 5");
+      const primal = details.getByRole("link", { name: "Search 350 spells" });
+      await expect(primal).toBeVisible();
+      await expect(primal).not.toHaveAttribute("href", href!);
+      await expect(arcane).toHaveCount(0);
+    },
+  );
+}
 
 test("a Fey repertoire choice states the arcane exception once in Search and its scoped List", async ({
   page,

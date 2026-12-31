@@ -607,3 +607,9 @@ fn spell_continuations_replay_each_prior_answer_and_the_scoped_grants() {
         );
     }
 }
+
+#[path = "progression/spell_inputs.rs"]
+mod spell_inputs;
+
+#[path = "progression/spell_timing.rs"]
+mod spell_timing;

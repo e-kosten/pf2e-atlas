@@ -48,6 +48,7 @@ type SearchRank = Pick<QuickEntry, "key" | "title" | "details"> & {
 };
 
 export type QuickSection = {
+  sharedDetails?: string[];
   key: string;
   heading: string;
   label: string;
@@ -246,10 +247,22 @@ export function quickSections(
           available.map((r) => r.presentation),
           subject,
         );
-        const direct = available.map(({ row, presentation }) => {
+        const namedRows = available.map(({ row }) =>
+          namedSpellDetails(row.choice, !!budgets && group !== section),
+        );
+        const sharedDetails =
+          available.length > 1
+            ? namedRows[0]?.filter(
+                (term): term is string =>
+                  !!term && namedRows.every((details) => !!details?.includes(term)),
+              )
+            : undefined;
+        const direct = available.map(({ row, presentation }, index) => {
           const rank = spellRankOffer(row.choice);
           const caption = recordCaption(presentation)?.text;
-          const named = namedSpellDetails(row.choice, !!budgets && group !== section);
+          const named = namedRows[index]?.filter(
+            (term) => !term || !sharedDetails?.includes(term),
+          );
           return {
             key: JSON.stringify([path, choiceKey(row)]),
             title: rank
@@ -277,6 +290,7 @@ export function quickSections(
         return {
           key: JSON.stringify(path),
           heading: name,
+          sharedDetails,
           label: caption,
           section: group,
           complete,

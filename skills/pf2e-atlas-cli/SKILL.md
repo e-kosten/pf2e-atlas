@@ -358,6 +358,12 @@ atlas search --trait dedication --where 'feat.attribute_prerequisites.exists(p, 
 ```
 
 For a spell choice, use the returned generation-bound `open_args` exactly.
+For hypothetical spell paths, follow `open_args` under
+`data.path.controls[].options`. Under `data.result.page.decisions`, follow
+`open_args` on `choices` for spell pools or `direct_options.entries` for
+selected members. Use the
+latest control’s `next_args` for more options and `selected[].remove_args`
+to withdraw an answer. Spell filters apply only to spell pools.
 Insert optional `--spell-name`, `--spell-rank`, `--spell-trait` or
 `--spell-rarity` before the argument separator. Keep the offer's pick
 count separate from the candidate count and from daily slots. Check

@@ -1,3 +1,5 @@
+import { scheduleInspection } from "./progressionVisit";
+import { onAcquisition } from "./spellOffer";
 import type { SlotSchedule } from "./SpellChanges";
 import { Button, Select } from "antd";
 import { useId, type ReactNode } from "react";
@@ -246,7 +248,9 @@ export function ProgressionCasting({
   const inherited = useReferenceRecordNavigation(),
     open = onReference ?? inherited;
   const { root, wide, retain } = useScheduleLayout(compact || !schedule);
-  const [saved, save] = useSpellInspection(identity);
+  const [saved, save] = useSpellInspection(
+    schedule && detail && !reverse ? scheduleInspection : identity,
+  );
   const branches = Array.from(
     new Set(alternatives.flatMap((l) => l.step?.spell?.tradition_branch ?? [])),
   ).sort();
@@ -268,6 +272,10 @@ export function ProgressionCasting({
   levels.sort((a, b) => (a ?? unplaced) - (b ?? unplaced));
   const level = saved && levels.includes(saved.level) ? saved.level : levels[0];
   const active = atLevel(links, level, schedule);
+  const unplacedLinks = atLevel(links, null, schedule);
+  const acquisition =
+    unplacedLinks.length > 0 &&
+    unplacedLinks.every((link) => onAcquisition(link.step?.spell));
   const selected =
     active.find((l) => l.step?.offer === saved?.offer) ??
     active.find((l) => !isCantrip(l)) ??
@@ -414,7 +422,7 @@ export function ProgressionCasting({
             {slots}
             {levels.includes(null) && (
               <Button aria-pressed={level === null} onClick={() => inspect(null)}>
-                Other timing
+                {acquisition ? "On acquisition" : "Other timing"}
               </Button>
             )}
           </div>
@@ -444,9 +452,7 @@ export function ProgressionCasting({
                 <>
                   <h4>{reverse ? "Available levels" : "Advancement"}</h4>
                   <LevelPicker
-                    acquisition={links.some(
-                      (l) => l.step?.spell?.trigger?.level === null,
-                    )}
+                    acquisition={acquisition}
                     level={level}
                     levels={levels}
                     select={inspect}

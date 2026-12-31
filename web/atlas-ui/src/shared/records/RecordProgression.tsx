@@ -29,7 +29,11 @@ import {
   type WorkspaceProgressionMode,
 } from "./ProgressionModeControl";
 import { selectorSummary } from "./progressionAccessPresentation";
-import { type ContributionFocus } from "./progressionVisit";
+import {
+  type ContributionFocus,
+  progressionVisitKey,
+  recordVisitSubject,
+} from "./progressionVisit";
 import {
   type ProgressionRecordRoot,
   type ProgressionContributionRead,
@@ -123,7 +127,14 @@ function RecordProgressionContent({
     />
   );
   const body = (
-    <SpellVisit.Provider value={workspace.visit}>
+    <SpellVisit.Provider
+      value={progressionVisitKey(
+        visit,
+        detail.artifact_generation,
+        recordVisitSubject(detail),
+        "spell-inspection",
+      )}
+    >
       <div className="record-progression__view" data-mode={mode} ref={surface}>
         {transition.error != null && (
           <ProgressionError

@@ -24,6 +24,7 @@ pub(super) struct ChoiceProjection<'a> {
     pub catalog: BuildCatalog,
     pub member_origin: Option<Box<ProgressionChoiceSourceView>>,
     pub skill_choice: Option<super::collections::slots::SkillChoice>,
+    innate_spells: std::cell::OnceCell<BTreeMap<RecordKey, atlas_search::AncestryInnateSpells>>,
     pub pool_titles: std::cell::RefCell<BTreeMap<atlas_search::PoolKey, String>>,
     pub answers: super::paths::Answers,
     pub trace: super::paths::Answers,
@@ -47,10 +48,22 @@ impl<'a> ChoiceProjection<'a> {
             trace: Default::default(),
             excluded: Default::default(),
             pool_titles: Default::default(),
+            innate_spells: Default::default(),
             member_origin: None,
             skill_choice: None,
             catalog,
         }
+    }
+
+    /// An edit validates the old, proposed and reconciled answers in one read.
+    pub(super) fn innate_sources(
+        &self,
+    ) -> AppServiceResult<&BTreeMap<RecordKey, atlas_search::AncestryInnateSpells>> {
+        if let Some(sources) = self.innate_spells.get() {
+            return Ok(sources);
+        }
+        let sources = self.retrieval.ancestry_innate_spells()?;
+        Ok(self.innate_spells.get_or_init(|| sources))
     }
 
     pub(super) fn build_options(

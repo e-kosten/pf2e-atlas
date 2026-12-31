@@ -391,7 +391,10 @@
   margin-block: 0;
 }
 .spell-class-search {
-  grid-area: 1 / 2;
+  grid-area: 1 / 2 / span 3;
+  display: grid;
+  justify-items: end;
+  gap: var(--space-control);
 }
 .record-progression .spell-class-search a.ant-typography {
   text-decoration: underline solid var(--link-decoration) 1px;
@@ -408,14 +411,20 @@
   font-size: 0.875rem;
 }
 .spell-scope .ant-select {
-  min-inline-size: 8rem;
+  inline-size: 11rem;
+  max-inline-size: 100%;
 }
 @container (max-width: 40rem) {
   .spell-alternatives .spell-pick {
     display: block;
   }
+  .spell-class-search {
+    justify-items: start;
+    margin-block: var(--space-control);
+  }
   .spell-scope {
     grid-column: 1 / -1;
+    flex-wrap: wrap;
     margin-block-start: var(--space-control);
   }
 }

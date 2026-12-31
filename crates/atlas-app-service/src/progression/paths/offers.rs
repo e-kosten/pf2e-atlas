@@ -37,8 +37,17 @@ impl Inputs {
         reader: &ChoiceProjection<'_>,
         offer: &PoolOffer,
         bound: Option<&ChoiceScope>,
-    ) -> AppServiceResult<Self> {
+    ) -> AppServiceResult<Option<Self>> {
         let mut result = Self::default();
+        if let Some(spell) = &offer.spell {
+            result.answers = inputs::eidolon::consumed(&offer.provider, &reader.answers);
+            if !result.answers.is_empty()
+                && !inputs::eidolon::binding(reader, &result.answers)
+                    .is_some_and(|b| b.permits(&spell.advancement))
+            {
+                return Ok(None);
+            }
+        }
         if matches!(offer.source, PoolSource::Archetype)
             && let Some((origin, answers)) = forward::start(reader, &offer.provider)?
         {
@@ -58,7 +67,27 @@ impl Inputs {
                 result.answers.insert(key.into(), answer.clone());
             }
         }
-        Ok(result)
+        Ok(Some(result))
+    }
+
+    pub(in crate::progression) fn spell_scope(
+        &self,
+        owner: &RecordKey,
+    ) -> AppServiceResult<Option<String>> {
+        let answers = inputs::eidolon::consumed(owner, &self.answers);
+        if answers.is_empty() {
+            return Ok(None);
+        }
+        Path {
+            target: ProgressionSubject::Record {
+                record_key: owner.to_string(),
+            },
+            base: None,
+            origin: None,
+            trace: Answers::new(),
+            answers,
+        }
+        .encode()
     }
 
     pub(in crate::progression) fn members(
@@ -70,6 +99,17 @@ impl Inputs {
             return Ok(None);
         }
         let owner = &offer.provider;
+        if let Some(spell) = &offer.spell {
+            if self.decision.is_some()
+                || self.answers.values().any(|v| v.len() != 1)
+                || inputs::eidolon::consumed(owner, &self.answers) != self.answers
+                || !inputs::eidolon::binding(reader, &self.answers)
+                    .is_some_and(|b| b.permits(&spell.advancement))
+            {
+                return Err(invalid());
+            }
+            return Ok(None);
+        }
         if let Some(step) = &self.decision
             && step.choice == BuildChoice::Gate
             && matches!(&offer.source,PoolSource::Decision(d) if d.choice.is_none())

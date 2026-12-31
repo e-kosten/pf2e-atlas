@@ -876,13 +876,28 @@ function startupIncomingPage(
   detail: ProgressionRecordRoot,
   incoming: Extract<GraphBranchPage, { kind: "graph" }>["page"] | undefined,
 ): GraphBranchPage | undefined {
-  if (!incoming?.record_routes?.length) return;
+  // Seed an unambiguous automatic grant like The Tangible Dream. A spell
+  // with competing sources or options starts from the connection picker.
+  const sources = incoming?.record_routes;
+  if (!sources?.length) return;
+  const single = sources.length === 1 && incoming?.next_offset == null;
+  const records = sources.flatMap((entry) => {
+    if (!entry.routes?.length) return [entry];
+    const automatic =
+      single &&
+      entry.routes.length === 1 &&
+      entry.routes[0].award?.receipt.role === "automatic";
+    if (automatic) return [entry];
+    const routes = entry.routes.filter(({ award }) => !award?.receipt.spell);
+    return routes.length ? [{ ...entry, routes }] : [];
+  });
+  if (!records.length) return;
   return {
     kind: "graph",
     subject: { kind: "record", record_key: detail.selected.record_key },
     direction: "incoming",
     offset: 0,
-    page: { record_routes: incoming.record_routes, links: [], dependents: [] },
+    page: { record_routes: records, links: [], dependents: [] },
   };
 }
 

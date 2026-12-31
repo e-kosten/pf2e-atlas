@@ -187,6 +187,15 @@ fn audit_declared_memberships() {
     let declarations: BTreeMap<String, Value> = serde_json::from_str(DECLARATIONS).unwrap();
     let mut local = BTreeMap::<String, BTreeSet<RecordKey>>::new();
     let mut ancestries = BTreeMap::new();
+    // The Rune Magic curriculum is also elective, but only the answers of
+    // the school's sin prompt belong to the Runelord specialization.
+    let mut features = BTreeMap::new();
+    visit(&source.join("class-features"), &mut |doc| {
+        features.insert(
+            key(&format!("classfeatures:{}", doc["_id"].as_str().unwrap())),
+            doc,
+        );
+    });
     let mut collect = |pack: &str, doc: &Value, mode: &str| {
         local
             .entry(mode.into())
@@ -360,12 +369,24 @@ fn audit_declared_memberships() {
                         .collect(),
                     Terms::Specialization => {
                         let school = decision.via.as_ref().unwrap_or(&provider);
-                        reader
-                            .build_options(&BTreeSet::from([school.clone()]))
-                            .unwrap()
-                            .remove(school)
-                            .unwrap()
-                            .elective
+                        let mut answers = BTreeSet::new();
+                        for &position in &decision.positions {
+                            let rule = &features[school]["system"]["rules"][position];
+                            assert_eq!(rule["key"], "ChoiceSet");
+                            for option in rule["choices"].as_array().unwrap() {
+                                let name = option["value"]
+                                    .as_str()
+                                    .unwrap()
+                                    .strip_prefix("Compendium.pf2e.classfeatures.Item.")
+                                    .unwrap();
+                                let mut targets =
+                                    features.iter().filter(|(_, doc)| doc["name"] == name);
+                                let (k, _) = targets.next().unwrap();
+                                assert!(targets.next().is_none());
+                                assert!(answers.insert(k.clone()));
+                            }
+                        }
+                        answers
                     }
                     Terms::Languages | Terms::Individual => BTreeSet::new(),
                     mode => local[serde_json::to_value(mode).unwrap().as_str().unwrap()].clone(),

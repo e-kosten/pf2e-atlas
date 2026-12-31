@@ -11,9 +11,17 @@ pub(in crate::progression) struct RecordChoices<'a> {
     pub ranked: bool,
 }
 
-fn instructions(dest: &totals::Destinations<'_>) -> Vec<String> {
+fn instructions(reader: &ChoiceProjection<'_>, dest: &totals::Destinations<'_>) -> Vec<String> {
     let mut instructions = Vec::new();
-    for rule in dest.local.iter().flat_map(|route| labels(route)) {
+    for rule in dest.local.iter().flat_map(|route| {
+        if route.decision.mode == Terms::Literal
+            && let Some(note) =
+                paths::inputs::spells::attunement_instruction(reader, &route.provider)
+        {
+            return vec![note];
+        }
+        labels(route)
+    }) {
         if !instructions.contains(&rule) {
             instructions.push(rule);
         }
@@ -74,8 +82,9 @@ impl RecordChoices<'_> {
             _ => CandidateSource::Local(&dest.local),
         };
         let mut page = candidate_page(self.reader, &dest.direct, source, offset, self.counts)?;
+        paths::inputs::spells::attuned_actions(self.reader, self.key, &mut page)?;
         if offset == 0 {
-            page.instructions = instructions(dest);
+            page.instructions = instructions(self.reader, dest);
         }
         Ok(page)
     }
@@ -177,11 +186,24 @@ impl RecordChoices<'_> {
             qualifications: self.context()?,
             ..Default::default()
         };
+        if ordinary {
+            for route in catalog
+                .from_provider(key)
+                .filter(|r| r.decision.mode == Terms::Literal && offers.covers(r))
+            {
+                view.qualifications.extend(labels(route));
+            }
+        }
         if ordinary || ancestry {
             view.choices = offers.forward(retrieval, key, binding)?;
             if ordinary {
                 view.choices
                     .extend(collections::slots::required(retrieval, key)?);
+                if mode != Some(Terms::Reduced)
+                    && let Some(link) = paths::inputs::casting_link(retrieval, key)?
+                {
+                    view.choices.push(link);
+                }
             }
         }
         if ancestry {
@@ -239,7 +261,7 @@ impl RecordChoices<'_> {
                 view.direct_options = Some(self.direct(&dest, 0)?);
             } else {
                 // An empty path has no Options section to explain the restriction.
-                view.qualifications.extend(instructions(&dest));
+                view.qualifications.extend(instructions(self.reader, &dest));
             }
         }
         view.facts = facts::outcomes(retrieval, key, selected)?;

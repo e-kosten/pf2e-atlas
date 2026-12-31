@@ -129,9 +129,9 @@ pub use progression::{
     ProgressionRouteEvidenceKind, ProgressionRouteEvidenceView, ProgressionRouteLevelView,
     ProgressionRoutePrerequisitePolicy, ProgressionRouteQualificationView, ProgressionRulesView,
     ProgressionScheduledPickView, ProgressionSelectorView, ProgressionSourceCategory,
-    ProgressionSourceNoteView, ProgressionStepView, ProgressionSubject, ProgressionSubjectRead,
-    ProgressionSubjectRequest, ProgressionSubjectResponse, ProgressionSubjectResult,
-    ProgressionSubjectView, ProgressionView, ProgressionWitnessView,
+    ProgressionSourceNoteView, ProgressionSpellInputView, ProgressionStepView, ProgressionSubject,
+    ProgressionSubjectRead, ProgressionSubjectRequest, ProgressionSubjectResponse,
+    ProgressionSubjectResult, ProgressionSubjectView, ProgressionView, ProgressionWitnessView,
     ProgressionWorkspaceHeaderView, RecordProgressionHintView, SpellDependentView,
     SpellGraphRankView, SpellOfferView, SpellPathRank, SpellPlacement,
 };

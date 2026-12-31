@@ -247,7 +247,7 @@ function matchesOffers(schedules: Map<string, Milestone[]>, offers: readonly Off
         ({ step }) =>
           step?.provider === route.evidence?.record_key &&
           step?.spell?.trigger &&
-          (step.spell.trigger.level ?? null) === (route.level ?? null) &&
+          (step.spell.scheduled_level ?? null) === (route.level ?? null) &&
           step.spell.address === route.outcome.spell_address,
       ) &&
       Array.from(branches).every((branch) =>

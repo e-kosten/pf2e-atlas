@@ -112,7 +112,49 @@ fn audit_progression_view_parity() {
         }
         assert_eq!(prerequisites, list.prerequisites, "{id}");
         let decisions = graph(id, scope, Outgoing);
-        assert_eq!(decisions.choices, list.choices, "{id}");
+        // Graph replaces level-based spell picks with rank connections. Keep
+        // exact parity on every other link, including their relative order.
+        let ordinary = |links: &[ProgressionLinkView]| {
+            links
+                .iter()
+                .filter(|l| l.step.as_ref().is_none_or(|s| s.spell.is_none()))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ordinary(&decisions.choices),
+            ordinary(&list.choices),
+            "{id}"
+        );
+        let spell = |links: &[ProgressionLinkView]| {
+            links
+                .iter()
+                .filter(|l| l.step.as_ref().is_some_and(|s| s.spell.is_some()))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let mut ranked = spell(&decisions.choices);
+        let original = spell(&list.choices);
+        if id == "feats-srd:dIH771mt4PcVTyAs" {
+            let [link] = ranked.as_mut_slice() else {
+                panic!("expected one Bard spell offer")
+            };
+            let step = link.step.as_mut().unwrap();
+            let spell = step.spell.as_mut().unwrap();
+            assert_eq!(spell.graph.take().unwrap().rank, 0);
+            assert_eq!(spell.offer_scope.take(), link.visit_scope);
+            assert_eq!(spell.structural_count, 40);
+            for value in [&mut link.witness, link.visit_scope.as_mut().unwrap()] {
+                let (prefix, raw) = value.split_once(':').unwrap();
+                let mut route: serde_json::Value = serde_json::from_str(raw).unwrap();
+                assert_eq!(
+                    route[1].as_object_mut().unwrap().remove("graph_rank"),
+                    Some(0.into())
+                );
+                *value = format!("{prefix}:{route}");
+            }
+        }
+        assert_eq!(ranked, original, "{id}");
         assert_eq!(decisions.facts, list.facts, "{id}");
         assert_eq!(decisions.qualifications, list.qualifications, "{id}");
         assert_eq!(decisions.direct_options, list.direct_options, "{id}");
@@ -302,7 +344,7 @@ fn audit_progression_view_parity() {
     for (id, count, choice, expected, member, member_count) in [
         (
             "feats-srd:smCDaPlpRDA47xjK",
-            7,
+            Some(7),
             BuildChoice::Deity,
             476,
             "Aakriti",
@@ -310,7 +352,7 @@ fn audit_progression_view_parity() {
         ),
         (
             "feats-srd:ihN8gkHSdPG9Trte",
-            54,
+            Some(54),
             BuildChoice::Ancestry,
             54,
             "Elf",
@@ -318,14 +360,14 @@ fn audit_progression_view_parity() {
         ),
         (
             "feats-srd:dIH771mt4PcVTyAs",
-            49,
+            None,
             BuildChoice::Muse,
             6,
             "Enigma",
             Some(8),
         ),
     ] {
-        let decisions = check(id, None, Some(count));
+        let decisions = check(id, None, count);
         let route = decisions
             .choices
             .iter()
@@ -789,7 +831,7 @@ fn audit_published_choice_relations() {
             }
         }
     }
-    assert_eq!(spells.len(), 10);
+    assert_eq!(spells.len(), 92);
     let providers = catalog
         .routes
         .iter()
@@ -865,15 +907,26 @@ fn check_providers(
                 continue;
             }
             let target = progression::collections::subject(pool).unwrap();
-            let link = projected
-                .choices
-                .iter()
-                .find(|l| {
-                    l.subject == target
-                        && l.option_count
-                            == (!offer.members.is_empty()).then_some(offer.members.len())
-                })
-                .unwrap_or_else(|| panic!("missing {pool:?} at {provider}"));
+            let link =
+                projected
+                    .choices
+                    .iter()
+                    .find(|l| {
+                        l.subject == target
+                            && match offer.source {
+                                atlas_search::PoolSource::Spell {
+                                    part, step, effect, ..
+                                } => l.step.as_ref().and_then(|s| s.spell.as_ref()).is_some_and(
+                                    |view| {
+                                        view.address == format!("{provider}/{part}/{step}/{effect}")
+                                    },
+                                ),
+                                _ => true,
+                            }
+                            && l.option_count
+                                == (!offer.members.is_empty()).then_some(offer.members.len())
+                    })
+                    .unwrap_or_else(|| panic!("missing {pool:?} at {provider}"));
             let request = |offset| ProgressionSubjectRequest {
                 key: match &target {
                     ProgressionSubject::Pool { key } | ProgressionSubject::Requirement { key } => {
@@ -993,6 +1046,14 @@ fn check_providers(
                 }
                 continue;
             };
+            if route.decision.mode == Terms::SpellSource && choice == BuildChoice::Deity {
+                // Only the mystery is offered directly. The deity links are
+                // checked at their actual point of publication below.
+                assert!(!projected.choices.iter().any(|link| {
+                    matches!(&link.subject,ProgressionSubject::Choice{key} if key==choice.id())
+                }));
+                continue;
+            }
             decisions += 1;
             let (link, binding) = projected
                 .choices
@@ -1006,6 +1067,27 @@ fn check_providers(
                 .unwrap_or_else(|| panic!("missing {provider} {:?}", route.decision));
             assert_eq!(link.option_count, Some(route.candidates.len()));
             assert_eq!(binding.provider.as_ref(), Some(provider));
+            let mut children = if route.decision.mode == Terms::SpellSource {
+                let child = catalog
+                    .from_provider(provider)
+                    .find(|r| {
+                        r.decision.mode == Terms::SpellSource
+                            && r.decision.choice == Some(BuildChoice::Deity)
+                    })
+                    .unwrap();
+                projection
+                    .audit_domains(child)
+                    .into_iter()
+                    .map(|(scope, members)| {
+                        (
+                            scope.encode().unwrap(),
+                            (scope.prior.unwrap(), members.len()),
+                        )
+                    })
+                    .collect::<BTreeMap<_, _>>()
+            } else {
+                BTreeMap::new()
+            };
             let mut seen = BTreeSet::new();
             let mut read = ProgressionSubjectRead::ChoiceOverview { paths_only: false };
             loop {
@@ -1034,6 +1116,16 @@ fn check_providers(
                 };
                 for row in page.entries {
                     assert!(seen.insert(key(&row.navigation.record_key)));
+                    if route.decision.mode == Terms::SpellSource {
+                        let mut links=row.facts.iter().filter(|link|
+                            matches!(&link.subject,ProgressionSubject::Choice { key } if key==BuildChoice::Deity.id()));
+                        let link = links.next().unwrap();
+                        let (parent, count) =
+                            children.remove(link.visit_scope.as_ref().unwrap()).unwrap();
+                        assert_eq!(parent.to_string(), row.navigation.record_key);
+                        assert_eq!(link.option_count, Some(count));
+                        assert!(links.next().is_none());
+                    }
                     check_reverse(&projection, &row, route);
                     checked += 1;
                 }
@@ -1043,6 +1135,7 @@ fn check_providers(
                 assert_eq!(offset, seen.len());
                 read = ProgressionSubjectRead::ChoiceOptions { offset };
             }
+            assert!(children.is_empty(), "unpublished continuations {provider}");
             assert_eq!(seen, route.candidates, "{provider} {choice:?}");
             *counts.entry(choice).or_insert(0) += seen.len();
         }
@@ -1137,7 +1230,7 @@ fn audit_lasting_spell_totals() {
             }
         }
     }
-    assert_eq!(picks.len(), 10);
+    assert_eq!(picks.len(), 92);
     let keys = picks.keys().cloned().collect();
     let mut before = reader.build_options(&keys).unwrap();
     let after = projection.build_options(&keys).unwrap();

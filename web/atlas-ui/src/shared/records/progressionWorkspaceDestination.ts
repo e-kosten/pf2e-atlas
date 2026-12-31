@@ -21,6 +21,7 @@ import { boundReferenceMeta } from "../queries/referenceQueries";
 import {
   progressionVisitKey,
   recordVisitSubject,
+  scheduleInspectionKey,
   type ContributionFocus,
 } from "./progressionVisit";
 import {
@@ -502,6 +503,12 @@ export async function prepareWorkspaceDestination({
         progressionVisitKey(scopedVisit, generation, selection, "view"),
         remembered.view,
       );
+    // Carry only the inspected level. Resolve the offer and branch again
+    // from the newly qualified links, falling back if that level is absent.
+    if (remembered?.scheduleLevel != null)
+      client.setQueryData(scheduleInspectionKey(scopedVisit, generation, selection), {
+        level: remembered.scheduleLevel,
+      });
     if (remembered?.expanded)
       client.setQueryData(
         progressionVisitKey(scopedVisit, generation, selection, "expanded"),

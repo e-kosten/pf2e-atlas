@@ -32,13 +32,10 @@ impl Terms {
                     SpellRank::Cantrip => 0,
                     SpellRank::Exact { rank } => rank,
                     SpellRank::Through { maximum } => {
-                        // The whole range shares a budget. Each new ceiling
-                        // introduces a printed rank. A heightened repertoire
-                        // pick instead keeps the entire eligible printed set.
-                        // A tier may add a lower-rank spell when a
-                        // particular slot arrives. It has no parallel picks
-                        // at the lower ranks that would recover these options.
-                        printed = spell.trigger.is_none();
+                        // Only a recurring book schedule has parallel offers
+                        // for earlier printed ranks. A one-time innate or tier
+                        // pick must keep its entire eligible range.
+                        printed = rule.adds_each_level();
                         maximum
                     }
                     _ => return Err(invalid()),
@@ -79,7 +76,7 @@ impl Terms {
             printed,
             count,
             common,
-            level: s.level.or_else(|| spell.trigger.as_ref()?.level),
+            level: spell.scheduled_level,
         })
     }
     fn includes(self, printed: &BTreeMap<RecordKey, SpellPathRank>, key: &RecordKey) -> bool {
@@ -153,6 +150,9 @@ impl Occasion<'_> {
             format!(
                 "When you gain the rank-{slot} slot, add {n} {common}{noun} of rank {rank} or lower."
             )
+        } else if terms.change == Change::Innate {
+            // The reviewed terms include frequency, cast rank and any enhancement.
+            spell.source.written.clone()
         } else if terms.printed {
             let range = if rank > 1 {
                 format!("ranks 1–{rank}")
@@ -442,6 +442,11 @@ fn project(
                 "cantrips"
             };
             format!("Choose {} {common}{tradition} {noun}", terms.count)
+        } else if !terms.printed
+            && rank > 1
+            && matches!(spell.source.effect, Benefit::Rule { rule } if matches!(rule.learned_rank, SpellRank::Through { .. }))
+        {
+            format!("Ranks 1–{rank} {tradition} spells")
         } else {
             format!("Rank {rank} {tradition} spells")
         };
@@ -453,14 +458,20 @@ fn project(
         };
         let mut timing = if spell.schedule_track.is_some() {
             format!("From level {}", terms.level.unwrap_or(1))
-        } else if spell.trigger.is_some() {
-            let rank = match spell.trigger.as_ref().map(|t| &t.effect) {
-                Some(Benefit::SpellSlot { rank, .. }) => *rank,
+        } else if let Some(trigger) = &spell.trigger {
+            let rank = match trigger.effect {
+                Benefit::SpellSlot { rank, .. } => rank,
                 _ => rank,
+            };
+            let qualifier = if let Some(note) = catalog::catch_up(trigger, terms.level) {
+                details.push(note.into());
+                "Earliest"
+            } else {
+                "Normally"
             };
             terms.level.or(level).map_or_else(
                 || format!("Rank-{rank} slot"),
-                |level| format!("Rank-{rank} slot · Normally level {level}"),
+                |level| format!("Rank-{rank} slot · {qualifier} level {level}"),
             )
         } else {
             terms
@@ -469,22 +480,15 @@ fn project(
                 .map_or_else(|| "On acquisition".into(), |level| format!("Level {level}"))
         };
         if let Some(condition) = &spell.condition {
-            use atlas_domain::{Condition, GrantOption, GuardTest};
-            if let Condition::Test(GuardTest::Option {
-                family: GrantOption::Class,
-                value,
-                ..
-            }) = condition
+            use atlas_domain::{Condition, GuardTest};
+            if let Some(class) = &spell.class_branch
+                && spell.schedule_track.is_none()
             {
-                // A scheduled class track already identifies its class. A
-                // shared feat such as Cantrip Expansion needs the qualifier.
-                if spell.schedule_track.is_none() {
-                    timing = format!(
-                        "{} · {timing}",
-                        crate::progression::qualification::option_label(value)
-                    );
-                }
-            } else {
+                timing = format!("{class} · {timing}");
+            }
+            // A class label covers the simple condition. A conjunction still
+            // needs the full earlier-choice requirement in the preview.
+            if spell.class_branch.is_none() || matches!(condition, Condition::All(_)) {
                 let guard = match condition {
                     Condition::Test(GuardTest::Capability {
                         test: atlas_domain::CapabilityGuard::Restriction { text },
@@ -551,8 +555,10 @@ fn project(
             provider: record_title(summary),
         });
         link.step = Some(step);
+        let mut provider = graph::record_node(reader, summary);
+        provider.visit_scope = route.inputs.spell_scope(&offer.provider)?;
         rows.push(ProgressionChoiceSourceView {
-            provider: graph::record_node(reader, summary),
+            provider,
             choice: link,
             via: None,
             through: None,

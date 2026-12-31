@@ -32,6 +32,10 @@ pub(super) fn annotate(
         };
         (rule.limit == SpellLimit::DivineAccess && rule.change == SpellChange::List).then_some(
             SpellSelection {
+                suppliers: Vec::new(),
+                occurrences: Vec::new(),
+                admission: None,
+                domain: None,
                 owner: provider.clone(),
                 extension: None,
                 field: stage.field.clone(),
@@ -88,7 +92,7 @@ pub(super) fn annotate(
         let Some(SpellBenefit::ClericList { rank }) = award.receipt.spell else {
             continue;
         };
-        award.spell_selection = Some(selection.clone());
+        use atlas_domain::SpellAdmission;
         award.spell_budget = Some(budget.clone());
         let duplicate = earlier.iter().any(|p| {
             let receipt = &p.award.receipt;
@@ -96,10 +100,13 @@ pub(super) fn annotate(
                 && matches!(receipt.spell, Some(SpellBenefit::Rule { rule })
                     if rule.limit == SpellLimit::MysteryGift && rule.change == SpellChange::Repertoire)
         });
-        if duplicate {
+        let admission = if duplicate {
             route
                 .notes
                 .push("Already granted by your mystery. No additional pick.".into());
+            SpellAdmission::AlreadyGranted {
+                provider: prior.clone(),
+            }
         } else if let Some(base) = link.neighbor.identity.as_ref().and_then(|i| i.spell_rank)
             && base == rank
             && let Some(level) = first_level(rank)
@@ -107,7 +114,17 @@ pub(super) fn annotate(
             route.notes.push(format!(
                 "If selected, normally enters your repertoire at level {level}."
             ));
-        }
+            SpellAdmission::Repertoire {
+                class: class.clone(),
+                level,
+            }
+        } else {
+            SpellAdmission::Unresolved
+        };
+        award.spell_selection = Some(SpellSelection {
+            admission: Some(admission),
+            ..selection.clone()
+        });
     }
     page.links
         .sort_by_key(|l| l.neighbor.identity.as_ref().and_then(|i| i.spell_rank));

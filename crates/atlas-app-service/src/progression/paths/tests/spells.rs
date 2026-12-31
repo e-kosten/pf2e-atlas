@@ -193,42 +193,31 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
             })
             .collect::<Vec<_>>();
         let link = if provider == EXPANSION {
-            // Both classes use the same occult list, with independent conditions.
-            assert_eq!(direct.len(), 2);
-            let mut original = direct.iter().copied().filter(|link| {
-                matches!(
-                    link.step
-                        .as_ref()
-                        .unwrap()
-                        .spell
-                        .as_ref()
-                        .unwrap()
-                        .source
-                        .effect,
-                    atlas_domain::SpellAdvancementEffect::RepertoireCantrips { .. }
-                )
-            });
-            let psychic = original.next().unwrap();
-            assert!(original.next().is_none());
-            assert_ne!(
-                direct[0]
-                    .step
-                    .as_ref()
-                    .unwrap()
-                    .spell
-                    .as_ref()
-                    .unwrap()
-                    .condition,
-                direct[1]
-                    .step
-                    .as_ref()
-                    .unwrap()
-                    .spell
-                    .as_ref()
-                    .unwrap()
-                    .condition
-            );
-            psychic
+            // Occult choices share a list but each requires a different class.
+            let mut occult = direct
+                .iter()
+                .copied()
+                .filter_map(|link| {
+                    let spell = link.step.as_ref()?.spell.as_ref()?;
+                    (spell.source.tradition == Some(atlas_domain::SpellTradition::Occult))
+                        .then_some((link, spell.as_ref()))
+                })
+                .collect::<Vec<_>>();
+            occult.sort_by_key(|(_, spell)| spell.class_branch.as_deref());
+            let [(_, bard), (psychic, psi), (_, sorcerer)] = occult.as_slice() else {
+                panic!("expected three independent occult paths");
+            };
+            assert_eq!(bard.class_branch.as_deref(), Some("Bard"));
+            assert_eq!(psi.class_branch.as_deref(), Some("Psychic"));
+            assert_eq!(sorcerer.class_branch.as_deref(), Some("Sorcerer"));
+            assert_ne!(bard.condition, psi.condition);
+            assert_ne!(bard.condition, sorcerer.condition);
+            assert_ne!(psi.condition, sorcerer.condition);
+            assert!(matches!(
+                psi.source.effect,
+                atlas_domain::SpellAdvancementEffect::RepertoireCantrips { .. }
+            ));
+            *psychic
         } else {
             assert_eq!(direct.len(), 1, "{provider}");
             direct[0]
@@ -751,51 +740,58 @@ fn ordinary_lists_are_independent_of_offers() {
     }
 }
 
+fn ranked(
+    atlas: &Atlas,
+    key: &str,
+    direction: ProgressionPathDirection,
+) -> Vec<ProgressionLinkView> {
+    let result = atlas
+        .app
+        .record_progression(
+            ProgressionRequest {
+                record_key: key.into(),
+                artifact_generation: atlas.generation.clone(),
+                visit_scope: None,
+                list_page: false,
+                read: ProgressionRead::Graph {
+                    direction,
+                    offset: 0,
+                    scope: None,
+                },
+            },
+            &ReadExecutionContext::uncancellable(),
+        )
+        .unwrap()
+        .result;
+    let ProgressionResult::Graph { page, .. } = result else {
+        panic!()
+    };
+    let choices = page.decisions.unwrap().choices;
+    choices
+        .into_iter()
+        .filter(|l| l.step.as_ref().is_some_and(|s| s.spell.is_some()))
+        .collect::<Vec<_>>()
+}
+
+fn rank(link: &ProgressionLinkView) -> &atlas_app_model::SpellGraphRankView {
+    link.step
+        .as_ref()
+        .unwrap()
+        .spell
+        .as_ref()
+        .unwrap()
+        .graph
+        .as_ref()
+        .unwrap()
+}
+
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
 fn graph_rank_visits_preserve_the_source_and_learning_rank() {
     let atlas = Atlas::with_metrics(true);
-    let read = |key: &str, direction| {
-        let result = atlas
-            .app
-            .record_progression(
-                ProgressionRequest {
-                    record_key: key.into(),
-                    artifact_generation: atlas.generation.clone(),
-                    visit_scope: None,
-                    list_page: false,
-                    read: ProgressionRead::Graph {
-                        direction,
-                        offset: 0,
-                        scope: None,
-                    },
-                },
-                &ReadExecutionContext::uncancellable(),
-            )
-            .unwrap()
-            .result;
-        let ProgressionResult::Graph { page, .. } = result else {
-            panic!()
-        };
-        let choices = page.decisions.unwrap().choices;
-        choices
-            .into_iter()
-            .filter(|l| l.step.as_ref().is_some_and(|s| s.spell.is_some()))
-            .collect::<Vec<_>>()
-    };
+    let read = |key: &str, direction| ranked(&atlas, key, direction);
     let wizard = read("classfeatures:S6WW4Yyg4XonXGHD", Outgoing);
     let bard = read("classfeatures:fEOj0eOBe34qYdAa", Outgoing);
-    fn rank(link: &ProgressionLinkView) -> &atlas_app_model::SpellGraphRankView {
-        link.step
-            .as_ref()
-            .unwrap()
-            .spell
-            .as_ref()
-            .unwrap()
-            .graph
-            .as_ref()
-            .unwrap()
-    }
     let dedication = read(WIZARD, Outgoing);
     assert_eq!(
         rank(&dedication[0]).label,
@@ -803,14 +799,28 @@ fn graph_rank_visits_preserve_the_source_and_learning_rank() {
     );
     assert_eq!(rank(&wizard[0]).label, "Arcane cantrips");
     let expansion = read(EXPANSION, Outgoing);
-    assert_eq!(expansion.len(), 2);
-    for class in ["Bard", "Psychic"] {
-        assert!(
-            expansion
-                .iter()
-                .any(|l| rank(l).timing == format!("{class} · Level 2"))
-        );
-    }
+    let mut branches = expansion
+        .iter()
+        .map(|link| {
+            let spell = link.step.as_ref().unwrap().spell.as_ref().unwrap();
+            let class = spell.class_branch.as_deref().unwrap();
+            assert_eq!(rank(link).timing, format!("{class} · Level 2"));
+            (class, spell.tradition_branch.as_deref())
+        })
+        .collect::<Vec<_>>();
+    branches.sort_unstable();
+    assert_eq!(
+        branches,
+        [
+            ("Bard", None),
+            ("Oracle", None),
+            ("Psychic", None),
+            ("Sorcerer", Some("Arcane")),
+            ("Sorcerer", Some("Divine")),
+            ("Sorcerer", Some("Occult")),
+            ("Sorcerer", Some("Primal")),
+        ]
+    );
     let studious = read("feats-srd:jNDjLsqpq13RqzD4", Outgoing);
     assert!(
         rank(&studious[0])
@@ -1175,7 +1185,24 @@ fn divine_access_uses_the_prior_mystery_and_never_reuses_a_worship_offer() {
             "{name}: {:?}",
             r.notes
         );
-        budgets.insert(r.award.as_ref().unwrap().spell_budget.as_ref().unwrap());
+        use atlas_domain::SpellAdmission;
+        let award = r.award.as_ref().unwrap();
+        let admission = award
+            .spell_selection
+            .as_ref()
+            .unwrap()
+            .admission
+            .as_ref()
+            .unwrap();
+        match admission {
+            SpellAdmission::AlreadyGranted { provider } => {
+                assert_eq!(name, "Breathe Fire");
+                assert_eq!(provider.to_string(), mystery);
+            }
+            SpellAdmission::Repertoire { level, .. } => assert_eq!(term, format!("level {level}")),
+            SpellAdmission::Unresolved => panic!("missing {name} timing"),
+        }
+        budgets.insert(award.spell_budget.as_ref().unwrap());
     }
     assert_eq!(budgets.len(), 1);
     assert!(read(&scope.replace(mystery, access)).is_err());
@@ -1222,5 +1249,249 @@ fn mixed_spell_paths_keep_off_list_candidates_in_order() {
             }
         }
         assert_eq!(checked, 2);
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn one_time_innate_ranges_keep_lower_ranks_and_their_casting_terms() {
+    use atlas_app_model::{ExactSearchRequest, SpellSearchScope};
+    let atlas = Atlas::with_metrics(true);
+    for (provider, ceilings) in [
+        ("feats-srd:kIIcgcc5SWFkyiBj", &[3][..]), // Transcendent Realization
+        ("feats-srd:AYXqqeLSqCYhgUY7", &[1, 2, 5, 6][..]), // Core Attunement
+    ] {
+        let offers = ranked(&atlas, provider, Outgoing);
+        assert_eq!(
+            offers.iter().map(|l| rank(l).rank).collect::<Vec<_>>(),
+            ceilings
+        );
+        for offer in offers {
+            let summary = rank(&offer);
+            let details = summary.details.join(" ");
+            assert!(!details.contains("each level"), "{details}");
+            assert!(details.contains("once per day"), "{details}");
+            if summary.rank > 1 {
+                assert!(
+                    summary
+                        .label
+                        .starts_with(&format!("Ranks 1–{} ", summary.rank))
+                );
+            }
+            if summary.rank == 3 {
+                assert!(details.contains("heighten to rank 3"), "{details}");
+            }
+            assert_eq!(details.contains("enhancement"), summary.rank >= 5);
+            let spell = offer.step.as_ref().unwrap().spell.as_ref().unwrap();
+            let result = atlas
+                .app
+                .search_exact(
+                    ExactSearchRequest {
+                        query: "Fear".into(),
+                        filter: Some(spell.browse.as_ref().unwrap().predicate.clone()),
+                        spell_offer: Some(SpellSearchScope {
+                            artifact_generation: atlas.generation.clone(),
+                            key: id(&offer.subject).to_owned(),
+                            visit_scope: spell.offer_scope.clone().unwrap(),
+                        }),
+                        expected_artifact_generation: None,
+                    },
+                    &ReadExecutionContext::uncancellable(),
+                )
+                .unwrap();
+            assert_eq!(result.total, 1, "rank-1 Fear must qualify for {summary:?}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn delayed_basic_benefits_keep_the_threshold_without_backdating_the_offer() {
+    use atlas_domain::{Advancement, Effect, SpellAdvancementEffect};
+    let atlas = Atlas::with_metrics(true);
+    for (provider, traditions) in [
+        ("feats-srd:gtHTr77BkK4CckEH", 2), // Beast Gunner
+        ("feats-srd:5MG4dBTsFZVbHcX7", 4), // Eldritch Archer
+    ] {
+        let list = atlas.graph(provider, None, Outgoing);
+        let mut slots = 0;
+        let mut signatures = 0;
+        for link in &list.links {
+            let ProgressionPathAccessView::Relation(route) = &link.route else {
+                continue;
+            };
+            let Some(outcome) = route.outcome() else {
+                continue;
+            };
+            let Effect::Advancement(change) = &outcome.effect else {
+                continue;
+            };
+            let Advancement::Spell(spell) = change.as_ref() else {
+                continue;
+            };
+            if spell.level != Some(6) {
+                continue;
+            }
+            assert_eq!(route.level, Some(8));
+            match spell.effect {
+                SpellAdvancementEffect::SpellSlot { rank: 2, .. } => {
+                    assert!(matches!(&outcome.presentation.spell_placement,
+                        Some(atlas_app_model::SpellPlacement::SlotSchedule { timing, .. }) if timing == "8"));
+                    slots += 1;
+                }
+                SpellAdvancementEffect::SignatureSpell { .. } => signatures += 1,
+                _ => panic!("{spell:?}"),
+            }
+        }
+        assert_eq!((slots, signatures), (traditions, traditions));
+        for choices in [
+            list.decisions.unwrap().choices,
+            ranked(&atlas, provider, Outgoing),
+        ] {
+            let mut checked = 0;
+            for offer in choices {
+                let Some(spell) = offer.step.as_ref().and_then(|s| s.spell.as_ref()) else {
+                    continue;
+                };
+                if spell.trigger.as_ref().and_then(|s| s.level) != Some(6) {
+                    continue;
+                }
+                checked += 1;
+                assert_eq!(spell.scheduled_level, Some(8));
+                let notes = offer.qualifications.join(" ");
+                assert!(
+                    notes.contains("at level 8") && notes.contains("earlier milestones"),
+                    "{notes}"
+                );
+                if let Some(summary) = &spell.graph {
+                    assert_eq!(summary.timing, "Rank-2 slot · Earliest level 8");
+                    assert!(
+                        summary
+                            .details
+                            .iter()
+                            .any(|s| s.contains("earlier milestones"))
+                    );
+                }
+            }
+            assert_eq!(checked, traditions);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn repertoire_gifts_survive_the_initial_list_and_graph_search_predicates() {
+    use atlas_app_model::{
+        SearchCriteria, SearchPageRequest, SearchResultsRequest, SpellSearchScope,
+    };
+    let atlas = Atlas::open();
+    let execution = ReadExecutionContext::uncancellable();
+    use atlas_domain::SpellTradition::{Divine, Occult, Primal};
+    let psychic = "feats-srd:ePKe13FzKWaQqLo6";
+    for (provider, tradition, rank, target, required) in [
+        (
+            "feats-srd:AvfswILmh3BwNbyR",
+            Primal,
+            2,
+            "spells-srd:b515AZlB0sridKSq",
+            "Nymph",
+        ),
+        (
+            psychic,
+            Occult,
+            1,
+            "spells-srd:y6rAdMK6EFlV6U0t",
+            "The Oscillating Wave",
+        ),
+        (
+            psychic,
+            Occult,
+            2,
+            "spells-srd:ZxHC7V7HtjUsB8zH",
+            "The Oscillating Wave",
+        ),
+        (
+            psychic,
+            Occult,
+            3,
+            "spells-srd:sxQZ6yqTn0czJxVd",
+            "The Oscillating Wave",
+        ),
+        (
+            "feats-srd:7ycF0fgSw1ovUPit",
+            Divine,
+            3,
+            "spells-srd:sxQZ6yqTn0czJxVd",
+            "Flames",
+        ),
+    ] {
+        for links in [
+            list(&atlas, provider).choices,
+            ranked(&atlas, provider, Outgoing),
+        ] {
+            let (link, spell) = links
+                .iter()
+                .find_map(|link| {
+                    use atlas_domain::SpellAdvancementEffect::SpellSlot;
+                    let spell = link.step.as_ref()?.spell.as_ref()?;
+                    let trigger = spell.trigger.as_ref()?;
+                    (spell.source.tradition == Some(tradition)
+                        && matches!(trigger.effect, SpellSlot { rank: slot, .. } if slot == rank))
+                    .then_some((link, spell))
+                })
+                .expect("matching archetype rank");
+            let scope = SpellSearchScope {
+                artifact_generation: atlas.generation.clone(),
+                key: id(&link.subject).to_owned(),
+                visit_scope: spell
+                    .offer_scope
+                    .clone()
+                    .or_else(|| link.visit_scope.clone())
+                    .unwrap(),
+            };
+            let search = |scope, number, filter| {
+                atlas.app.search_page(
+                    SearchResultsRequest {
+                        spell_offer: Some(scope),
+                        include_journal_pages: Some(true),
+                        include_summary_definitions: false,
+                        result_detail: Default::default(),
+                        connection_scope: None,
+                        sort: None,
+                        ranking: None,
+                        search_profile: None,
+                        criteria: SearchCriteria::ListRecords { filter },
+                        page: SearchPageRequest { number, size: 100 },
+                        expected_artifact_generation: None,
+                    },
+                    &execution,
+                )
+            };
+
+            for filter in [Some(spell.browse.as_ref().unwrap().predicate.clone()), None] {
+                let mut seen = BTreeSet::new();
+                let mut found = false;
+                for page in 1..=spell.structural_count.div_ceil(100) {
+                    let result = search(scope.clone(), page as u32, filter.clone()).unwrap();
+                    for member in result.spell_offer.unwrap().members {
+                        if member.record_key == target {
+                            found = true;
+                            assert!(
+                                member.qualifications.iter().any(|q| q.contains(required)),
+                                "{:?}",
+                                member.qualifications
+                            );
+                            let reverse = atlas.graph(target, Some(&member.visit_scope), Incoming);
+                            let sources = reverse.decisions.unwrap().choices;
+                            assert_eq!(sources.len(), 1);
+                            assert_eq!(sources[0].step.as_ref().unwrap().provider, provider);
+                        }
+                        assert!(seen.insert(member.record_key));
+                    }
+                }
+                assert!(found, "{target} from {required} in {provider}");
+                assert_eq!(seen.len(), spell.structural_count);
+            }
+        }
     }
 }

@@ -57,7 +57,8 @@ pub(in crate::progression) fn place(
         let mut placement = if graph {
             classify(spell)
         } else {
-            capacity_row(provider_level, spell, branch).unwrap_or_else(|| classify(spell))
+            capacity_row(provider_level, route.level, spell, branch)
+                .unwrap_or_else(|| classify(spell))
         };
         // The first Graph page carries all of the rank choices. Later effect
         // pages must not reintroduce individual acquisition occurrences.
@@ -104,6 +105,7 @@ fn spell_effect(effect: &Effect) -> Option<&SpellAdvancement> {
 
 fn capacity_row(
     provider_level: Option<u8>,
+    scheduled_level: Option<u8>,
     spell: &SpellAdvancement,
     branch: Option<&str>,
 ) -> Option<Place> {
@@ -124,7 +126,7 @@ fn capacity_row(
                 "Slots gained",
                 format!("{count} rank-{rank} {noun}"),
                 limit.into_iter().map(str::to_owned).collect(),
-                spell.level,
+                scheduled_level,
             )
         }
         Benefit::Rule {
@@ -132,7 +134,7 @@ fn capacity_row(
                 SpellRule {
                     change: Change::Capacity,
                     amount: Amount::Total { count },
-                    limit: Limit::FontPermission,
+                    limit: limit @ (Limit::FontPermission | Limit::BattleFont),
                     slot_rank: Rank::Highest { offset: 0 },
                     pool: Pool::Named,
                     duration: Duration::Lasting,
@@ -140,11 +142,37 @@ fn capacity_row(
                     ..
                 },
         } => {
-            let terms = "Use these additional slots at your highest cleric spell rank for Heal or Harm, as your deity permits. If both are allowed, choose one. Only divine intervention can change that choice.";
+            let terms = if limit == Limit::BattleFont {
+                "Use these additional slots at your highest cleric rank for Bane or Bless. These battle auras use your class DC, even from ordinary slots."
+            } else {
+                "Use these additional slots at your highest cleric spell rank for Heal or Harm, as your deity permits. If both are allowed, choose one. Only divine intervention can change that choice."
+            };
             (
                 "Total font slots",
                 count.to_string(),
                 vec![terms.to_owned()],
+                spell.level.or(provider_level),
+            )
+        }
+        Benefit::Rule {
+            rule:
+                SpellRule {
+                    change: Change::Capacity,
+                    amount: Amount::Total { count },
+                    slot_rank: Rank::Exact { rank },
+                    limit: Limit::ReplacementSlots { next_lower },
+                    ..
+                },
+        } => {
+            let value = if next_lower == 0 {
+                format!("{count} at rank {rank}")
+            } else {
+                format!("{next_lower} at rank {} · {count} at rank {rank}", rank - 1)
+            };
+            (
+                "Ordinary slots",
+                value,
+                vec![],
                 spell.level.or(provider_level),
             )
         }
@@ -308,14 +336,17 @@ fn verified_learning(key: &RecordKey, entries: &[atlas_search::OutcomePath]) -> 
             || rule.recipient != SpellRecipient::Caster
             || rule.pool != Pool::ChosenSource
             || rule.amount != Amount::Permission
-            || rule.limit != Limit::SuccessfulCheckAndInstruction
             || rule.duration != Duration::Lasting
         {
             return false;
         }
-        match (rule.change, rule.trigger) {
-            (Change::LearnPermission, Trigger::Acquisition) => permission = true,
-            (Change::Learned, Trigger::LearningSuccess) => success = true,
+        match (rule.change, rule.trigger, rule.limit) {
+            (Change::LearnPermission, Trigger::Acquisition, Limit::RetryAfterLevelGain) => {
+                permission = true
+            }
+            (Change::Learned, Trigger::LearningSuccess, Limit::SuccessfulCheckAndInstruction) => {
+                success = true
+            }
             _ => return false,
         }
     }

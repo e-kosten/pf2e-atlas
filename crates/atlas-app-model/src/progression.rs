@@ -776,9 +776,30 @@ pub enum ProgressionOutcomeLayout {
     Schedule { stage: String },
 }
 
+/// An earlier spell selected for this path only. Neither alternative creates
+/// a named grant or changes the canonical spell list.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ProgressionSpellInputView {
+    OtherTradition {
+        source: atlas_domain::RecordKey,
+        spell: atlas_domain::RecordKey,
+        from: atlas_domain::SpellTradition,
+        cast_as: atlas_domain::SpellTradition,
+    },
+    AncestryInnate {
+        source: atlas_domain::RecordKey,
+        spell: atlas_domain::RecordKey,
+    },
+}
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionOutcomeView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_input: Option<ProgressionSpellInputView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub spell_address: Option<String>,
@@ -1766,6 +1787,14 @@ pub struct SpellGraphRankView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpellOfferView {
+    /// Provider-qualified schedule row. Source and trigger retain their original thresholds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub scheduled_level: Option<u8>,
+    /// Required class for a shared choice. A class can have several tradition branches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub class_branch: Option<String>,
     /// Mutually exclusive views of one casting schedule, never additional picks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]

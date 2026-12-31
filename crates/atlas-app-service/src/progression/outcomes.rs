@@ -7,6 +7,52 @@ use atlas_domain::{
     ProficiencySubject, RecordKey, SkillGroup,
 };
 
+pub(super) fn bound_spell_note(
+    input: &atlas_app_model::ProgressionSpellInputView,
+    effect: &atlas_domain::Effect,
+    records: &std::collections::BTreeMap<RecordKey, atlas_domain::SourceRecordSummary>,
+) -> Option<String> {
+    use atlas_app_model::ProgressionSpellInputView::*;
+    use atlas_domain::{Advancement, Effect, SpellAdvancementEffect, SpellChange};
+    let Effect::Advancement(stage) = effect else {
+        return None;
+    };
+    let Advancement::Spell(s) = stage.as_ref() else {
+        return None;
+    };
+    let SpellAdvancementEffect::Rule { rule } = s.effect else {
+        return None;
+    };
+    let title = |key: &RecordKey| records.get(key).map(super::record_title);
+    match input {
+        OtherTradition {
+            spell,
+            from,
+            cast_as,
+            ..
+        } => {
+            let name = title(spell)?;
+            let cast_as = cast_as.as_str();
+            Some(match rule.change {
+                SpellChange::LearnPermission => format!(
+                    "Choose {name} from the {} list and cast it using the {cast_as} tradition. You can change traditions when swapping or retraining.",
+                    from.as_str()
+                ),
+                SpellChange::Swap => format!("Replace one cantrip in your repertoire with {name}."),
+                SpellChange::Preparation => {
+                    format!("You can prepare {name} using the {cast_as} tradition.")
+                }
+                _ => return None,
+            })
+        }
+        AncestryInnate { spell, source } => Some(format!(
+            "Add {} from {} to your repertoire.",
+            title(spell)?,
+            title(source)?
+        )),
+    }
+}
+
 fn lifetime_note(p: &ProficiencyOutcome) -> Option<String> {
     use atlas_domain::{Expiration, GrantLifetime, OutcomeTrigger, ScopedPermission};
     let GrantLifetime::Temporary {
@@ -62,7 +108,7 @@ fn lifetime_note(p: &ProficiencyOutcome) -> Option<String> {
     (!note.trim().is_empty()).then(|| note.trim().to_owned())
 }
 
-fn class_name(guard: &Condition) -> Option<String> {
+pub(super) fn class_name(guard: &Condition) -> Option<String> {
     match guard {
         Condition::Test(GuardTest::Option {
             family: atlas_domain::GrantOption::Class,

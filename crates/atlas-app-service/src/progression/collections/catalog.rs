@@ -87,6 +87,14 @@ pub(super) fn title(reader: &ChoiceProjection<'_>, key: &PoolKey) -> AppServiceR
         .ok_or_else(invalid)
 }
 
+pub(super) fn catch_up(
+    trigger: &atlas_domain::SpellAdvancement,
+    scheduled: Option<u8>,
+) -> Option<&'static str> {
+    matches!((trigger.level, scheduled), (Some(level), Some(actual)) if level < actual)
+        .then_some("Confirm whether earlier milestones apply when you gain the feat.")
+}
+
 pub(super) fn notes(offer: &PoolOffer) -> Vec<String> {
     match &offer.source {
         PoolSource::Decision(decision) => {
@@ -137,10 +145,15 @@ pub(super) fn notes(offer: &PoolOffer) -> Vec<String> {
                     // The linked Basic journal supports the supplier, not the timing of this slot.
                     notes = vec![addition.written.clone()];
                 }
-                let timing = trigger.level.map_or("on acquisition".to_owned(), |level| {
-                    format!("at level {level}")
-                });
+                let timing = spell
+                    .scheduled_level
+                    .map_or("on acquisition".to_owned(), |level| {
+                        format!("at level {level}")
+                    });
                 notes.push(format!("When you gain a rank-{rank} slot {timing}."));
+                if let Some(note) = catch_up(trigger, spell.scheduled_level) {
+                    notes.push(note.into());
+                }
             }
             notes
         }
@@ -292,7 +305,12 @@ impl Visit<'_> {
                 }
                 return Ok(occurrence.into_iter().collect());
             }
-            PoolSource::Spell { part, step, effect } => {
+            PoolSource::Spell {
+                part,
+                step,
+                effect,
+                qualification,
+            } => {
                 let Some(spell) = &offer.spell else {
                     return Ok(vec![]);
                 };
@@ -310,12 +328,18 @@ impl Visit<'_> {
                 };
                 let id = format!("spell:{part}:{step}:{effect}");
                 let source = spell.via.as_ref().unwrap_or(provider);
-                let fields = std::iter::once(evidence(source, change.field.clone())).chain(
-                    spell
-                        .trigger
-                        .iter()
-                        .map(|trigger| evidence(provider, trigger.field.clone())),
-                );
+                let fields = std::iter::once(evidence(source, change.field.clone()))
+                    .chain(
+                        spell
+                            .trigger
+                            .iter()
+                            .map(|trigger| evidence(provider, trigger.field.clone())),
+                    )
+                    .chain(
+                        qualification
+                            .iter()
+                            .map(|k| evidence(k, "/system/description/value".into())),
+                    );
                 occurrence::occurrence(
                     provider,
                     member,

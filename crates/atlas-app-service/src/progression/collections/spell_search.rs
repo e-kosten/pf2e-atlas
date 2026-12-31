@@ -12,8 +12,7 @@ pub(crate) struct Resolved {
     route: Route,
     source: Box<ProgressionChoiceSourceView>,
     keys: BTreeSet<RecordKey>,
-    conditional: BTreeSet<RecordKey>,
-    reason: &'static str,
+    conditional: BTreeMap<RecordKey, String>,
 }
 
 fn active<'a>(visit: &Visit<'a>) -> AppServiceResult<&'a PoolOffer> {
@@ -60,8 +59,11 @@ pub(crate) fn resolve(
         route,
         source,
         keys: visit.members().clone(),
-        reason: spells::restriction(offer),
-        conditional: offer.conditional_members.clone(),
+        conditional: offer
+            .conditional_members
+            .iter()
+            .map(|k| (k.clone(), spells::restriction(offer, k)))
+            .collect(),
     }))
 }
 impl Resolved {
@@ -83,11 +85,7 @@ impl Resolved {
                 Ok(SpellSearchMember {
                     visit_scope: encode(offers::MEMBER, &(&self.key, &self.route, &record_key))?,
                     record_key,
-                    qualifications: if self.conditional.contains(&key) {
-                        vec![self.reason.to_string()]
-                    } else {
-                        vec![]
-                    },
+                    qualifications: self.conditional.get(&key).cloned().into_iter().collect(),
                 })
             })
             .collect::<AppServiceResult<_>>()?;

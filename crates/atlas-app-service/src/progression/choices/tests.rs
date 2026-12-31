@@ -2,6 +2,48 @@ use super::*;
 mod bindings;
 mod inventory;
 mod parity;
+// Reconstruct the valid dependent visits from the pinned domains, independently
+// of ChoiceScope::matches. A spell-source deity never stands alone or supplies worship.
+impl ChoiceProjection<'_> {
+    pub(in crate::progression) fn audit_domains(
+        &self,
+        route: &BuildRoute,
+    ) -> Vec<(ChoiceScope, BTreeSet<RecordKey>)> {
+        let choice = route.decision.choice.unwrap();
+        let base = ChoiceScope::offered(&self.catalog, route, choice);
+        if route.decision.mode != Terms::SpellSource || choice != BuildChoice::Deity {
+            return vec![(base, route.candidates.clone())];
+        }
+        assert!(base.active(&self.catalog).is_err());
+        let mysteries = self
+            .catalog
+            .from_provider(&route.provider)
+            .find(|r| {
+                r.decision.mode == Terms::SpellSource
+                    && r.decision.choice == Some(BuildChoice::Mystery)
+            })
+            .unwrap();
+        mysteries
+            .candidates
+            .iter()
+            .map(|parent| {
+                let scope = ChoiceScope {
+                    prior: Some(parent.clone()),
+                    ..base.clone()
+                };
+                let expected = route
+                    .candidates
+                    .iter()
+                    .filter(|k| bindings::qualified(&self.catalog, route, &scope, k))
+                    .cloned()
+                    .collect::<BTreeSet<_>>();
+                assert!(!expected.is_empty() && expected.len() < route.candidates.len());
+                (scope, expected)
+            })
+            .collect()
+    }
+}
+
 fn answer_scope(row: &ProgressionAccessEntryView) -> Option<String> {
     assert!(row.actions.len() <= 1);
     row.actions
@@ -395,22 +437,22 @@ fn audit_choice_pages_and_measure_batches() {
         let Some(choice) = route.decision.choice else {
             continue;
         };
-        let scope = ChoiceScope {
-            choice,
-            provider: Some(route.provider.clone()),
-            member: None,
-            fact: None,
-            prior: None,
-            route: ChoiceScope::discriminator(catalog, route),
-        };
-        assert!(routes.insert(scope.encode().unwrap()));
-        assert_eq!(scope.active(catalog).unwrap().decision, route.decision);
-        for target in &route.candidates {
-            let reverse = ChoiceScope {
-                member: Some(target.clone()),
-                ..scope.clone()
-            };
-            assert!(reverse.active(catalog).is_ok(), "{target}");
+        for (scope, members) in projection.audit_domains(route) {
+            assert_eq!(scope.choice, choice);
+            assert!(routes.insert(scope.encode().unwrap()));
+            assert_eq!(scope.active(catalog).unwrap().decision, route.decision);
+            assert_eq!(scope.candidates(catalog, route), members);
+            for target in &route.candidates {
+                let reverse = ChoiceScope {
+                    member: Some(target.clone()),
+                    ..scope.clone()
+                };
+                assert_eq!(
+                    reverse.active(catalog).is_ok(),
+                    members.contains(target),
+                    "{target}"
+                );
+            }
         }
     }
     for (provider, choice, expected) in [

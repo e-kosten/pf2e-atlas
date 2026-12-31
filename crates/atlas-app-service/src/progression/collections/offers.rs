@@ -82,9 +82,13 @@ impl RecordOffers {
             .filter(|key| matches!(key, PoolKey::Spells(_)))
             .cloned()
             .collect();
+        // Off-list options still belong to their qualified offer only. A
+        // plain spell's List view links exclusively to its base traditions.
+        self.0
+            .pools
+            .retain(|key, _| !matches!(key, PoolKey::Spells(_)));
         keys.into_iter()
             .map(|key| {
-                self.0.pools.remove(&key);
                 Ok(ProgressionLinkView {
                     role: ProgressionLinkRole::Reference,
                     subject: subject(&key)?,
@@ -101,6 +105,17 @@ impl RecordOffers {
             .collect()
     }
     pub(in crate::progression) fn covers(&self, route: &BuildRoute) -> bool {
+        if route.decision.mode == Terms::Literal
+            && route.decision.choice.is_none()
+            && route.decision.via.is_none()
+            && atlas_record::progression::SpellAdvancementPreparation::covers_literal(
+                &route.provider,
+                &route.candidates,
+                route.decision.picks,
+            )
+        {
+            return true;
+        }
         self.0
             .from_provider(&route.provider)
             .any(|(_, o)| matches!(&o.source,PoolSource::Decision(d) if d==&route.decision))
@@ -135,7 +150,9 @@ impl RecordOffers {
             if offer.separate_slot && offer.members.is_empty() {
                 continue;
             }
-            let inputs = Inputs::from_offer(reader, offer, binding.map(|b| &b.scope))?;
+            let Some(inputs) = Inputs::from_offer(reader, offer, binding.map(|b| &b.scope))? else {
+                continue;
+            };
             let narrowed = inputs.members(reader, offer)?;
             let route = Route {
                 inputs,
@@ -164,8 +181,9 @@ impl RecordOffers {
         let mut links = Vec::new();
         let mut combined = BTreeSet::new();
         let mut evidence = page::Selection::default();
-        for key in self.0.memberships(member) {
-            let collection = &self.0.pools[key];
+        // A qualified spell offer can admit members outside its tradition.
+        // Follow the actual offers while keeping canonical lists unchanged.
+        for (key, collection) in &self.0.pools {
             let mut groups = BTreeMap::<_, Vec<_>>::new();
             for offer in collection
                 .offers
@@ -210,6 +228,11 @@ impl RecordOffers {
                 };
                 if rest.is_empty() {
                     // A unique permission must preserve the intervening decision.
+                    // A spell outside the base list must be bound to its
+                    // qualifying offer before validating membership.
+                    if !collection.members.contains(member) {
+                        route.source = Route::offer(first)?.source;
+                    }
                     let trace = Visit::bind(reader, key, &self.0, route.scope(key)?.as_deref())?;
                     let mut link = trace.source(reader, first)?;
                     trace.bind_member(&mut link, first, member, &mut evidence)?;

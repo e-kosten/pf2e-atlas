@@ -119,6 +119,45 @@ pub(super) fn book_cadence(picks: u8) -> String {
     format!("Add {picks} {noun} at each new level from ranks with available slots.")
 }
 
+// Only a direct class or a class plus its controlling tradition can name
+// a shared spell choice. Preserve other predicates without guessing a label.
+fn spell_class_branch(
+    condition: &atlas_domain::ActivationCondition,
+    tradition: Option<atlas_domain::SpellTradition>,
+) -> Option<String> {
+    use atlas_domain::{ActivationCondition as When, CapabilityGuard, GuardTest};
+    let When::All(terms) = condition else {
+        return super::outcomes::class_name(condition);
+    };
+    let [a, b] = terms.as_slice() else {
+        return None;
+    };
+    let controls_list = |term: &When| {
+        matches!(
+            term, When::Test(GuardTest::Capability {
+                test: CapabilityGuard::ClassTradition { tradition: required, .. }
+            }) if tradition == Some(*required)
+        )
+    };
+    if controls_list(a) {
+        super::outcomes::class_name(b)
+    } else if controls_list(b) {
+        super::outcomes::class_name(a)
+    } else {
+        None
+    }
+}
+
+pub(super) fn gift_source(limit: atlas_domain::SpellLimit) -> Option<&'static str> {
+    use atlas_domain::SpellLimit::{BloodlineGiftPool, ConsciousMindGiftPool, MysteryGiftPool};
+    match limit {
+        BloodlineGiftPool => Some("bloodline"),
+        ConsciousMindGiftPool => Some("conscious mind"),
+        MysteryGiftPool => Some("mystery"),
+        _ => None,
+    }
+}
+
 pub(super) fn collection(
     pool: &PoolKey,
     offer: &PoolOffer,
@@ -259,15 +298,13 @@ pub(super) fn collection(
             if let Some(rank) = rank {
                 summary = format!("{destination} · Choose {picks} {rank}");
             }
-            cadence = match (rule.trigger, rule.change) {
-                (SpellTrigger::Level, SpellChange::Book | SpellChange::Familiar | SpellChange::Dirge) => {
-                    book_cadence(picks)
-                }
-                (SpellTrigger::OrdinarySlot, SpellChange::Repertoire) => {
-                    "Learn spells as ordinary slots increase. Lower-rank spells can be learned heightened.".into()
-                }
-                _ => String::new(),
-            };
+            if rule.adds_each_level() {
+                cadence = book_cadence(picks);
+            } else if rule.trigger == SpellTrigger::OrdinarySlot
+                && rule.change == SpellChange::Repertoire
+            {
+                cadence = "Learn spells as ordinary slots increase. Lower-rank spells can be learned heightened.".into();
+            }
             if !cadence.is_empty() {
                 // The published slot and book schedules vary on these columns only.
                 rule.learned_rank = SpellRank::Unspecified;
@@ -292,23 +329,62 @@ pub(super) fn collection(
             part,
             step: index,
             effect,
+            ..
         } = offer.source
         else {
             return Err(AppServiceError::invalid_request("Unknown spell source."));
         };
+        let class_branch = spell
+            .condition
+            .as_ref()
+            .and_then(|condition| spell_class_branch(condition, source.tradition));
+        let conditioned_list = class_branch.is_some()
+            && matches!(
+                spell.condition,
+                Some(atlas_domain::ActivationCondition::All(_))
+            );
         let tradition_branch = source.tradition
-            .filter(|_| atlas_record::progression::SpellAdvancementPreparation::varies_by_tradition(provider))
+            .filter(|_| conditioned_list || atlas_record::progression::SpellAdvancementPreparation::varies_by_tradition(provider))
             .map(|t| {
                 if matches!(source.effect, SpellAdvancementEffect::Rule { rule } if rule.limit == atlas_domain::SpellLimit::FeyGift) {
                     "Primal · Fey".to_owned()
                 } else {
-                    format!("{t:?}")
+                    super::qualification::option_label(t.as_str())
                 }
             });
+        let access_qualification = if let atlas_domain::SpellAdvancementEffect::Rule { rule } =
+            source.effect
+            && (rule.pool == atlas_domain::SpellPool::CommonOrAccess
+                || rule.limit.includes_repertoire_gifts()
+                || rule.limit == atlas_domain::SpellLimit::FeyGift)
+        {
+            let mut clause = if let Some(source) = gift_source(rule.limit) {
+                format!(
+                    "Choose common spells, spells granted by your {source}, or others you’ve learned or discovered."
+                )
+            } else if rule.pool == atlas_domain::SpellPool::CommonOrLearned {
+                String::from("Choose common spells or others you’ve learned or discovered.")
+            } else {
+                String::from("Choose common spells or others you have access to.")
+            };
+            if rule.limit == atlas_domain::SpellLimit::FeyGift {
+                if source.archetype.is_some() {
+                    clause.push_str(" Requires a fey eidolon and Initial Eidolon Ability.");
+                }
+                clause.push_str(
+                    " Arcane illusion or mental spells also qualify. Cast them as primal.",
+                );
+            }
+            Some(clause)
+        } else {
+            None
+        };
         step.spell = Some(Box::new(atlas_app_model::SpellOfferView {
+            scheduled_level: spell.scheduled_level,
+            class_branch,
             tradition_branch,
             graph: None,
-            access_qualification: None,
+            access_qualification,
             schedule_track,
             picks: quantity,
             rank_label,
@@ -327,4 +403,37 @@ pub(super) fn collection(
         }));
     }
     Ok(step)
+}
+
+#[test]
+fn shared_spell_branches_require_one_class_and_a_matching_tradition() {
+    use atlas_domain::{
+        ActivationCondition as When, CapabilityGuard, ClassTraditionSource, GrantOption, GuardTest,
+        SpellTradition::{Arcane, Occult},
+    };
+    let class = When::Test(GuardTest::Option {
+        family: GrantOption::Class,
+        value: "sorcerer".into(),
+        producer: None,
+        label_token: None,
+    });
+    let list = When::Test(GuardTest::Capability {
+        test: CapabilityGuard::ClassTradition {
+            source: ClassTraditionSource::Bloodline,
+            tradition: Arcane,
+        },
+    });
+    let label = |guard: &When| spell_class_branch(guard, Some(Arcane));
+    assert_eq!(label(&class).as_deref(), Some("Sorcerer"));
+    for terms in [
+        vec![class.clone(), list.clone()],
+        vec![list.clone(), class.clone()],
+    ] {
+        let guard = When::All(terms.clone());
+        assert_eq!(label(&guard).as_deref(), Some("Sorcerer"));
+        assert_eq!(spell_class_branch(&guard, Some(Occult)), None);
+        assert_eq!(label(&When::Any(terms)), None);
+        assert_eq!(label(&When::Not(Box::new(guard))), None);
+    }
+    assert_eq!(label(&When::All(vec![list.clone(), list, class])), None);
 }

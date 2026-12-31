@@ -70,17 +70,13 @@ fn audit_pool_visits() {
                     .from_provider(&offer.provider)
                     .find(|r| r.decision == *d)
                     .unwrap();
-                let scope = ChoiceScope {
-                    choice: *choice,
-                    provider: Some(offer.provider.clone()),
-                    route: ChoiceScope::discriminator(&reader.catalog, route),
-                    member: None,
-                    prior: None,
-                    fact: None,
-                };
-                let link = choices::link(&scope, Some(route), None).unwrap();
-                qualified += walk_choice(&reader, offer, &link);
-                published += 1;
+                assert_eq!(offer.members, route.candidates);
+                for (scope, members) in reader.audit_domains(route) {
+                    assert_eq!(scope.choice, *choice);
+                    let link = choices::link(&scope, Some(route), None).unwrap();
+                    qualified += walk_choice(&reader, offer, &link, &members);
+                    published += 1;
+                }
             }
             continue;
         }
@@ -127,7 +123,7 @@ fn audit_pool_visits() {
                     );
                 }
                 if link.role == ProgressionLinkRole::Comparison {
-                    qualified += walk_choice(&reader, offer, &link);
+                    qualified += walk_choice(&reader, offer, &link, &offer.members);
                     sources += 1;
                     published += 1;
                     continue;
@@ -201,6 +197,7 @@ fn walk_choice(
     reader: &ChoiceProjection<'_>,
     offer: &PoolOffer,
     link: &ProgressionLinkView,
+    expected: &BTreeSet<RecordKey>,
 ) -> usize {
     let ProgressionSubject::Choice { key } = &link.subject else {
         panic!()
@@ -218,7 +215,9 @@ fn walk_choice(
         } else {
             choices::subject(reader, &request)
         };
-        let ProgressionSubjectResult::ChoiceOptions { page, .. } = result.unwrap() else {
+        let ProgressionSubjectResult::ChoiceOptions { page, .. } =
+            result.unwrap_or_else(|e| panic!("{} {:?} {e:?}", offer.provider, request.visit_scope))
+        else {
             panic!()
         };
         if let Some(step) = &link.step {
@@ -237,7 +236,7 @@ fn walk_choice(
         let Some(next) = page.next_offset else { break };
         assert_eq!(next, seen.len());
     }
-    assert_eq!(seen, offer.members, "{key} {}", offer.provider);
+    assert_eq!(&seen, expected, "{key} {}", offer.provider);
     seen.len()
 }
 

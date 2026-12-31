@@ -1,11 +1,52 @@
 //! Conditions shared by spell-list selections and their incoming links.
 use super::*;
-pub(super) fn restriction(offer: &PoolOffer) -> &'static str {
+pub(super) fn restriction(offer: &PoolOffer, member: &RecordKey) -> String {
+    if let Some(spell) = &offer.spell
+        && let Some(gifts) = spell.gifts.get(member)
+        && let Advancement::Spell(source) = &spell.advancement
+        && let Benefit::Rule { rule } = source.effect
+        && let Some(family) = super::super::steps::gift_source(rule.limit)
+    {
+        let mut names = vec![];
+        for gift in gifts {
+            let mut branches = vec![];
+            if let Some(condition) = &gift.branch {
+                condition.visit(&mut String::new(), 0, false, &mut |term, _, _, _| {
+                    if let atlas_domain::ActivationCondition::Test(
+                        atlas_domain::GuardTest::PriorSelection { value, .. },
+                    ) = term
+                    {
+                        branches.push(super::super::qualification::option_label(value));
+                    }
+                });
+            }
+            let title = gift
+                .title
+                .strip_prefix("Bloodline: ")
+                .unwrap_or(&gift.title);
+            names.push(if branches.is_empty() {
+                title.to_owned()
+            } else {
+                format!("{title} ({})", branches.join(" or "))
+            });
+        }
+        let alternative = if gifts.iter().any(|g| g.off_list) {
+            ""
+        } else {
+            " or separate learning or discovery"
+        };
+        let names = names.join(" or ");
+        return if rule.limit == atlas_domain::SpellLimit::BloodlineGiftPool {
+            format!("Requires the {names} bloodline{alternative}.")
+        } else {
+            format!("Requires {names} as your {family}{alternative}.")
+        };
+    }
     if matches!(offer.spell.as_ref().map(|s|&s.advancement),Some(Advancement::Spell(s)) if matches!(s.effect,Benefit::Rule {rule} if rule.pool==SpellPool::CommonOrAccess))
     {
-        "Requires access to this spell."
+        "Requires access to this spell.".into()
     } else {
-        "Requires learning or discovery."
+        "Requires learning or discovery.".into()
     }
 }
 
@@ -13,10 +54,13 @@ pub(super) fn filter_note(count: usize, total: usize) -> String {
     format!("Filtered to {count} of {total} candidates by the original link.")
 }
 
-pub(super) fn source_notes(offer: &PoolOffer, member: Option<&RecordKey>) -> Vec<String> {
+pub(in crate::progression) fn source_notes(
+    offer: &PoolOffer,
+    member: Option<&RecordKey>,
+) -> Vec<String> {
     let mut notes = catalog::notes(offer);
-    if member.is_some_and(|m| offer.conditional_members.contains(m)) {
-        notes.push(restriction(offer).into());
+    if let Some(key) = member.filter(|m| offer.conditional_members.contains(*m)) {
+        notes.push(restriction(offer, key));
     }
     notes
 }
@@ -205,6 +249,13 @@ pub(in crate::progression) fn search_action(
     let mut children = atlas_record::progression::spell_choice_filters(*tradition, cantrip, common);
     if let Benefit::Rule { rule } = source.effect {
         atlas_record::progression::qualify_spell_pool(&mut children, rule.limit);
+        // The immutable offer includes named gifts outside this list.
+        // An editable native-list predicate would intersect that union away.
+        if rule.limit.includes_repertoire_gifts() {
+            children.retain(|child| !matches!(
+                &child.expression, QueryExpression::SetMatch { field, .. } if field == "spell.traditions"
+            ));
+        }
     }
     let cmp = |field: &str, op, value| {
         QueryPredicate::new(QueryExpression::Compare {

@@ -223,7 +223,15 @@ pub(super) fn questions(
 }
 
 #[derive(Default)]
-pub(in crate::progression) struct Contributions(Vec<Receipt>);
+pub(in crate::progression) struct Contributions {
+    excluded_receipts: Vec<Receipt>,
+    excluded_spells: BTreeSet<RecordKey>,
+    pub(super) tradition: Option<atlas_domain::SpellTradition>,
+    pub(super) mode: Option<atlas_domain::CastingMode>,
+    pub(super) spell_input: Option<ProgressionSpellInputView>,
+    pub(in crate::progression) prior_spell_terms: Option<String>,
+    pub(super) eidolon: Option<inputs::eidolon::Binding>,
+}
 impl Contributions {
     pub(super) fn filter(
         &mut self,
@@ -250,18 +258,91 @@ impl Contributions {
                     .is_some_and(|g| evaluate(g, &guard) == Some(false))
             {
                 excluded.insert(receipt.target.clone());
-                self.0.push(receipt);
+                self.excluded_receipts.push(receipt);
             } else {
                 surviving.insert(receipt.target);
             }
         }
         excluded.retain(|key| !surviving.contains(key));
     }
-    pub(in crate::progression) fn permits_receipt(&self, receipt: &Receipt) -> bool {
-        !self.0.contains(receipt)
+    pub(super) fn exclude_spell(&mut self, key: RecordKey) {
+        self.excluded_spells.insert(key);
     }
+    pub(in crate::progression) fn permits_receipt(&self, receipt: &Receipt) -> bool {
+        !(self.excluded_receipts.contains(receipt)
+            || receipt.spell.is_some() && self.excluded_spells.contains(&receipt.target))
+    }
+    pub(in crate::progression) fn include_spell_input(&self, records: &mut BTreeSet<RecordKey>) {
+        if let Some(input) = &self.spell_input {
+            match input {
+                ProgressionSpellInputView::OtherTradition { spell, .. } => {
+                    records.insert(spell.clone());
+                }
+                ProgressionSpellInputView::AncestryInnate { spell, source } => {
+                    records.extend([spell.clone(), source.clone()]);
+                }
+            }
+        }
+    }
+    pub(in crate::progression) fn spell_input(
+        &self,
+        effect: &Effect,
+    ) -> Option<ProgressionSpellInputView> {
+        use atlas_domain::{Advancement, SpellAdvancementEffect, SpellLimit};
+        let binding = self.spell_input.as_ref()?;
+        let Effect::Advancement(stage) = effect else {
+            return None;
+        };
+        let Advancement::Spell(spell) = stage.as_ref() else {
+            return None;
+        };
+        let SpellAdvancementEffect::Rule { rule } = spell.effect else {
+            return None;
+        };
+        matches!(
+            (binding, rule.limit),
+            (
+                ProgressionSpellInputView::OtherTradition { .. },
+                SpellLimit::OtherTradition
+            ) | (
+                ProgressionSpellInputView::AncestryInnate { .. },
+                SpellLimit::AncestryInnate
+            )
+        )
+        .then(|| binding.clone())
+    }
+
     pub(in crate::progression) fn permits(&self, effect: &Effect) -> bool {
-        !matches!(effect,Effect::Receive(receipt) if self.0.contains(receipt.as_ref()))
+        match effect {
+            Effect::Receive(receipt) => self.permits_receipt(receipt),
+            Effect::Proficiency(entry) => match (&entry.decision, self.tradition) {
+                (
+                    Some(atlas_domain::ProficiencyDecision::OptionLabel {
+                        tradition: Some(tradition),
+                        ..
+                    }),
+                    Some(chosen),
+                ) => chosen.as_str() == tradition,
+                _ => true,
+            },
+            Effect::Advancement(change)
+                if self
+                    .eidolon
+                    .as_ref()
+                    .is_some_and(|choice| !choice.permits(change)) =>
+            {
+                false
+            }
+            Effect::Advancement(change) => match change.as_ref() {
+                atlas_domain::Advancement::Spell(spell) => {
+                    self.tradition
+                        .zip(spell.tradition)
+                        .is_none_or(|(a, b)| a == b)
+                        && self.mode.zip(spell.mode).is_none_or(|(a, b)| a == b)
+                }
+                _ => true,
+            },
+        }
     }
 }
 

@@ -371,7 +371,7 @@ fn award_view(
         atlas_record::progression::SpellAdvancementPreparation::selection(provider, receipt);
     let spell_budget = spell_selection
         .as_ref()
-        .and_then(|s| super::steps::key((&s.owner, &s.field, s.pool, s.rank, s.amount)).ok());
+        .and_then(|s| super::steps::key(s.budget()).ok());
     ProgressionAwardView {
         spell_group: spells::group(receipt, award.timing),
         spell_group_note: spell_selection
@@ -383,7 +383,8 @@ fn award_view(
                 atlas_domain::SpellPool::CurriculumAndSin => {
                     Some("Each allowance covers the school and your chosen sin together.".into())
                 }
-                _ => None,
+                _ => atlas_record::progression::SpellAdvancementPreparation::shared_terms(provider)
+                    .map(str::to_owned),
             })
             .or_else(|| spells::series_note(receipt)),
         spell_selection,

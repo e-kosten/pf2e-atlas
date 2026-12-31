@@ -15,6 +15,7 @@ mod decisions;
 mod families;
 mod selectors;
 mod spells;
+pub use spells::AncestryInnateSpells;
 #[cfg(test)]
 mod tests;
 
@@ -53,6 +54,8 @@ pub enum PoolSource {
         part: usize,
         step: usize,
         effect: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        qualification: Option<RecordKey>,
     },
 }
 
@@ -69,6 +72,7 @@ impl PoolSource {
             Selector(&'a str, Option<Selection>),
             Archetype,
             Spell(usize, usize, usize),
+            QualifiedSpell(usize, usize, usize, &'a RecordKey),
         }
         match self {
             Self::Native => Identity::Native,
@@ -85,7 +89,15 @@ impl PoolSource {
                 Identity::Selector(&source.field, slot)
             }
             Self::Archetype => Identity::Archetype,
-            Self::Spell { part, step, effect } => Identity::Spell(*part, *step, *effect),
+            Self::Spell {
+                part,
+                step,
+                effect,
+                qualification,
+            } => match qualification {
+                Some(source) => Identity::QualifiedSpell(*part, *step, *effect, source),
+                None => Identity::Spell(*part, *step, *effect),
+            },
         }
     }
 }
@@ -115,6 +127,9 @@ pub(super) struct PoolProbe {
 pub struct PoolMembers {
     pub members: BTreeSet<RecordKey>,
     pub offers: Vec<PoolOffer>,
+    /// Probe-only candidates for individual offers that extend a list.
+    /// Excluded from category membership, ordering and totals.
+    off_list: BTreeSet<RecordKey>,
     /// Verified heritage supplying a native ancestry slug.
     pub native_evidence: Option<RecordKey>,
     order: BTreeMap<RecordKey, (Option<u8>, String)>,
@@ -133,7 +148,7 @@ pub struct PoolOffer {
     /// Journal routes are per member (including repeated offered levels).
     pub witnesses: BTreeMap<RecordKey, Vec<IndexedFeatAccess>>,
     pub spell: Option<PoolSpell>,
-    /// The spell must have been separately learned or discovered.
+    /// Members requiring separate access, learning or a specific earlier choice.
     pub conditional_members: BTreeSet<RecordKey>,
 }
 
@@ -141,13 +156,26 @@ pub struct PoolOffer {
 pub type SpellFacets = (String, u8, String, BTreeSet<String>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepertoireGift {
+    pub provider: RecordKey,
+    pub title: String,
+    pub branch: Option<ActivationCondition>,
+    pub off_list: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PoolSpell {
+    /// Provider-qualified milestone of the pick or of its triggering slot.
+    pub scheduled_level: Option<u8>,
     pub condition: Option<ActivationCondition>,
     pub advancement: Advancement,
     /// Original lasting addition rule when an advanced feat supplies the slot.
     pub via: Option<RecordKey>,
     /// A specific, checked award of a new spell rank.
     pub trigger: Option<SpellAdvancement>,
+    /// Possible off-list or noncommon spells, keyed by the exact member and
+    /// granting class option. Additional branches stay attached to their witness.
+    pub gifts: BTreeMap<RecordKey, Vec<RepertoireGift>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,7 +251,12 @@ impl PoolCatalog {
                 .from_provider(owner)
                 .map(|(key, _)| key.clone())
                 .collect(),
-            memberships: self.memberships(owner).cloned().collect(),
+            memberships: self
+                .pools
+                .iter()
+                .filter(|(_, pool)| pool.members.contains(owner) || pool.off_list.contains(owner))
+                .map(|(key, _)| key.clone())
+                .collect(),
         }
     }
 
@@ -498,6 +531,9 @@ impl SqliteIndexReader {
                 let mut wanted = probe.offered;
                 if matches!(query, PoolQuery::Record(_)) {
                     wanted.extend(probe.memberships);
+                    if record.pack().as_str() == "spells-srd" {
+                        wanted.extend(atlas_record::progression::SpellAdvancementPreparation::gift_traditions(record).map(PoolKey::Spells));
+                    }
                 }
                 if wanted.is_empty() {
                     return Ok(PoolCatalog::default());

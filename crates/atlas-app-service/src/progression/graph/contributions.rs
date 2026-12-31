@@ -251,7 +251,7 @@ pub(in crate::progression) fn contribution_links(
                     .get(&target)
                     .ok_or_else(|| invalid_artifact("missing contributed award"))?,
             );
-            outcome_link(neighbor, p, &records, retrieval, &BTreeSet::new())
+            outcome_link(neighbor, p, &records, retrieval, &BTreeSet::new(), None)
         })
         .collect()
 }

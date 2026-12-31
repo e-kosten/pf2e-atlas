@@ -29,12 +29,37 @@ fn request(
 
 // Work from checked facts and deity attributes. The member restricts the
 // available sources. It does not collapse their catalog to one option.
-fn qualified(
+pub(super) fn qualified(
     catalog: &BuildCatalog,
     route: &BuildRoute,
     scope: &ChoiceScope,
     member: &RecordKey,
 ) -> bool {
+    if route.decision.mode == Terms::SpellSource {
+        if scope.fact.is_some() {
+            return false;
+        }
+        return match (scope.choice, &scope.prior) {
+            (BuildChoice::Mystery, None) => true,
+            (BuildChoice::Deity, Some(mystery)) => {
+                if !catalog.from_provider(&route.provider).any(|parent| {
+                    parent.decision.choice == Some(BuildChoice::Mystery)
+                        && parent.candidates.contains(mystery)
+                }) {
+                    return false;
+                }
+                let parent = &catalog.members[mystery].spell_domains;
+                let candidate = &catalog.members[member];
+                candidate.faith.is_some()
+                    && candidate
+                        .spell_domains
+                        .iter()
+                        .chain(&candidate.alternate_spell_domains)
+                        .any(|v| parent.contains(v))
+            }
+            _ => false,
+        };
+    }
     if let Some(prior) = &scope.prior {
         let Some(faith) = catalog.members[prior].faith.as_ref() else {
             return false;
@@ -465,72 +490,71 @@ fn audit_restricted_bindings() {
         let Some(choice) = route.decision.choice else {
             continue;
         };
-        for member in &route.candidates {
-            let scope = ChoiceScope {
-                choice,
-                provider: Some(route.provider.clone()),
-                route: ChoiceScope::discriminator(catalog, route),
-                member: Some(member.clone()),
-                fact: None,
-                prior: None,
-            };
-            walk.sources(&p, scope.clone());
-            if route.decision.mode == Terms::Champion {
-                let prior = ChoiceScope {
-                    choice: BuildChoice::Cause,
-                    prior: Some(member.clone()),
-                    member: None,
-                    route: None,
-                    ..scope.clone()
+        for (base, members) in p.audit_domains(route) {
+            assert_eq!(base.choice, choice);
+            for member in &members {
+                let scope = ChoiceScope {
+                    member: Some(member.clone()),
+                    ..base.clone()
                 };
-                if catalog.from_provider(&route.provider).any(|r| {
-                    r.decision.choice == Some(BuildChoice::Cause)
-                        && r.candidates
-                            .iter()
-                            .any(|k| qualified(catalog, r, &prior, k))
-                }) {
-                    walk.sources(&p, prior);
-                }
-            }
-            let Some(data) = catalog.members.get(member) else {
-                continue;
-            };
-            let mut links = facts::outcomes(&p, member, Some(route)).unwrap();
-            if route.decision.mode == Terms::Standard
-                && !training_for(catalog, &route.decision, member).is_empty()
-            {
-                check_standard_grants(&p, route, member, &scope, &mut links);
-                for term in training_for(catalog, &route.decision, member) {
-                    let filtered = ChoiceScope {
-                        fact: Some(Target::Trained(term.name).key().unwrap()),
+                walk.sources(&p, scope.clone());
+                if route.decision.mode == Terms::Champion {
+                    let prior = ChoiceScope {
+                        choice: BuildChoice::Cause,
+                        prior: Some(member.clone()),
+                        member: None,
+                        route: None,
                         ..scope.clone()
                     };
-                    check_standard_grants(&p, route, member, &filtered, &mut Vec::new());
+                    if catalog.from_provider(&route.provider).any(|r| {
+                        r.decision.choice == Some(BuildChoice::Cause)
+                            && r.candidates
+                                .iter()
+                                .any(|k| qualified(catalog, r, &prior, k))
+                    }) {
+                        walk.sources(&p, prior);
+                    }
                 }
-            }
-            let mut operands = consequences(
-                &route.provider,
-                &route.decision,
-                member,
-                data,
-                &traditions,
-                catalog.member_training(member),
-            );
-            operands.extend(
-                training_for(catalog, &route.decision, member)
-                    .into_iter()
-                    .map(|term| Target::Trained(term.name)),
-            );
-            for target in operands {
-                let witness = format!("fact:{}", target.key().unwrap());
-                assert!(
-                    links.iter().any(|l| l.witness == witness),
-                    "{scope:?} lacks {witness}"
+                let Some(data) = catalog.members.get(member) else {
+                    continue;
+                };
+                let mut links = facts::outcomes(&p, member, Some(route)).unwrap();
+                if route.decision.mode == Terms::Standard
+                    && !training_for(catalog, &route.decision, member).is_empty()
+                {
+                    check_standard_grants(&p, route, member, &scope, &mut links);
+                    for term in training_for(catalog, &route.decision, member) {
+                        let filtered = ChoiceScope {
+                            fact: Some(Target::Trained(term.name).key().unwrap()),
+                            ..scope.clone()
+                        };
+                        check_standard_grants(&p, route, member, &filtered, &mut Vec::new());
+                    }
+                }
+                let mut operands = consequences(
+                    &route.provider,
+                    &route.decision,
+                    member,
+                    data,
+                    &traditions,
+                    catalog.member_training(member),
                 );
-            }
-            for link in &links {
-                if link.role == ProgressionLinkRole::Fact {
-                    walk.fact(&p, link);
+                operands.extend(
+                    training_for(catalog, &route.decision, member)
+                        .into_iter()
+                        .map(|term| Target::Trained(term.name)),
+                );
+                for target in operands {
+                    let witness = format!("fact:{}", target.key().unwrap());
+                    assert!(
+                        links.iter().any(|l| l.witness == witness),
+                        "{scope:?} lacks {witness}"
+                    );
+                }
+                for link in &links {
+                    if link.role == ProgressionLinkRole::Fact {
+                        walk.fact(&p, link);
+                    }
                 }
             }
         }

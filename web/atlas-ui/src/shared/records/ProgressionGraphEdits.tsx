@@ -1066,6 +1066,9 @@ function ConnectionSection({
       </div>
       {open && (
         <>
+          {section.sharedDetails?.map((term) => (
+            <p key={term}>{term}</p>
+          ))}
           {context && first?.kind === "access" && (
             <div className="progression-graph__contribution">
               <DecisionHeading
@@ -1149,10 +1152,20 @@ function ConnectionSection({
 function RankSearch({ entry }: { entry: Pick<QuickEntry, "title" | "browse"> }) {
   const { generation } = useGraphEdits().graph;
   if (!entry.browse) return null;
+  const spell = entry.browse.step?.spell;
+  const forClass = !spell?.schedule_track && spell?.class_branch;
   return (
     <span className="progression-graph__rank-search">
       <SpellBrowse link={entry.browse} generation={generation}>
-        Search<span className="sr-only"> for {entry.title}</span>
+        Search
+        <span className="sr-only">
+          {forClass
+            ? " " + forClass + " spells · "
+            : spell?.graph?.rank === 0 && !spell.schedule_track
+              ? " spells · "
+              : " for "}
+          {entry.title}
+        </span>
       </SpellBrowse>
     </span>
   );
@@ -1174,6 +1187,11 @@ function ConnectionRow({
   const { checked } = request;
   const choice = addition.row.choice;
   const inlineCount = entry.leadsTo && spellRankOffer(choice);
+  const spell = entry.browse?.step?.spell;
+  const preview =
+    "Preview " +
+    title +
+    (spell?.class_branch && !spell.schedule_track ? " · " + spell.class_branch : "");
   const content = (
     <span>
       <strong>{title}</strong>
@@ -1224,13 +1242,13 @@ function ConnectionRow({
             {entry.navigation ? (
               <ProgressionReadLink
                 navigation={entry.navigation}
-                label={"Preview " + title}
+                label={preview}
                 onClick={(event) => actions.read(entry, event)}
               />
             ) : (
               <InlineIconButton
                 icon={<BookOpen size={15} aria-hidden />}
-                label={"Preview " + title}
+                label={preview}
                 disabled={pending}
                 onClick={() => actions.details(entry)}
               />

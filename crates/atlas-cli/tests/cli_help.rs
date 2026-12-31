@@ -102,6 +102,10 @@ fn record_progression_help_and_prerequisite_search_examples_are_supported() {
         "--direction",
         "--pool",
         "--access-section",
+        "--follow",
+        "open_args",
+        "remove_args",
+        "next_args",
         "--offset",
         "--artifact-generation",
     ] {

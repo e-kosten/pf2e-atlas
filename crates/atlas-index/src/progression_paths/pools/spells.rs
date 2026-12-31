@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     prepared_progression::bodies,
-    query::{compiler::compile_predicate, validate_query},
+    query::{compiler::compile_node, validate_query},
 };
 use atlas_domain::{Capability, Effect, SpellAdvancementEffect as Benefit};
 use atlas_record::progression::spell_list_predicate;
@@ -11,6 +11,7 @@ use atlas_record::progression::spell_list_predicate;
 use atlas_domain::SpellLimit;
 pub(super) fn extends_tradition(offer: &PoolOffer) -> bool {
     pool_limit(offer) == SpellLimit::FeyGift
+        || offer.spell.as_ref().is_some_and(|s| !s.gifts.is_empty())
 }
 
 fn pool_limit(offer: &PoolOffer) -> SpellLimit {
@@ -18,7 +19,10 @@ fn pool_limit(offer: &PoolOffer) -> SpellLimit {
         && let Benefit::Rule { rule } = s.effect
         && matches!(
             rule.limit,
-            SpellLimit::Cold | SpellLimit::SpellAttack | SpellLimit::FeyGift
+            SpellLimit::Cold
+                | SpellLimit::SpellAttack
+                | SpellLimit::FeyGift
+                | SpellLimit::IllusionOrMental
         )
     {
         return rule.limit;
@@ -27,6 +31,17 @@ fn pool_limit(offer: &PoolOffer) -> SpellLimit {
 }
 
 impl PoolSpell {
+    fn is_innate(&self) -> bool {
+        let Advancement::Spell(spell) = &self.advancement else {
+            return false;
+        };
+        match spell.effect {
+            Benefit::InnateCantrip { .. } => true,
+            Benefit::Rule { rule } => rule.change == atlas_domain::SpellChange::Innate,
+            _ => false,
+        }
+    }
+
     pub fn is_selection(&self) -> bool {
         matches!(self.advancement, Advancement::Spell(_))
     }
@@ -69,76 +84,97 @@ struct List {
     cantrips: BTreeSet<RecordKey>,
 }
 
-impl SqliteIndexReader {
-    fn list_members(
-        &self,
-        tradition: SpellTradition,
+// The number of lists depends only on the four traditions and the few
+// predicates recognized by pool_limit. Keep unrelated provider conditions
+// out of this key: they are applied to their own offer after the read.
+#[derive(Default)]
+struct Lists(Vec<(SpellTradition, SpellLimit, List)>);
+
+impl Lists {
+    fn request(&mut self, tradition: SpellTradition, limit: SpellLimit) {
+        if !self
+            .0
+            .iter()
+            .any(|(t, l, _)| (*t, *l) == (tradition, limit))
+        {
+            self.0.push((tradition, limit, List::default()));
+        }
+    }
+
+    fn get(&self, tradition: SpellTradition, limit: SpellLimit) -> Result<&List, IndexError> {
+        self.0
+            .iter()
+            .find_map(|(t, l, list)| (*t == tradition && *l == limit).then_some(list))
+            .ok_or_else(|| IndexError::Invalid("missing spell list".into()))
+    }
+
+    /// Compile each requested domain with the Search compiler. One read
+    /// supplies membership, cantrip classification, rarity and printed rank
+    /// for all of them, even for a spell admitted outside its base list.
+    fn load(
+        &mut self,
+        reader: &SqliteIndexReader,
         keys: Option<&BTreeSet<RecordKey>>,
         packs: &str,
-        details: bool,
-        limit: SpellLimit,
-    ) -> Result<List, IndexError> {
-        let mut result = List::default();
-        // Use the executable-owned eligibility compiler, including root kind,
-        // focus, ritual, membership and missing-state behavior.
-        for scope in [None, Some(false)] {
-            if scope.is_some() && !details {
-                break;
-            }
-            let mut predicate = spell_list_predicate(tradition, scope);
+    ) -> Result<(), IndexError> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        let mut params = vec![];
+        let policy = admitted_pack("r", &parameter(&mut params, packs.to_owned().into()));
+        let from = if let Some(keys) = keys {
+            format!(
+                "json_each({}) k CROSS JOIN records r ON r.key=k.value
+                    CROSS JOIN spell_projection s ON s.root_record_id=r.record_id",
+                parameter(&mut params, serde_json::to_string(keys)?.into())
+            )
+        } else {
+            "spell_projection s CROSS JOIN records r ON r.record_id=s.root_record_id".to_owned()
+        };
+        let mut predicates = Vec::new();
+        for (tradition, limit, _) in &self.0 {
+            let mut predicate = spell_list_predicate(*tradition, None);
             if let atlas_domain::QueryExpression::AllOf { children } = &mut predicate.expression {
-                atlas_record::progression::qualify_spell_pool(children, limit);
+                atlas_record::progression::qualify_spell_pool(children, *limit);
             }
             let query = validate_query(&predicate).map_err(|e| IndexError::Invalid(e.message))?;
-            let compiled = compile_predicate(&query, Some(self))?;
-            let predicate = compiled.expression;
-            let mut params = compiled.parameters;
-            let policy = admitted_pack("r", &parameter(&mut params, packs.to_owned().into()));
-            let from = if let Some(keys) = keys {
-                format!(
-                    "json_each({}) k CROSS JOIN records r ON r.key=k.value
-                    CROSS JOIN spell_projection s ON s.root_record_id=r.record_id WHERE 1",
-                    parameter(&mut params, serde_json::to_string(keys)?.into())
-                )
-            } else if limit == SpellLimit::FeyGift {
-                "spell_projection s CROSS JOIN records r ON r.record_id=s.root_record_id WHERE 1"
-                    .to_owned()
-            } else {
-                format!(
-                    "spell_traditions t CROSS JOIN spell_projection s ON s.id=t.spell_id
-                    CROSS JOIN records r ON r.record_id=s.root_record_id WHERE t.value={}",
-                    parameter(&mut params, tradition.as_str().to_owned().into())
-                )
-            };
-            let sql = format!(
-                "SELECT r.key,s.rank,coalesce(r.rarity_state='value' AND r.rarity='common',0)
-                 FROM {from} AND {policy} AND ({predicate})"
-            );
-            self.count_statement();
-            let mut stmt = self.native()?.prepare_cached(&sql)?;
-            let mut rows = stmt.query(params_from_iter(params))?;
-            while let Some(row) = rows.next()? {
-                let member = indexed_key(row.get(0)?)?;
-                if scope.is_some() {
-                    result.cantrips.insert(member);
+            let filter = compile_node(query.predicate(), None, Some(reader), &mut params)?;
+            predicates.push(format!("({filter}) IS TRUE"));
+        }
+        let columns = predicates.join(",");
+        let kind = crate::query::root_kind::CLASSIFICATION_SQL;
+        let sql = format!("SELECT r.key,s.rank,coalesce(r.rarity_state='value' AND r.rarity='common',0),({kind}),{columns}
+             FROM {from} WHERE r.document_kind!='Macro' AND {policy}");
+        reader.count_statement();
+        let mut stmt = reader.native()?.prepare_cached(&sql)?;
+        let mut rows = stmt.query(params_from_iter(params))?;
+        while let Some(row) = rows.next()? {
+            for (i, (_, _, list)) in self.0.iter_mut().enumerate() {
+                if !row.get::<_, bool>(4 + i)? {
                     continue;
                 }
-                if details {
+                let member = indexed_key(row.get(0)?)?;
+                if keys.is_none() {
+                    if row.get::<_, String>(3)? == "cantrip" {
+                        list.cantrips.insert(member.clone());
+                    }
                     if row.get::<_, bool>(2)? {
-                        result.common.insert(member.clone());
+                        list.common.insert(member.clone());
                     }
                     if let ValueRef::Integer(n) = row.get_ref(1)?
                         && let Ok(rank) = u8::try_from(n)
                     {
-                        result.ranks.entry(rank).or_default().insert(member.clone());
+                        list.ranks.entry(rank).or_default().insert(member.clone());
                     }
                 }
-                result.members.insert(member);
+                list.members.insert(member);
             }
         }
-        Ok(result)
+        Ok(())
     }
+}
 
+impl SqliteIndexReader {
     /// Collect only the checked addresses of access, lasting selection and
     /// trigger effects. Preparation, signature spells and capacity are not
     /// selectors. No source content or user-edited search is consulted.
@@ -201,7 +237,7 @@ impl SqliteIndexReader {
                         additions.push((provider, s, &occurrence.condition));
                         continue;
                     }
-                    Benefit::Rule { rule } if rule.is_list_pick() => {}
+                    Benefit::Rule { rule } if rule.is_list_pick() && s.tradition.is_some() => {}
                     Benefit::SpellSlot { .. }
                     | Benefit::InnateCantrip { .. }
                     | Benefit::RepertoireCantrips { .. }
@@ -211,12 +247,23 @@ impl SqliteIndexReader {
                 _ => continue,
             }
             let spell = PoolSpell {
+                scheduled_level: change.scheduled_level(occurrence.timing),
                 condition: occurrence.condition.clone(),
                 advancement: *change.clone(),
                 via: None,
                 trigger: None,
+                gifts: BTreeMap::new(),
             };
-            rules.push((provider, PoolSource::Spell { part, step, effect }, spell));
+            rules.push((
+                provider,
+                PoolSource::Spell {
+                    part,
+                    step,
+                    effect,
+                    qualification: None,
+                },
+                spell,
+            ));
         }
         // A slot by itself never creates a pick. Match only a unique ongoing
         // addition at the declared supplier with the same entry, guard, mode and tradition.
@@ -249,22 +296,112 @@ impl SqliteIndexReader {
                 spell.via = Some(source.clone())
             }
             spell.trigger = Some(slot.clone());
-            spell.advancement = Advancement::Spell(
+            let Some(learning) =
                 atlas_record::progression::SpellAdvancementPreparation::triggered_learning(
                     provider, slot, addition,
                 )
-                .unwrap_or_else(|| (*addition).clone()),
-            );
+            else {
+                return false;
+            };
+            spell.advancement = Advancement::Spell(learning);
             true
         });
-        Ok(rules
-            .into_iter()
-            .map(|(provider, source, spell)| {
-                let mut offer = PoolOffer::new(provider, source);
-                offer.spell = Some(spell);
-                offer
+        self.attach_gifts(rules.iter_mut().map(|(_, _, spell)| spell), packs)?;
+        let mut offers = Vec::with_capacity(rules.len());
+        for (provider, source, spell) in rules {
+            if let Some((required, advancement, condition)) =
+                atlas_record::progression::SpellAdvancementPreparation::fey_archetype_option(
+                    &provider,
+                    &spell.advancement,
+                    spell.condition.as_ref(),
+                )
+                && let PoolSource::Spell {
+                    part, step, effect, ..
+                } = source
+            {
+                let mut alternate = PoolOffer::new(
+                    provider.clone(),
+                    PoolSource::Spell {
+                        part,
+                        step,
+                        effect,
+                        qualification: Some(required.clone()),
+                    },
+                );
+                alternate.spell = Some(PoolSpell {
+                    advancement,
+                    condition: Some(condition),
+                    ..spell.clone()
+                });
+                offers.push(alternate);
+            }
+            let mut offer = PoolOffer::new(provider, source);
+            offer.spell = Some(spell);
+            offers.push(offer);
+        }
+        Ok(offers)
+    }
+
+    /// The selected class option may extend the archetype list. Read only
+    /// legal, published pairs, once for all matching tiers and traditions.
+    fn attach_gifts<'a>(
+        &self,
+        spells: impl Iterator<Item = &'a mut PoolSpell>,
+        packs: &str,
+    ) -> Result<(), IndexError> {
+        let mut eligible = spells
+            .filter_map(|spell| {
+                let Advancement::Spell(source) = &spell.advancement else {
+                    return None;
+                };
+                let Benefit::Rule { rule } = source.effect else {
+                    return None;
+                };
+                rule.limit.includes_repertoire_gifts().then_some((
+                    rule.limit,
+                    source.tradition?,
+                    rule.learned_rank,
+                    spell,
+                ))
             })
-            .collect())
+            .collect::<Vec<_>>();
+        if eligible.is_empty() {
+            return Ok(());
+        }
+        let provider = admitted_pack("b", "?1");
+        let spell = admitted_pack("s", "?1");
+        let sql = format!("SELECT b.key,s.key,b.name
+             FROM progression_outcomes o JOIN records b ON b.record_id=o.owner_record_id
+             JOIN records s ON s.key=o.target_subject
+             WHERE o.operation='spell_receipt' AND o.spell_benefit='repertoire'
+             AND b.pack_id='classfeatures' AND {provider} AND {spell} ORDER BY b.name_lookup_key,b.key");
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(&sql)?;
+        let mut rows = stmt.query([packs])?;
+        while let Some(row) = rows.next()? {
+            let owner = indexed_key(row.get(0)?)?;
+            let target = indexed_key(row.get(1)?)?;
+            for (pool, tradition, rank, offer) in &mut eligible {
+                if let Some((_, branch)) =
+                    atlas_record::progression::SpellAdvancementPreparation::repertoire_gifts(
+                        &target, *pool, *tradition, *rank,
+                    )
+                    .find(|(provider, _)| *provider == &owner)
+                {
+                    offer
+                        .gifts
+                        .entry(target.clone())
+                        .or_default()
+                        .push(RepertoireGift {
+                            provider: owner.clone(),
+                            title: row.get(2)?,
+                            branch: branch.cloned(),
+                            off_list: false,
+                        });
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn immediate_spell_offers(
@@ -277,20 +414,26 @@ impl SqliteIndexReader {
         let Some(packs) = self.family_pack_policy()? else {
             return Ok(vec![]);
         };
-        let mut offers = self.spell_rules(Some(providers), &packs)?;
-        offers.retain(|o| o.spell.as_ref().is_some_and(PoolSpell::is_immediate));
-        let mut lists = BTreeMap::new();
+        self.filtered_spell_offers(providers, &packs, PoolSpell::is_immediate)
+    }
+
+    fn filtered_spell_offers(
+        &self,
+        providers: &BTreeSet<RecordKey>,
+        packs: &str,
+        accepts: impl Fn(&PoolSpell) -> bool,
+    ) -> Result<Vec<PoolOffer>, IndexError> {
+        let mut offers = self.spell_rules(Some(providers), packs)?;
+        offers.retain(|o| o.spell.as_ref().is_some_and(&accepts));
+        let mut lists = Lists::default();
+        for offer in &offers {
+            lists.request(offer.spell_tradition()?, pool_limit(offer));
+        }
+        lists.load(self, None, packs)?;
         for offer in &mut offers {
-            let tradition = offer.spell_tradition()?;
-            use std::collections::btree_map::Entry;
-            let limit = pool_limit(offer);
-            let list = match lists.entry((tradition, format!("{limit:?}"))) {
-                Entry::Occupied(entry) => entry.into_mut(),
-                Entry::Vacant(entry) => {
-                    entry.insert(self.list_members(tradition, None, &packs, true, limit)?)
-                }
-            };
-            list.apply(offer)?;
+            lists
+                .get(offer.spell_tradition()?, pool_limit(offer))?
+                .apply(offer)?;
         }
         offers.retain(|o| !o.members.is_empty());
         Ok(offers)
@@ -324,7 +467,21 @@ impl List {
             if rule.pool == SpellPool::Common {
                 members.retain(|k| self.common.contains(k))
             } else {
-                offer.conditional_members = members.difference(&self.common).cloned().collect()
+                let mut conditional: BTreeSet<_> =
+                    members.difference(&self.common).cloned().collect();
+                let spell = offer
+                    .spell
+                    .as_mut()
+                    .ok_or_else(|| IndexError::Invalid("missing spell witness".into()))?;
+                for (target, gifts) in &mut spell.gifts {
+                    if members.insert(target.clone()) {
+                        conditional.insert(target.clone());
+                        for gift in gifts {
+                            gift.off_list = true;
+                        }
+                    }
+                }
+                offer.conditional_members = conditional;
             }
             offer.members = members;
             return Ok(());
@@ -362,51 +519,71 @@ impl Builder<'_> {
             let tradition = offer.spell_tradition()?;
             offers.entry(tradition).or_default().push(offer);
         }
-        for tradition in TRADITIONS {
-            let key = PoolKey::Spells(tradition);
-            if !self.scope.wants(&key) {
-                continue;
-            }
-            let mut paths = offers.remove(&tradition).unwrap_or_default();
-            let list = self.reader.list_members(
-                tradition,
-                self.scope.records,
-                self.packs,
-                self.scope.records.is_none()
-                    && paths
-                        .iter()
-                        .any(|p| p.spell.as_ref().is_some_and(PoolSpell::is_selection)),
-                SpellLimit::None,
-            )?;
-            if self.scope.records.is_none() {
-                let mut extra = Vec::new();
-                for offer in &mut paths {
-                    let limit = pool_limit(offer);
-                    if limit == SpellLimit::None {
-                        list.apply(offer)?;
-                        continue;
-                    }
-                    if !extra.iter().any(|(l, _)| *l == limit) {
-                        extra.push((
-                            limit,
-                            self.reader
-                                .list_members(tradition, None, self.packs, true, limit)?,
-                        ));
-                    }
-                    if let Some((_, choices)) = extra.iter().find(|(l, _)| *l == limit) {
-                        choices.apply(offer)?
-                    }
+        let mut lists = Lists::default();
+        let wanted = TRADITIONS
+            .into_iter()
+            .filter(|&t| self.scope.wants(&PoolKey::Spells(t)))
+            .collect::<Vec<_>>();
+        for &tradition in &wanted {
+            lists.request(tradition, SpellLimit::None);
+            if self.scope.records.is_none()
+                && let Some(paths) = offers.get(&tradition)
+            {
+                for offer in paths {
+                    lists.request(tradition, pool_limit(offer));
                 }
             }
-            let pool = self.result.pools.entry(key).or_default();
-            pool.members = list.members;
+        }
+        let probe_fey = self
+            .scope
+            .records
+            .is_some_and(|keys| keys.iter().any(|k| k.pack().as_str() == "spells-srd"));
+        if probe_fey {
+            lists.request(SpellTradition::Primal, SpellLimit::FeyGift);
+        }
+        lists.load(self.reader, self.scope.records, self.packs)?;
+        for tradition in wanted {
+            let mut paths = offers.remove(&tradition).unwrap_or_default();
+            if self.scope.records.is_none() {
+                for offer in &mut paths {
+                    lists.get(tradition, pool_limit(offer))?.apply(offer)?;
+                }
+            }
+            let pool = self
+                .result
+                .pools
+                .entry(PoolKey::Spells(tradition))
+                .or_default();
+            pool.members
+                .clone_from(&lists.get(tradition, SpellLimit::None)?.members);
+            if probe_fey && tradition == SpellTradition::Primal {
+                let fey = lists.get(tradition, SpellLimit::FeyGift)?;
+                pool.off_list
+                    .extend(fey.members.difference(&pool.members).cloned());
+            }
             pool.offers = paths;
         }
         Ok(())
     }
 }
 
+mod ancestry;
+pub use ancestry::AncestryInnateSpells;
+
 impl SqliteIndexReader {
+    pub fn tradition_cantrips(
+        &self,
+        tradition: SpellTradition,
+    ) -> Result<BTreeSet<RecordKey>, IndexError> {
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(BTreeSet::new());
+        };
+        let mut lists = Lists::default();
+        lists.request(tradition, SpellLimit::None);
+        lists.load(self, None, &packs)?;
+        Ok(lists.get(tradition, SpellLimit::None)?.cantrips.clone())
+    }
+
     /// Fetch only filter columns, scoped to the immutable candidate set.
     pub fn spell_facets(
         &self,

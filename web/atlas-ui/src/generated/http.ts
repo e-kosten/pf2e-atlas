@@ -1322,6 +1322,10 @@ export type SpellRank = {
 } | {
   kind: 'half_level_up';
 } | {
+  kind: 'half_level_minus';
+  /** @minimum 0 */
+  ranks: number;
+} | {
   /** @minimum 0 */
   first_level: number;
   /** @minimum 0 */
@@ -1396,14 +1400,75 @@ export type SpellDuration = {
 } | {
   kind: 'while_attuned';
 } | {
+  kind: 'while_equipped';
+} | {
   kind: 'until_preparation';
 } | {
   kind: 'one_cast';
 } | {
+  kind: 'minutes';
+  /** @minimum 0 */
+  minutes: number;
+} | {
+  kind: 'until_reuse_preparation_or_day';
+} | {
   kind: 'unknown';
 };
 
+/**
+ * Exclusions apply to an acquisition source, not every copy of a spell.
+ */
+export type ProtectedSpellOrigin = typeof ProtectedSpellOrigin[keyof typeof ProtectedSpellOrigin];
+
+
+export const ProtectedSpellOrigin = {
+  bloodline: 'bloodline',
+  link: 'link',
+} as const;
+
+/**
+ * A mutually exclusive use of the same spell. The printed duration applies
+ * when the selected option does not override it.
+ */
+export interface SpellUse {
+  /** @minimum 0 */
+  daily: number;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  minutes: number | null;
+  /** @minimum 0 */
+  rank: number;
+}
+
 export type SpellLimit = {
+  kind: 'focus_access';
+} | {
+  kind: 'on_death';
+} | {
+  kind: 'curriculum_access';
+} | {
+  kind: 'converted_focus';
+} | {
+  kind: 'temporary_repertoire';
+} | {
+  kind: 'heightened_grant';
+} | {
+  /** @minimum 0 */
+  face: number;
+  kind: 'daily_roll';
+  /** @minimum 0 */
+  rolls: number;
+  /** @minimum 0 */
+  sides: number;
+} | {
+  /** @minimum 0 */
+  daily: number;
+  kind: 'frequency_choice';
+} | {
+  kind: 'turn_replacement';
+} | {
   kind: 'none';
 } | {
   kind: 'initial_school';
@@ -1464,6 +1529,10 @@ export type SpellLimit = {
 } | {
   kind: 'daily_cast';
 } | {
+  kind: 'slot_free_choice';
+} | {
+  kind: 'slot_free_alternative';
+} | {
   kind: 'accessible_focus_choice';
 } | {
   /** @minimum 0 */
@@ -1477,6 +1546,39 @@ export type SpellLimit = {
   kind: 'interrupted_retains_original';
 } | {
   kind: 'same_rank_including_cantrip';
+} | {
+  kind: 'protected_repertoire';
+  origin: ProtectedSpellOrigin;
+} | {
+  kind: 'distinct_ranks';
+} | {
+  kind: 'bloodline_gift_pool';
+} | {
+  kind: 'conscious_mind_gift_pool';
+} | {
+  kind: 'mystery_gift_pool';
+} | {
+  higher: SpellUse;
+  kind: 'permanent_self_choice';
+  lower: SpellUse;
+} | {
+  /** @minimum 0 */
+  daily: number;
+  kind: 'shared_innate_choice';
+} | {
+  kind: 'mythic_innate_choice';
+  /** @minimum 0 */
+  school_maximum: number;
+} | {
+  kind: 'battle_font';
+} | {
+  kind: 'replacement_slots';
+  /** @minimum 0 */
+  next_lower: number;
+} | {
+  /** @minimum 0 */
+  daily: number;
+  kind: 'signature_battle_form';
 } | {
   kind: 'two_prepared_one_cast';
 } | {
@@ -1499,6 +1601,8 @@ export type SpellLimit = {
   points: number;
 } | {
   kind: 'successful_check_and_instruction';
+} | {
+  kind: 'retry_after_level_gain';
 } | {
   kind: 'prior_selection';
 } | {
@@ -1537,6 +1641,17 @@ export type SpellLimit = {
   kind: 'cold';
 } | {
   kind: 'spell_attack';
+} | {
+  kind: 'illusion_or_mental';
+} | {
+  hourly: boolean;
+  kind: 'pet_spell';
+} | {
+  /** @minimum 0 */
+  daily: number;
+  kind: 'mental_not_known';
+  /** @minimum 0 */
+  minutes: number;
 } | {
   kind: 'innate_choice';
 } | {
@@ -1620,7 +1735,23 @@ export type SpellLimit = {
 } | {
   kind: 'mystery_slot';
 } | {
+  kind: 'converted_focus_cantrip';
+} | {
+  kind: 'free_learning';
+} | {
+  kind: 'keepsake';
+} | {
+  kind: 'prepared_replacement';
+} | {
+  kind: 'slot_permission';
+} | {
+  kind: 'signature_if_known';
+} | {
+  kind: 'shared_eidolon_uses';
+} | {
   kind: 'domain_spell';
+} | {
+  kind: 'alternate_domain';
 } | {
   kind: 'advanced_domain';
 } | {
@@ -1680,6 +1811,10 @@ export type SpellPool = {
 export type SpellRecipient = {
   kind: 'caster';
 } | {
+  kind: 'follower';
+} | {
+  kind: 'ally';
+} | {
   kind: 'familiar';
 } | {
   kind: 'eidolon';
@@ -1687,6 +1822,10 @@ export type SpellRecipient = {
 
 export type SpellTrigger = {
   kind: 'acquisition';
+} | {
+  kind: 'without_slot_casting';
+} | {
+  kind: 'prior_slot_casting';
 } | {
   kind: 'level';
 } | {
@@ -1701,6 +1840,10 @@ export type SpellTrigger = {
   kind: 'daily_preparations';
 } | {
   kind: 'retraining';
+} | {
+  /** @minimum 0 */
+  days: number;
+  kind: 'retraining_days';
 } | {
   kind: 'attunement';
 } | {
@@ -3862,17 +4005,69 @@ export interface Receipt {
 }
 
 /**
+ * Consequence of a list selection, distinct from the borrowed source receipt.
+ */
+export type SpellAdmission = {
+  class: RecordKey;
+  kind: 'repertoire';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'already_granted';
+  provider: RecordKey;
+} | {
+  kind: 'unresolved';
+};
+
+/**
+ * The initial and advanced spells share a domain. Source page IDs
+ * identify entries in the Domains journal independently of their order.
+ */
+export interface SpellDomain {
+  advanced: RecordKey;
+  initial: RecordKey;
+  page: string;
+  slug: string;
+}
+
+/**
+ * One permitted occurrence of a repeated selection. Later occurrences
+ * require the preceding answer from this same allowance.
+ */
+export interface SpellOccurrence {
+  exclude_previous: boolean;
+  /**
+     * A new selection can also heighten earlier answers.
+     * @minimum 0
+     */
+  heighten_all_to?: number;
+  /** @minimum 0 */
+  minimum_level: number;
+  /** @minimum 0 */
+  ordinal: number;
+}
+
+/**
  * Semantic reference to one decision. Members supplied by a selected branch
  * or sin share the parent's budget, even though each has its own witness.
  * A consumer binds the actual occurrence if the provider is taken twice.
  */
 export interface SpellSelection {
+  admission?: SpellAdmission;
   amount: SpellAmount;
+  domain?: SpellDomain;
   extension?: RecordKey;
   field: string;
+  /** Only occurrences permitting this specific member, in order. */
+  occurrences?: SpellOccurrence[];
   owner: RecordKey;
   pool: SpellPool;
   rank: SpellRank;
+  /**
+     * Records supplying an indirect member. These witnesses do not create
+     * additional picks or replace the provider's own decision identity.
+     */
+  suppliers?: RecordKey[];
 }
 
 export interface OutcomeTiming {
@@ -4409,6 +4604,8 @@ export interface SpellOfferView {
   address: string;
   browse?: ReferenceFilterActionView;
   cadence: string;
+  /** Required class for a shared choice. A class can have several tradition branches. */
+  class_branch?: string;
   condition?: Condition;
   /** @minimum 0 */
   conditional_candidates: number;
@@ -4420,6 +4617,11 @@ export interface SpellOfferView {
   rank_label?: string;
   /** Only attach a class pick to the matching provider's verified table. */
   schedule_track?: CastingTrack;
+  /**
+     * Provider-qualified schedule row. Source and trigger retain their original thresholds.
+     * @minimum 0
+     */
+  scheduled_level?: number;
   /** Stable within the projection. Only rank and quantity vary in scheduled rows. */
   series: string;
   source: SpellAdvancement;
@@ -8834,6 +9036,22 @@ export interface RankContext {
   replacement?: ProficiencyReplacement;
 }
 
+/**
+ * An earlier spell selected for this path only. Neither alternative creates
+ * a named grant or changes the canonical spell list.
+ */
+export type ProgressionSpellInputView = {
+  cast_as: SpellTradition;
+  from: SpellTradition;
+  kind: 'other_tradition';
+  source: RecordKey;
+  spell: RecordKey;
+} | {
+  kind: 'ancestry_innate';
+  source: RecordKey;
+  spell: RecordKey;
+};
+
 export interface ProgressionOutcomeView {
   condition?: Condition;
   effect: Effect;
@@ -8848,6 +9066,7 @@ export interface ProgressionOutcomeView {
   rank_context?: RankContext;
   selection: OutcomeSelection;
   spell_address?: string;
+  spell_input?: ProgressionSpellInputView;
   spell_pattern?: string;
   /** Editable browsing only. The spells matched by this predicate are not destinations. */
   spell_search?: ReferenceFilterActionView;

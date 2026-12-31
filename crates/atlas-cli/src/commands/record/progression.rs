@@ -26,12 +26,12 @@ use std::{ffi::OsStr, ops::ControlFlow, path::PathBuf, process::ExitCode};
 
 #[derive(Debug, Args)]
 #[command(
-    after_help = "Examples:\n  atlas record progression 'Medic Dedication'\n  atlas record progression 'Battle Medicine' --direction required-by --json\n  atlas record progression 'Medic Dedication' --direction pool --pool archetype-feats\n\nTo continue a page, use its printed command or the page's JSON next_args."
+    after_help = "Examples:\n  atlas record progression 'Medic Dedication'\n  atlas record progression 'Battle Medicine' --direction required-by --json\n  atlas record progression 'Medic Dedication' --direction pool --pool archetype-feats\n  atlas record progression 'Apparition Attunement' --json\n\nFor spell paths, follow the printed command or JSON open_args on a choice, path control or selected member. Use remove_args to withdraw a selection and next_args to continue a page."
 )]
 pub(crate) struct ProgressionOptions {
     #[arg(add = clap_complete::ArgValueCompleter::new(crate::commands::completions::record_keys), help = "Canonical record key or an exact unambiguous name")]
     record: String,
-    #[arg(long,requires="artifact_generation", conflicts_with_all=["pool","access_section","include_entry_requirements"], help="Open a qualified spell visit returned in open_args")]
+    #[arg(long,requires="artifact_generation", conflicts_with_all=["pool","access_section","include_entry_requirements"], help="Replay a spell choice or path returned in open_args")]
     follow: Option<String>,
     #[arg(long, requires = "follow", help = "Filter potential options by name")]
     spell_name: Option<String>,
@@ -287,12 +287,23 @@ pub(crate) fn run(options: ProgressionOptions) -> Result<ExitCode, String> {
     if let Some(token) = &options.follow {
         return offers::follow(&service, &view, &options, &followup, token);
     }
+    let path = if options.direction == Direction::Overview {
+        match app_result(offers::inputs::initial(&service, &followup), options.json)? {
+            ControlFlow::Continue(context) => context,
+            ControlFlow::Break(exit) => return Ok(exit),
+        }
+    } else {
+        None
+    };
     if options.json {
         let mut output = serde_json::to_value(&view).map_err(|error| error.to_string())?;
         remove_graph_metadata(&mut output);
         super::navigation::bind_nested(&mut output, &view.artifact_generation);
         followup.bind_json(&view.result, &mut output["result"]);
         offers::present(&view.result, &followup, Some(&mut output["result"]));
+        if let Some(path) = path {
+            offers::inputs::present(&path, &followup, Some(&mut output));
+        }
         if let Err(reason) = workspace {
             output["followup_unavailable"] = json!(reason);
         }
@@ -301,6 +312,9 @@ pub(crate) fn run(options: ProgressionOptions) -> Result<ExitCode, String> {
         omit_previewed_spells(&mut view.result);
         print_view(&view, &followup);
         offers::present(&view.result, &followup, None);
+        if let Some(path) = path {
+            offers::inputs::present(&path, &followup, None);
+        }
         if let Err(reason) = workspace {
             println!("{reason}");
         }

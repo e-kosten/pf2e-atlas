@@ -12,6 +12,7 @@ import {
   describeAccess,
 } from "./progressionGraphPresentation";
 import { quickSections, filterQuickSections } from "./progressionQuickChoices";
+import { atLevel } from "./spellInspection";
 
 const root = { kind: "record", record_key: "root" } as const;
 const record: GraphItem = { kind: "record", label: "Root", target: root };
@@ -108,6 +109,26 @@ function rankOffer(rank: number, onward: number, provider = "Wizard Spellcasting
     },
   } satisfies InspectedChoice;
 }
+
+it("places a delayed slot at the provider level and keeps acquisition separate", () => {
+  const delayed = rankOffer(2, 0).choice.action;
+  const spell = delayed.step!.spell!;
+  spell.trigger = {
+    ...spell.source,
+    level: 6,
+    effect: { kind: "spell_slot", rank: 2, count: 1 },
+  };
+  spell.scheduled_level = 8;
+  delete spell.graph;
+  const acquisition = rankOffer(1, 0).choice.action;
+  const third = rankOffer(3, 0).choice.action;
+  third.step!.spell!.scheduled_level = 8;
+  const links = [acquisition, delayed, third];
+  expect(atLevel(links, null)).toEqual([acquisition]);
+  expect(atLevel(links, 6)).toEqual([]);
+  expect(atLevel(links, 8)).toEqual([delayed, third]);
+  expect(linkItem(delayed).label).toBe("Level 8 · Add 2 spells.");
+});
 
 it("orders rank choices, counts onward spells separately and keeps exact reverse sources", () => {
   const third = rankOffer(3, 2);

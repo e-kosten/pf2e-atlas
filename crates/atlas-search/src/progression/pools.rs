@@ -5,6 +5,17 @@ use atlas_index::{
 };
 
 impl AtlasRetrievalService {
+    pub fn ancestry_innate_spells(
+        &self,
+    ) -> Result<BTreeMap<RecordKey, atlas_index::AncestryInnateSpells>, SearchError> {
+        Ok(self.index.ancestry_innate_spells()?)
+    }
+    pub fn tradition_cantrips(
+        &self,
+        tradition: atlas_domain::SpellTradition,
+    ) -> Result<BTreeSet<RecordKey>, SearchError> {
+        Ok(self.index.tradition_cantrips(tradition)?)
+    }
     pub fn spell_facets(
         &self,
         keys: &BTreeSet<RecordKey>,

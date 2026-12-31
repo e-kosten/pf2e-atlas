@@ -1,6 +1,10 @@
 //! Input domains are attached to rule roles. A name is presentation only.
 use super::*;
+pub(in crate::progression::paths) mod eidolon;
+pub(in crate::progression) use eidolon::casting_link;
+mod learning;
 mod local;
+pub(in crate::progression) mod spells;
 pub(super) use local::local_key;
 const PAGE: usize = 40;
 use selector::{ACCESS, CLASS};
@@ -13,6 +17,8 @@ pub(in crate::progression) struct Question {
     pub(in crate::progression) values: BTreeMap<String, String>,
     origin: Option<String>,
     restriction: Option<local::Restriction>,
+    // A member repeated under another source is a different answer.
+    bound_to: Option<String>,
 }
 impl Question {
     pub(in crate::progression) fn new(key: &str, label: &str, limit: usize) -> Self {
@@ -24,6 +30,7 @@ impl Question {
             values: BTreeMap::new(),
             origin: None,
             restriction: None,
+            bound_to: None,
         }
     }
     pub(in crate::progression) fn records(
@@ -157,6 +164,7 @@ pub(super) fn questions(
         }
     }
     if matches!(path.target, ProgressionSubject::Record { .. }) {
+        spells::questions(reader, owner, &path.answers, &mut questions)?;
         if let Some(choice) = &reader.skill_choice {
             questions.push(choice.question());
         }
@@ -237,7 +245,16 @@ pub(super) fn reconcile(
     cleared: &mut Vec<String>,
 ) {
     answers.retain(|key, values| {
-        let now = current.iter().find(|q| q.key == *key);
+        let binding = previous
+            .iter()
+            .find(|q| q.key == *key)
+            .and_then(|q| q.bound_to.as_ref());
+        let now = current
+            .iter()
+            .find(|q| q.key == *key && q.bound_to.as_ref() == binding);
+        // When an earlier answer lowers the permitted count, no subset
+        // can be picked on the caller’s behalf.
+        let now = now.filter(|q| values.len() <= q.limit);
         values.retain(|v| {
             if now.is_some_and(|q| q.values.contains_key(v)) {
                 return true;
@@ -268,6 +285,24 @@ pub(super) fn restrict(
         .iter_mut()
         .filter(|route| route.provider == *owner && route.decision.choice.is_none())
     {
+        if let Some(question) = questions.iter().find(|q| q.key == spells::ATTUNED)
+            && route.decision.mode == Terms::Literal
+        {
+            let route = std::sync::Arc::make_mut(route);
+            if let Ok(limit) = u8::try_from(question.limit) {
+                route.decision.picks = limit;
+            }
+            if let Some(picks) = answers.get(spells::ATTUNED) {
+                route.candidates.retain(|candidate| {
+                    if picks.contains(&candidate.to_string()) {
+                        return true;
+                    }
+                    excluded.insert(candidate.clone());
+                    false
+                });
+            }
+            continue;
+        }
         local::restrict(
             std::sync::Arc::make_mut(route),
             questions,

@@ -1,3 +1,4 @@
+import { classBranch } from "./spellOffer";
 import { Select } from "antd";
 import { distinctClassLabels, milestone, useSpellInspection } from "./spellInspection";
 import type { SlotSchedule } from "./SpellChanges";
@@ -111,7 +112,7 @@ export function SpellProgression({
     first.step.spell.series,
     first.step.offer,
   ]);
-  function detail(link: Link, className?: string) {
+  function detail(link: Link, searches?: ReactNode) {
     const spell = link.step!.spell!;
     const terms = link.qualifications?.slice(reverse && !provider ? 1 : 0) ?? [];
     const summary =
@@ -119,15 +120,17 @@ export function SpellProgression({
         ? spell.summary
         : (terms[0] ?? spell.summary);
     const conditional = spell.conditional_candidates;
-    const rule = spell.source.effect.kind === "rule" ? spell.source.effect.rule : null;
-    const access = rule?.pool.kind === "common_or_access";
     const split =
       conditional > 0 &&
       conditional <= spell.structural_count &&
       (link.option_count ?? spell.structural_count) === spell.structural_count;
     return (
       <div className="spell-pick">
-        {className ? <p>{summary}</p> : <strong>{summary}</strong>}
+        {!searches &&
+          links.length === 1 &&
+          spell.tradition_branch &&
+          spell.class_branch && <div className="spell-key">{classBranch(spell)}</div>}
+        {searches ? <p>{summary}</p> : <strong>{summary}</strong>}
         {terms
           .filter((t) => t !== summary && (!schedule || t !== spell.source.written))
           .map((t) => (
@@ -135,10 +138,10 @@ export function SpellProgression({
               {t}
             </div>
           ))}
-        <div className={className ? "spell-class-search" : "spell-browse"}>
-          <SpellBrowse link={link} generation={generation} forClass={className} />
+        <div className={searches ? "spell-class-search" : "spell-browse"}>
+          {searches ?? <SpellBrowse link={link} generation={generation} />}
         </div>
-        {split && !access && (
+        {split && !spell.access_qualification && (
           <div className="spell-key">
             {conditional === 1
               ? "1 spell requires learning or discovery."
@@ -160,7 +163,6 @@ export function SpellProgression({
       return (
         spell?.source.mode === "repertoire" &&
         !spell.trigger &&
-        !spell.tradition_branch &&
         milestone(link) == null &&
         offerFor(link, generation)
       );
@@ -174,6 +176,25 @@ export function SpellProgression({
         scope: offerFor(link, generation)!,
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
+    // A class can share its instructions across several traditions. Keep
+    // each Search destination and prerequisite scope independently visitable.
+    const groups = new Map<string, typeof options>();
+    for (const option of options) {
+      const spell = option.link.step!.spell!;
+      const key =
+        spell.tradition_branch &&
+        spell.access_qualification &&
+        option.link.qualifications?.length
+          ? JSON.stringify([
+              spell.class_branch,
+              spell.picks,
+              option.link.qualifications,
+            ])
+          : option.value;
+      const group = groups.get(key);
+      if (group) group.push(option);
+      else groups.set(key, [option]);
+    }
     return (
       <div className="spell-offer spell-alternatives">
         {changes && (
@@ -183,8 +204,20 @@ export function SpellProgression({
           </>
         )}
         <h4>Spontaneous</h4>
-        {options.map(({ link, label, value }) => (
-          <div key={value}>{detail(link, label)}</div>
+        {Array.from(groups, ([key, group]) => (
+          <div key={key}>
+            {detail(
+              group[0].link,
+              group.map(({ link, label, value }) => (
+                <SpellBrowse
+                  key={value}
+                  link={link}
+                  generation={generation}
+                  forClass={label}
+                />
+              )),
+            )}
+          </div>
         ))}
         <ClassSpellPaths options={options} identity={identity} />
       </div>

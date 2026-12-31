@@ -259,6 +259,7 @@ export function ProgressionSections({
     const index = ordered.findIndex(([, [first]]) => {
       const role = listRole(first);
       return (
+        first.outcome === "spellcasting" ||
         role === "option" ||
         (role === "source" && !(selectSource && first.kind === "providers"))
       );

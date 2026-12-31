@@ -6,7 +6,9 @@ use atlas_domain::BuildChoice;
 use atlas_record::progression::decisions::{Decision, FaithKind, Member, Terms};
 use std::{collections::BTreeMap, sync::Arc};
 
+mod directions;
 mod specialization;
+pub use directions::DirectionProbe;
 use specialization::Specializations;
 
 type OrderingData = BTreeMap<RecordKey, (Option<u8>, String)>;
@@ -83,9 +85,16 @@ pub struct BuildCatalog {
     order: Arc<OrderingData>,
     reverse_order: BTreeSet<RecordKey>,
     pub(super) pool_probe: Option<PoolProbe>,
+    direction: Option<DirectionProbe>,
 }
 
 impl BuildCatalog {
+    pub fn direction_probe(&self, owner: &RecordKey) -> Option<&DirectionProbe> {
+        self.direction
+            .as_ref()
+            .filter(|probe| &probe.owner == owner)
+    }
+
     fn for_direction(&self, key: &RecordKey, probe: &PoolCatalog, scope: CatalogScope) -> Self {
         // Only a reverse probe adds owner-specific ordering and candidates.
         // Expanded routes and their ordering are immutable for this scope.
@@ -277,6 +286,7 @@ impl SqliteIndexReader {
         ancestry: bool,
     ) -> Result<BTreeMap<RecordKey, BuildCatalog>, IndexError> {
         let selectors = self.selector_catalog()?;
+        let mut presence = self.direction_probes(keys)?;
         let mut groups = BTreeMap::<_, BTreeSet<_>>::new();
         for key in keys {
             let scope = selectors.scope(ancestry, |provider| provider == key);
@@ -288,7 +298,8 @@ impl SqliteIndexReader {
             let common = self.prepare_catalog(selectors, Some(&owners), &roots, scope)?;
             let probe = self.probe_pools(&common, selectors.packs.as_deref(), &owners)?;
             for key in roots {
-                let catalog = common.for_direction(&key, &probe, scope);
+                let mut catalog = common.for_direction(&key, &probe, scope);
+                catalog.direction = presence.remove(&key);
                 result.insert(key, catalog);
             }
         }

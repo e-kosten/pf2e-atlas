@@ -172,6 +172,16 @@ fn scheduled_divine_font(
         .query_row(params![provider.to_string(), feature, digest], |r| r.get(0))?)
 }
 
+pub(super) const LOCAL_FACTS: &str = "EXISTS(SELECT 1 FROM progression_outcomes e
+                     WHERE e.owner_record_id=r.record_id AND e.operation='grant'
+                       AND e.rank IS NULL AND json_valid(e.target_subject)
+                       AND json_extract(e.target_subject,'$.condition.requirement.kind')='language'),
+                    EXISTS(SELECT 1 FROM progression_edges a WHERE a.kind='award' AND a.source_record_id=r.record_id
+                       AND a.role IS NOT NULL AND a.target_record_id IN
+                           (SELECT e.referenced_record_id FROM progression_edges e
+                            WHERE e.kind='prerequisite' AND e.referenced_record_id IS NOT NULL
+                               AND json_extract(e.source_subject,'$.condition.requirement.kind')='assurance_in_recall_knowledge_skill'))";
+
 impl SqliteIndexReader {
     /// Read only candidate skill addresses, then decode each selected grant
     /// part once, including prompts shared with earlier parts of the award.
@@ -523,19 +533,19 @@ impl SqliteIndexReader {
     ) -> Result<Vec<Contribution>, IndexError> {
         // Probe only this source's indexed grants and typed capabilities. For
         // ordinary records this finishes without decoding any grant parts.
-        self.count_statement();
-        let (language,award)=self.native()?.prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM progression_outcomes e
-                     WHERE e.owner_record_id=r.record_id AND e.operation='grant'
-                       AND e.rank IS NULL AND json_valid(e.target_subject)
-                       AND json_extract(e.target_subject,'$.condition.requirement.kind')='language'),
-                    EXISTS(SELECT 1 FROM progression_edges a WHERE a.kind='award' AND a.source_record_id=r.record_id
-                       AND a.role IS NOT NULL AND a.target_record_id IN
-                           (SELECT e.referenced_record_id FROM progression_edges e
-                            WHERE e.kind='prerequisite' AND e.referenced_record_id IS NOT NULL
-                               AND json_extract(e.source_subject,'$.condition.requirement.kind')='assurance_in_recall_knowledge_skill'))
-             FROM records r WHERE r.key=?1"
-        )?.query_row([owner.to_string()], |r|Ok((r.get::<_,bool>(0)?,r.get::<_,bool>(1)?)))?;
+        let (language, award) = match catalog.direction_probe(owner) {
+            Some(probe) => probe.facts,
+            None => {
+                self.count_statement();
+                self.native()?
+                    .prepare_cached(&format!(
+                        "SELECT {LOCAL_FACTS} FROM records r WHERE r.key=?1"
+                    ))?
+                    .query_row([owner.to_string()], |r| {
+                        Ok((r.get::<_, bool>(0)?, r.get::<_, bool>(1)?))
+                    })?
+            }
+        };
         let picks = self.language_picks(catalog, Some(owner))?;
         let open = !picks.is_empty();
         let mut families = vec![];

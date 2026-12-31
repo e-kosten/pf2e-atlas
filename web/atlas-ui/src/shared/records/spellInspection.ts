@@ -1,12 +1,14 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import type {
   ClassCastingView,
   ProgressionLinkView as Link,
 } from "../../generated/atlas";
+import { progressionVisitQueryOptions } from "./progressionVisit";
+import { classBranch } from "./spellOffer";
 import { progressionScroller, progressionScrollBounds } from "./progressionScroller";
 
-export const SpellVisit = createContext<string | undefined>(undefined);
+export const SpellVisit = createContext<QueryKey | undefined>(undefined);
 
 export type Inspection = {
   level: number | null;
@@ -18,7 +20,7 @@ export function milestone(link: Link, schedule?: ClassCastingView | null) {
   const step = link.step;
   const spell = step?.spell;
   if (!spell) return null;
-  const level = spell.source.level ?? spell.trigger?.level;
+  const level = spell.scheduled_level;
   if (level != null) return level;
   // Admitted class tables start with the checked acquisition of their feature.
   if (
@@ -39,17 +41,7 @@ export function milestone(link: Link, schedule?: ClassCastingView | null) {
 export function distinctClassLabels(links: readonly Link[]) {
   // Class alternatives can have identical counts, traditions and ranks.
   // Use the class names only if they distinguish every visible offer.
-  const classes = links.map((link) => {
-    const condition = link.step?.spell?.condition;
-    if (
-      condition?.kind !== "test" ||
-      condition.value.kind !== "option" ||
-      condition.value.family !== "class"
-    )
-      return;
-    const name = condition.value.value;
-    return name.charAt(0).toUpperCase() + name.slice(1);
-  });
+  const classes = links.map((link) => classBranch(link.step?.spell));
   return classes.every((name): name is string => !!name) &&
     new Set(classes).size === links.length
     ? classes
@@ -67,20 +59,25 @@ export function atLevel(
 export function useSpellInspection<T = Inspection>(identity: string) {
   const visit = useContext(SpellVisit);
   const client = useQueryClient();
-  const key = ["spell-inspection", visit, identity];
+  const key = visit ? [...visit, identity] : ["no-spell-visit", identity];
+  const { data } = useQuery({
+    ...(visit ? progressionVisitQueryOptions : {}),
+    queryKey: key,
+    queryFn: (): T | null => null,
+    enabled: false,
+  });
   const [local, setLocal] = useState<{ identity: string; value: T }>();
   const id = JSON.stringify(key);
-  const value =
-    local?.identity === id
+  const value = visit
+    ? (data ?? undefined)
+    : local?.identity === id
       ? local.value
-      : visit
-        ? client.getQueryData<T>(key)
-        : undefined;
+      : undefined;
   return [
     value,
     (next: T) => {
-      setLocal({ identity: id, value: next });
       if (visit) client.setQueryData(key, next);
+      else setLocal({ identity: id, value: next });
     },
   ] as const;
 }

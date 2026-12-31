@@ -1,5 +1,6 @@
-//! Only replay links on the freshly admitted record. The cursor cannot carry
+//! Replay links and edits on the freshly admitted record. The cursor cannot carry
 //! a caller-supplied predicate, replacement source, or visit scope.
+pub(super) mod inputs;
 use super::*;
 use atlas_app_model::{
     ProgressionInputEdit, ProgressionInputOperation, ProgressionLinkView,
@@ -28,14 +29,15 @@ fn cursor(
     {
         return Some(format!("v2/{}/{}/{index}", f.generation, f.key));
     }
-    if !matches!(link.subject, ProgressionSubject::Requirement { .. })
-        || link.visit_scope.is_none()
-        || link.step.as_ref().and_then(|s| s.spell.as_ref()).is_none()
-    {
-        return None;
-    }
-    Some(format!("v1/{}/{}/{side}/{index}", f.generation, f.key))
+    spell_pool(link).then(|| format!("v1/{}/{}/{side}/{index}", f.generation, f.key))
 }
+
+fn spell_pool(link: &ProgressionLinkView) -> bool {
+    matches!(link.subject, ProgressionSubject::Requirement { .. })
+        && link.visit_scope.is_some()
+        && link.step.as_ref().and_then(|s| s.spell.as_ref()).is_some()
+}
+
 fn args(f: &Followup<'_>, token: &str) -> Option<Vec<String>> {
     let mut args = progression_args(f.generation, f.workspace?, f.json);
     args.push(format!("--follow={token}"));
@@ -48,21 +50,33 @@ pub(super) fn present(result: &ProgressionResult, f: &Followup<'_>, mut out: Opt
                 continue;
             };
             command.extend(["--".into(), f.key.into()]);
-            if let Some(node) = out.as_deref_mut() {
+            let node = out.as_deref_mut().map(|node| {
                 let parent = if side == 1 && matches!(result, ProgressionResult::Overview(_)) {
                     &mut node["available_through"]
                 } else {
                     node
                 };
-                parent["choices"][index]["open_args"] = json!(command);
-            } else {
-                line(2, &link.title);
-                for note in &link.qualifications {
-                    line(4, note)
-                }
-                line(4, &shell_command(&command));
-            }
+                &mut parent["choices"][index]
+            });
+            present_action(node, &link.title, &link.qualifications, command);
         }
+    }
+}
+
+fn present_action(
+    node: Option<&mut Value>,
+    title: &str,
+    qualifications: &[String],
+    command: Vec<String>,
+) {
+    if let Some(node) = node {
+        node["open_args"] = json!(command);
+    } else {
+        line(2, title);
+        for note in qualifications {
+            line(4, note);
+        }
+        println!("    {}", shell_command(&command));
     }
 }
 
@@ -95,15 +109,14 @@ pub(super) fn follow(
     f: &Followup<'_>,
     token: &str,
 ) -> Result<ExitCode, String> {
-    let invalid = || {
-        report_app_error(
-            AppError::new(
-                AppErrorCode::InvalidRequest,
-                "Use a current spell visit from this record’s overview.",
-            ),
-            f.json,
-        )
-    };
+    let invalid = || invalid_visit(f);
+    let filtered = options.spell_name.is_some()
+        || options.spell_rank.is_some()
+        || options.spell_trait.is_some()
+        || options.spell_rarity.is_some();
+    if token.starts_with("v3/") && options.direction == Direction::Overview {
+        return inputs::follow(service, f, token, options, filtered);
+    }
     if token.len() > 512 || options.direction != Direction::Overview {
         return invalid();
     }
@@ -125,11 +138,7 @@ pub(super) fn follow(
     };
     let mut link = link.clone();
     if matches!(link.subject, ProgressionSubject::Choice { .. }) {
-        if options.spell_name.is_some()
-            || options.spell_rank.is_some()
-            || options.spell_trait.is_some()
-            || options.spell_rarity.is_some()
-        {
+        if filtered {
             return invalid();
         }
         for member in parts {
@@ -174,6 +183,28 @@ pub(super) fn follow(
     if let ProgressionSubject::Record { record_key } = &link.subject {
         return show_grants(service, f, token, options.offset, &link, record_key);
     }
+    show_options(service, options, f, token, &link, None)
+}
+
+fn invalid_visit(f: &Followup<'_>) -> Result<ExitCode, String> {
+    report_app_error(
+        AppError::new(
+            AppErrorCode::InvalidRequest,
+            "Use a current spell visit from this record’s overview.",
+        ),
+        f.json,
+    )
+}
+
+fn show_options(
+    service: &AtlasAppService,
+    options: &ProgressionOptions,
+    f: &Followup<'_>,
+    token: &str,
+    link: &ProgressionLinkView,
+    path: Option<&atlas_app_model::ProgressionPathContextView>,
+) -> Result<ExitCode, String> {
+    let invalid = || invalid_visit(f);
     let (ProgressionSubject::Requirement { key } | ProgressionSubject::Choice { key }) =
         &link.subject
     else {
@@ -248,7 +279,7 @@ pub(super) fn follow(
         Some(args)
     });
     let follow_member = |entry: &atlas_app_model::ProgressionAccessEntryView| {
-        if !base.starts_with("v2/") {
+        if !token.starts_with("v2/") {
             return None;
         }
         continuation(f.key, entry)?;
@@ -259,6 +290,9 @@ pub(super) fn follow(
     if f.json {
         let mut value = json!(response);
         value["offer"] = json!(link);
+        if let Some(path) = path {
+            inputs::present(path, f, Some(&mut value));
+        }
         if let Some(page) = page {
             let field = if options.offset.is_some() {
                 "page"
@@ -278,6 +312,9 @@ pub(super) fn follow(
         write_json_data(value)?;
     } else {
         println!("{}", link.title);
+        if let Some(label) = path.and_then(|p| p.label.as_deref()) {
+            line(2, label);
+        }
         for note in &link.qualifications {
             line(2, note)
         }
@@ -339,6 +376,21 @@ fn show_grants(
         ControlFlow::Continue(v) => v,
         ControlFlow::Break(exit) => return Ok(exit),
     };
+    let mut output = f.json.then_some(Value::Null);
+    present_record(&view, f, token, Some(link), output.as_mut())?;
+    if let Some(value) = output {
+        write_json_data(value)?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn present_record<'a>(
+    view: &'a ProgressionView,
+    f: &Followup<'_>,
+    token: &str,
+    offer: Option<&ProgressionLinkView>,
+    output: Option<&mut Value>,
+) -> Result<&'a ProgressionGraphPageView, String> {
     let ProgressionResult::Graph {
         page, direction, ..
     } = &view.result
@@ -350,33 +402,34 @@ fn show_grants(
         command.extend([format!("--offset={offset}"), "--".into(), f.key.into()]);
         Some(command)
     });
-    if f.json {
-        let mut value = json!(view);
-        value["offer"] = json!(link);
-        remove_graph_metadata(&mut value);
-        super::super::navigation::bind_nested(&mut value, f.generation);
+    if let Some(value) = output {
+        *value = json!(view);
+        if let Some(link) = offer {
+            value["offer"] = json!(link);
+        }
+        remove_graph_metadata(value);
+        super::super::navigation::bind_nested(value, f.generation);
         if let Some(command) = more {
             value["next_args"] = json!(command)
         }
-        write_json_data(value)?;
     } else {
-        println!("{}", link.title);
+        println!("{}", offer.map_or(&view.record.title, |link| &link.title));
         connection_rows(
             page,
             *direction,
             usize::MAX,
             &Followup {
                 workspace: None,
-                key: record_key,
+                key: &view.record.navigation.record_key,
                 ..*f
             },
         );
-        if !has_connections(page) {
+        if offer.is_some() && !has_connections(page) {
             line(2, "No matching spells.");
         }
         if let Some(command) = more {
             println!("More options  {}", shell_command(&command))
         }
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(page)
 }

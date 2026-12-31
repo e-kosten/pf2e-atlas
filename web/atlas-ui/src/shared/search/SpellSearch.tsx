@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Button, Space, Typography } from "antd";
 import { CloseOutlined, InfoCircleOutlined } from "@ant-design/icons";
+import { classBranch, onAcquisition } from "../records/spellOffer";
 import { isPrimaryActivation } from "../../app/navigation";
 import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { FilterEditorPopover } from "../ui/pickers/FilterEditorPopover";
@@ -86,11 +87,9 @@ export function SpellSearchScopeChip({
   const provider = current?.source.provider.label;
   const choice = current?.source.choice;
   const spell = choice?.step?.spell;
-  const level = spell?.source.level ?? spell?.trigger?.level;
+  const level = spell?.scheduled_level;
   const rank = spell?.graph;
-  const onAcquisition =
-    spell?.source.effect.kind === "rule" &&
-    spell.source.effect.rule.trigger.kind === "acquisition";
+  const branch = !rank && spell?.tradition_branch && classBranch(spell);
   return (
     <Space.Compact
       size="small"
@@ -119,6 +118,7 @@ export function SpellSearchScopeChip({
             {current ? (
               <>
                 <strong>{provider}</strong>
+                {branch && <div>{branch}</div>}
                 {rank ? (
                   <div>
                     <div>{rank.label}</div>
@@ -126,7 +126,7 @@ export function SpellSearchScopeChip({
                   </div>
                 ) : level != null ? (
                   <div>Level {level}</div>
-                ) : onAcquisition ? (
+                ) : onAcquisition(spell) ? (
                   <div>When you gain this feature</div>
                 ) : null}
                 <div>{(rank?.details ?? choice?.qualifications)?.join(" ")}</div>

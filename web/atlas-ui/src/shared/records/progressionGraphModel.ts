@@ -877,8 +877,8 @@ export function linkItem(link: ProgressionLinkView): GraphItem {
       link.step?.spell?.graph?.label ??
       (link.step?.spell
         ? [
-            link.step.spell.source.level != null
-              ? "Level " + link.step.spell.source.level
+            link.step.spell.scheduled_level != null
+              ? "Level " + link.step.spell.scheduled_level
               : undefined,
             link.step.spell.summary,
           ]

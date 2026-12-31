@@ -21834,6 +21834,9 @@
           "spell_address": {
             "type": "string"
           },
+          "spell_input": {
+            "$ref": "#/components/schemas/ProgressionSpellInputView"
+          },
           "spell_pattern": {
             "type": "string"
           },
@@ -23760,6 +23763,63 @@
         ],
         "type": "object"
       },
+      "ProgressionSpellInputView": {
+        "description": "An earlier spell selected for this path only. Neither alternative creates\na named grant or changes the canonical spell list.",
+        "oneOf": [
+          {
+            "properties": {
+              "cast_as": {
+                "$ref": "#/components/schemas/SpellTradition"
+              },
+              "from": {
+                "$ref": "#/components/schemas/SpellTradition"
+              },
+              "kind": {
+                "enum": [
+                  "other_tradition"
+                ],
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "spell": {
+                "$ref": "#/components/schemas/RecordKey"
+              }
+            },
+            "required": [
+              "source",
+              "spell",
+              "from",
+              "cast_as",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ancestry_innate"
+                ],
+                "type": "string"
+              },
+              "source": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "spell": {
+                "$ref": "#/components/schemas/RecordKey"
+              }
+            },
+            "required": [
+              "source",
+              "spell",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "ProgressionStepView": {
         "properties": {
           "independent": {
@@ -24637,6 +24697,14 @@
           "domain"
         ],
         "type": "object"
+      },
+      "ProtectedSpellOrigin": {
+        "description": "Exclusions apply to an acquisition source, not every copy of a spell.",
+        "enum": [
+          "bloodline",
+          "link"
+        ],
+        "type": "string"
       },
       "PsiCantripRole": {
         "enum": [
@@ -32573,6 +32641,67 @@
           }
         ]
       },
+      "SpellAdmission": {
+        "description": "Consequence of a list selection, distinct from the borrowed source receipt.",
+        "oneOf": [
+          {
+            "properties": {
+              "class": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "kind": {
+                "enum": [
+                  "repertoire"
+                ],
+                "type": "string"
+              },
+              "level": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "class",
+              "level",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "already_granted"
+                ],
+                "type": "string"
+              },
+              "provider": {
+                "$ref": "#/components/schemas/RecordKey"
+              }
+            },
+            "required": [
+              "provider",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "unresolved"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "SpellAdvancement": {
         "properties": {
           "archetype": {
@@ -33547,6 +33676,31 @@
         ],
         "type": "object"
       },
+      "SpellDomain": {
+        "additionalProperties": false,
+        "description": "The initial and advanced spells share a domain. Source page IDs\nidentify entries in the Domains journal independently of their order.",
+        "properties": {
+          "advanced": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "initial": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "page": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "page",
+          "initial",
+          "advanced"
+        ],
+        "type": "object"
+      },
       "SpellDuration": {
         "oneOf": [
           {
@@ -33581,6 +33735,20 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "while_equipped"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "until_preparation"
                 ],
                 "type": "string"
@@ -33596,6 +33764,40 @@
               "kind": {
                 "enum": [
                   "one_cast"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "minutes"
+                ],
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "minutes",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "until_reuse_preparation_or_day"
                 ],
                 "type": "string"
               }
@@ -33806,6 +34008,156 @@
       },
       "SpellLimit": {
         "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "focus_access"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "on_death"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "curriculum_access"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "converted_focus"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "temporary_repertoire"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "heightened_grant"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "face": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "daily_roll"
+                ],
+                "type": "string"
+              },
+              "rolls": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "sides": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rolls",
+              "sides",
+              "face",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "daily": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "frequency_choice"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "daily",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "turn_replacement"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "properties": {
               "kind": {
@@ -34198,6 +34550,34 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "slot_free_choice"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "slot_free_alternative"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "accessible_focus_choice"
                 ],
                 "type": "string"
@@ -34280,6 +34660,196 @@
               }
             },
             "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "protected_repertoire"
+                ],
+                "type": "string"
+              },
+              "origin": {
+                "$ref": "#/components/schemas/ProtectedSpellOrigin"
+              }
+            },
+            "required": [
+              "origin",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "distinct_ranks"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "bloodline_gift_pool"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "conscious_mind_gift_pool"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "mystery_gift_pool"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "higher": {
+                "$ref": "#/components/schemas/SpellUse"
+              },
+              "kind": {
+                "enum": [
+                  "permanent_self_choice"
+                ],
+                "type": "string"
+              },
+              "lower": {
+                "$ref": "#/components/schemas/SpellUse"
+              }
+            },
+            "required": [
+              "lower",
+              "higher",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "daily": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "shared_innate_choice"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "daily",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "mythic_innate_choice"
+                ],
+                "type": "string"
+              },
+              "school_maximum": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "school_maximum",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "battle_font"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "replacement_slots"
+                ],
+                "type": "string"
+              },
+              "next_lower": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "next_lower",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "daily": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "signature_battle_form"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "daily",
               "kind"
             ],
             "type": "object"
@@ -34421,6 +34991,20 @@
               "kind": {
                 "enum": [
                   "successful_check_and_instruction"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "retry_after_level_gain"
                 ],
                 "type": "string"
               }
@@ -34676,6 +35260,64 @@
               }
             },
             "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "illusion_or_mental"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "hourly": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "pet_spell"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "hourly",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "daily": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "mental_not_known"
+                ],
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "daily",
+              "minutes",
               "kind"
             ],
             "type": "object"
@@ -35258,7 +35900,119 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "converted_focus_cantrip"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "free_learning"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "keepsake"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "prepared_replacement"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "slot_permission"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "signature_if_known"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "shared_eidolon_uses"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "domain_spell"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "alternate_domain"
                 ],
                 "type": "string"
               }
@@ -35342,6 +36096,37 @@
         ],
         "type": "object"
       },
+      "SpellOccurrence": {
+        "additionalProperties": false,
+        "description": "One permitted occurrence of a repeated selection. Later occurrences\nrequire the preceding answer from this same allowance.",
+        "properties": {
+          "exclude_previous": {
+            "type": "boolean"
+          },
+          "heighten_all_to": {
+            "description": "A new selection can also heighten earlier answers.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "minimum_level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ordinal": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ordinal",
+          "minimum_level",
+          "exclude_previous"
+        ],
+        "type": "object"
+      },
       "SpellOfferView": {
         "properties": {
           "access_qualification": {
@@ -35355,6 +36140,10 @@
             "$ref": "#/components/schemas/ReferenceFilterActionView"
           },
           "cadence": {
+            "type": "string"
+          },
+          "class_branch": {
+            "description": "Required class for a shared choice. A class can have several tradition branches.",
             "type": "string"
           },
           "condition": {
@@ -35382,6 +36171,12 @@
           "schedule_track": {
             "$ref": "#/components/schemas/CastingTrack",
             "description": "Only attach a class pick to the matching provider's verified table."
+          },
+          "scheduled_level": {
+            "description": "Provider-qualified schedule row. Source and trigger retain their original thresholds.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           },
           "series": {
             "description": "Stable within the projection. Only rank and quantity vary in scheduled rows.",
@@ -36191,6 +36986,26 @@
           },
           {
             "properties": {
+              "kind": {
+                "enum": [
+                  "half_level_minus"
+                ],
+                "type": "string"
+              },
+              "ranks": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ranks",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
               "first_level": {
                 "format": "int32",
                 "minimum": 0,
@@ -36549,6 +37364,34 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "follower"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ally"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "familiar"
                 ],
                 "type": "string"
@@ -36727,14 +37570,27 @@
         "additionalProperties": false,
         "description": "Semantic reference to one decision. Members supplied by a selected branch\nor sin share the parent's budget, even though each has its own witness.\nA consumer binds the actual occurrence if the provider is taken twice.",
         "properties": {
+          "admission": {
+            "$ref": "#/components/schemas/SpellAdmission"
+          },
           "amount": {
             "$ref": "#/components/schemas/SpellAmount"
+          },
+          "domain": {
+            "$ref": "#/components/schemas/SpellDomain"
           },
           "extension": {
             "$ref": "#/components/schemas/RecordKey"
           },
           "field": {
             "type": "string"
+          },
+          "occurrences": {
+            "description": "Only occurrences permitting this specific member, in order.",
+            "items": {
+              "$ref": "#/components/schemas/SpellOccurrence"
+            },
+            "type": "array"
           },
           "owner": {
             "$ref": "#/components/schemas/RecordKey"
@@ -36744,6 +37600,13 @@
           },
           "rank": {
             "$ref": "#/components/schemas/SpellRank"
+          },
+          "suppliers": {
+            "description": "Records supplying an indirect member. These witnesses do not create\nadditional picks or replace the provider's own decision identity.",
+            "items": {
+              "$ref": "#/components/schemas/RecordKey"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -36771,6 +37634,34 @@
               "kind": {
                 "enum": [
                   "acquisition"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "without_slot_casting"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "prior_slot_casting"
                 ],
                 "type": "string"
               }
@@ -36880,6 +37771,26 @@
           },
           {
             "properties": {
+              "days": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "retraining_days"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "days",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
               "kind": {
                 "enum": [
                   "attunement"
@@ -36969,6 +37880,36 @@
             "type": "object"
           }
         ]
+      },
+      "SpellUse": {
+        "additionalProperties": false,
+        "description": "A mutually exclusive use of the same spell. The printed duration applies\nwhen the selected option does not override it.",
+        "properties": {
+          "daily": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "minutes": {
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "rank": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rank",
+          "daily",
+          "minutes"
+        ],
+        "type": "object"
       },
       "StatModifierTypeView": {
         "enum": [
