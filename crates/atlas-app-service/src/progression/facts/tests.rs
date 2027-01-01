@@ -95,7 +95,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
                     "description":{"value":"<p>@UUID[Compendium.pf2e.spells-srd.Item.Atone]</p><p>@UUID[Compendium.pf2e.spells-srd.Item.Heal] or @UUID[Compendium.pf2e.spells-srd.Item.Harm]</p>"}}
             }),
         ),
-        // The ritual precedes the two eligible font spells in the source.
+        // The Atone ritual precedes the innate Heal and Harm references.
         (
             "spells-srd",
             json!({"_id":"7Fd4lxozd11MQ55N","type":"spell","name":"Atone","system":{"level":{"value":4},"ritual":{},"traits":{"value":[],"traditions":[]}}}),
