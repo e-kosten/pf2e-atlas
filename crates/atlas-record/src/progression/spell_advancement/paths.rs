@@ -637,7 +637,8 @@ impl SpellAdvancementPreparation {
                 continue;
             };
             let learning = self.declared_learning(key);
-            let path = &self.paths[key];
+            let missing_tier = || format!("Missing prepared spellcasting tier for {key}");
+            let path = self.paths.get(key).ok_or_else(missing_tier)?;
             let mut missing = None;
             for (step, slot) in
                 effects(&path.grants).filter(|(_, s)| matches!(s.effect, Effect::SpellSlot { .. }))
@@ -656,7 +657,7 @@ impl SpellAdvancementPreparation {
                     break;
                 }
             }
-            let path = self.paths.get_mut(key).expect("prepared tier");
+            let path = self.paths.get_mut(key).ok_or_else(missing_tier)?;
             if let Some(note) = missing {
                 path.unresolved.push(note);
             } else {

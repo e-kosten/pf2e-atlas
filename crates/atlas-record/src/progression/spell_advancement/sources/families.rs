@@ -241,14 +241,16 @@ fn prepared_feature(html: &Html, class: &str) -> Option<SourceRule> {
         references: Some(References::All),
         ..Default::default()
     };
-    let all: Vec<_> = html
+    fn spell_ids(text: &str) -> impl Iterator<Item = Option<&str>> {
+        text.split(SPELL)
+            .skip(1)
+            .map(|s| s.split_once(']').map(|(id, _)| id))
+    }
+    let all = html
         .root_element()
         .text()
-        .flat_map(|s| {
-            s.match_indices(SPELL)
-                .map(move |(i, _)| s[i..].split(']').next().unwrap())
-        })
-        .collect();
+        .flat_map(spell_ids)
+        .collect::<Option<Vec<_>>>()?;
     let (name, tradition) = match class {
         "druid" => {
             let spell = body(heading(html, &["Order Spell"])?);
@@ -266,11 +268,7 @@ fn prepared_feature(html: &Html, class: &str) -> Option<SourceRule> {
             }
             let section = format!("{} {}", conflux, body(studious));
             let suffix = all.len().checked_sub(4)?;
-            if !section
-                .match_indices(SPELL)
-                .map(|(i, _)| section[i..].split(']').next().unwrap())
-                .eq(all[suffix..].iter().copied())
-            {
+            if !spell_ids(&section).eq(all[suffix..].iter().copied().map(Some)) {
                 return None;
             }
             row.references = None;
@@ -400,12 +398,14 @@ pub(super) fn resolve(row: &mut SourceRule, links: &[RecordKey]) -> Result<(), S
 
 #[test]
 fn hybrid_study_ignores_examples_before_its_spell_sections() {
-    let html = Html::parse_fragment(&format!(
+    let text = format!(
         "<p>For example, {SPELL}example].</p>
          <p><strong>Conflux Spell</strong> {SPELL}focus]</p>
          <p><strong>Studious Spells</strong> 7th {SPELL}one], 11th {SPELL}two], 13th {SPELL}three]</p>"
-    ));
-    let source = prepared_feature(&html, "magus").unwrap();
+    );
+    let malformed = Html::parse_fragment(&text.replace("example]", "example"));
+    assert!(prepared_feature(&malformed, "magus").is_none());
+    let source = prepared_feature(&Html::parse_fragment(&text), "magus").unwrap();
     assert_eq!(source.positions, [2, 3, 4, 5]);
     assert_eq!(source.roles[0], Limit::Conflux);
     assert_eq!(source.roles[1..], [Limit::StudiousSpell; 3]);
