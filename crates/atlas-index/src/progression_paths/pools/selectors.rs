@@ -26,6 +26,7 @@ impl SqliteIndexReader {
             Scope {
                 pools: None,
                 records: None,
+                gift_target: None,
             },
         );
         let mut classes = false;

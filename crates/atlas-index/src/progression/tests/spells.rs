@@ -93,7 +93,7 @@ fn three_psychic_offers_do_not_import_the_class_roster() {
                 .unwrap();
             if page.grants.is_empty() {
                 assert_eq!((provider, offset), ("feats-srd:HkbP5zbN2meRiP7w", 1));
-                assert_eq!(page.entries.len(), 1);
+                assert_eq!(page.entries.len(), 2); // Initial pool and Refocus permission.
                 assert!(!page.has_more);
                 break;
             }

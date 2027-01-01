@@ -397,3 +397,16 @@ pub(super) fn resolve(row: &mut SourceRule, links: &[RecordKey]) -> Result<(), S
     }
     Ok(())
 }
+
+#[test]
+fn hybrid_study_ignores_examples_before_its_spell_sections() {
+    let html = Html::parse_fragment(&format!(
+        "<p>For example, {SPELL}example].</p>
+         <p><strong>Conflux Spell</strong> {SPELL}focus]</p>
+         <p><strong>Studious Spells</strong> 7th {SPELL}one], 11th {SPELL}two], 13th {SPELL}three]</p>"
+    ));
+    let source = prepared_feature(&html, "magus").unwrap();
+    assert_eq!(source.positions, [2, 3, 4, 5]);
+    assert_eq!(source.roles[0], Limit::Conflux);
+    assert_eq!(source.roles[1..], [Limit::StudiousSpell; 3]);
+}

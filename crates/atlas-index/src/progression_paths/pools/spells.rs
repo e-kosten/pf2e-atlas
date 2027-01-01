@@ -391,7 +391,7 @@ impl SqliteIndexReader {
         let spell = admitted_pack("s", "?1");
         let sql = format!("SELECT b.key,s.key,b.name,s.name,p.rank,o.grant_part,o.step_index,o.effect_index
              FROM progression_outcomes o JOIN records b ON b.record_id=o.owner_record_id
-             JOIN records s ON s.key=o.target_subject JOIN spell_projection p ON p.root_record_id=s.record_id AND p.actor_item_id IS NULL
+             JOIN records s ON s.key=o.target_subject JOIN spell_projection p ON p.root_record_id=s.record_id
              WHERE o.operation='spell_receipt' AND o.spell_benefit='repertoire'
              AND b.pack_id='classfeatures' AND {provider} AND {spell} ORDER BY b.name_lookup_key,b.key");
         self.count_statement();
@@ -593,7 +593,18 @@ impl Builder<'_> {
         let mut lists = Lists::default();
         let wanted = TRADITIONS
             .into_iter()
-            .filter(|&t| self.scope.wants(&PoolKey::Spells(t)))
+            .filter(|&t| {
+                // An off-list gift opens just the matching traditions. Use the
+                // admitted offers themselves so the probe and award cannot drift.
+                self.scope.wants(&PoolKey::Spells(t))
+                    || self.scope.gift_target.is_some_and(|key| {
+                        offers.get(&t).is_some_and(|paths| {
+                            paths.iter().any(|o| {
+                                o.spell.as_ref().is_some_and(|s| s.gifts.contains_key(key))
+                            })
+                        })
+                    })
+            })
             .collect::<Vec<_>>();
         for &tradition in &wanted {
             lists.request(tradition, SpellLimit::None);

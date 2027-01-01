@@ -557,7 +557,7 @@ fn record_vocabulary_includes_selected_labels_outside_the_matching_page() {
         "Record unavailable (actors:Missing)"
     );
     assert!(values.options[2].help.is_none());
-    for offset in 0..2 {
+    for (offset, expected) in values.options.iter().take(2).enumerate() {
         let FilterValueListView::Vocabulary { values: page, .. } = f
             .worker
             .discover_filter_values(
@@ -576,7 +576,7 @@ fn record_vocabulary_includes_selected_labels_outside_the_matching_page() {
         else {
             panic!("record page")
         };
-        assert_eq!(page.options[0].label, values.options[offset].label);
+        assert_eq!(page.options[0].label, expected.label);
     }
     // An alias of one twin must never make the other twin eligible.
     for (key, total) in [(selected, 1), ("items:RecordCase000001", 0)] {

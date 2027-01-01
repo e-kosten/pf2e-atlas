@@ -278,15 +278,31 @@ fn contributed_decisions_are_atomic_in_every_direction() {
                 .read_outcome_paths(Some(owner), None, offset, 1)
                 .unwrap();
             let more = page.has_more;
-            // The first-focus benefit is a separate outcome, never a second cantrip decision.
+            // The two focus rules share a display unit outside the cantrip decision.
             if page.grants.is_empty() {
                 assert_eq!((owner, offset), (&psi, 1));
                 assert!(!more);
-                assert!(
-                    matches!(&page.entries[..], [entry] if matches!(&entry.outcome,
-                    atlas_domain::Effect::Advancement(a) if matches!(a.as_ref(),atlas_domain::Advancement::Spell(s)
-                        if matches!(s.effect, atlas_domain::SpellAdvancementEffect::Rule { rule } if rule.change == atlas_domain::SpellChange::FocusPool))))
-                );
+                use atlas_domain::{
+                    Advancement, Effect, SpellAdvancementEffect, SpellChange, SpellTrigger,
+                };
+                let triggers = page
+                    .entries
+                    .iter()
+                    .map(|entry| {
+                        let Effect::Advancement(a) = &entry.outcome else {
+                            panic!("expected focus benefit")
+                        };
+                        let Advancement::Spell(s) = a.as_ref() else {
+                            panic!("expected spell")
+                        };
+                        let SpellAdvancementEffect::Rule { rule } = s.effect else {
+                            panic!("expected rule")
+                        };
+                        assert_eq!(rule.change, SpellChange::FocusPool);
+                        rule.trigger
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(triggers, [SpellTrigger::FirstFocus, SpellTrigger::Recovery]);
                 break;
             }
             assert_eq!(page.grants.len(), 1, "{owner}, offset {offset}");

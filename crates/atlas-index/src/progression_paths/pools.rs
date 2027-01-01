@@ -288,6 +288,7 @@ impl PoolCatalog {
 struct Scope<'a> {
     pools: Option<&'a BTreeSet<PoolKey>>,
     records: Option<&'a BTreeSet<RecordKey>>,
+    gift_target: Option<&'a RecordKey>,
 }
 impl Scope<'_> {
     fn wants(&self, key: &PoolKey) -> bool {
@@ -361,7 +362,7 @@ impl<'a> Builder<'a> {
         b.facets(false)?;
         b.decisions()?;
         b.selectors()?;
-        if b.scope.has(|k| matches!(k, PoolKey::Spells(_))) {
+        if b.scope.gift_target.is_some() || b.scope.has(|k| matches!(k, PoolKey::Spells(_))) {
             b.spells()?;
         }
         if b.scope.records.is_none() {
@@ -429,6 +430,7 @@ impl SqliteIndexReader {
             &packs,
             Scope {
                 pools: Some(&keys),
+                gift_target: None,
                 records: None,
             },
         );
@@ -510,6 +512,7 @@ impl SqliteIndexReader {
             Scope {
                 pools: None,
                 records: Some(records),
+                gift_target: None,
             },
         )
     }
@@ -521,6 +524,10 @@ impl SqliteIndexReader {
     ) -> Result<PoolCatalog, IndexError> {
         let Some(packs) = self.family_pack_policy()? else {
             return Ok(PoolCatalog::default());
+        };
+        let gift_target = match query {
+            PoolQuery::Record(key) if key.pack().as_str() == "spells-srd" => Some(key),
+            _ => None,
         };
         let wanted = match query {
             PoolQuery::All => None,
@@ -535,15 +542,12 @@ impl SqliteIndexReader {
                 let mut wanted = probe.offered;
                 if matches!(query, PoolQuery::Record(_)) {
                     wanted.extend(probe.memberships);
-                    if record.pack().as_str() == "spells-srd" {
-                        // A reverse probe must also consider a gift outside its printed list.
-                        // Membership is checked against admitted receipts in the same snapshot.
-                        if self.may_have_repertoire_gift(record)? {
-                            wanted.extend(spells::TRADITIONS.into_iter().map(PoolKey::Spells));
-                        }
-                    }
                 }
-                if wanted.is_empty() {
+                // Focus spells and rituals normally have no list membership.
+                // Avoid reading the full catalog unless a gift could add one.
+                if wanted.is_empty()
+                    && (gift_target.is_none() || !self.may_have_repertoire_gift(record)?)
+                {
                     return Ok(PoolCatalog::default());
                 }
                 Some(wanted)
@@ -555,6 +559,7 @@ impl SqliteIndexReader {
             &packs,
             Scope {
                 pools: wanted.as_ref(),
+                gift_target,
                 records: None,
             },
         )
