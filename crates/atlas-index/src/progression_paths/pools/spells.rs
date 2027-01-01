@@ -128,6 +128,10 @@ impl Lists {
         } else {
             "spell_projection s CROSS JOIN records r ON r.record_id=s.root_record_id".to_owned()
         };
+        // Each domain is a conjunction. Evaluate shared Search clauses once per
+        // spell, keeping nested alternatives (such as Fey gifts) intact.
+        let mut clauses = Vec::new();
+        let mut domains = Vec::new();
         let mut predicates = Vec::new();
         for (tradition, limit, _) in &self.0 {
             let mut predicate = spell_list_predicate(*tradition, None);
@@ -135,8 +139,24 @@ impl Lists {
                 atlas_record::progression::qualify_spell_pool(children, *limit);
             }
             let query = validate_query(&predicate).map_err(|e| IndexError::Invalid(e.message))?;
-            let filter = compile_node(query.predicate(), None, Some(reader), &mut params)?;
-            predicates.push(format!("({filter}) IS TRUE"));
+            let atlas_domain::QueryExpression::AllOf { children } = &query.predicate().expression
+            else {
+                return Err(IndexError::Invalid(
+                    "Expected a spell list conjunction".into(),
+                ));
+            };
+            let mut domain = Vec::with_capacity(children.len());
+            for child in children {
+                if let Some(index) = clauses.iter().position(|p| p == child) {
+                    domain.push(index);
+                } else {
+                    let filter = compile_node(child, None, Some(reader), &mut params)?;
+                    domain.push(clauses.len());
+                    clauses.push(child.clone());
+                    predicates.push(format!("({filter}) IS TRUE"));
+                }
+            }
+            domains.push(domain);
         }
         let columns = predicates.join(",");
         let kind = crate::query::root_kind::CLASSIFICATION_SQL;
@@ -145,9 +165,13 @@ impl Lists {
         reader.count_statement();
         let mut stmt = reader.native()?.prepare_cached(&sql)?;
         let mut rows = stmt.query(params_from_iter(params))?;
+        let mut matches = vec![false; clauses.len()];
         while let Some(row) = rows.next()? {
-            for (i, (_, _, list)) in self.0.iter_mut().enumerate() {
-                if !row.get::<_, bool>(4 + i)? {
+            for (i, matched) in matches.iter_mut().enumerate() {
+                *matched = row.get(4 + i)?;
+            }
+            for (domain, (_, _, list)) in domains.iter().zip(&mut self.0) {
+                if !domain.iter().all(|&i| matches[i]) {
                     continue;
                 }
                 let member = indexed_key(row.get(0)?)?;
