@@ -795,7 +795,7 @@ mod tests {
             "Item",
             json!({
                 "_id":"5Cm2TYHzoO2DbQNM","type":"feat","name":"Reanimator Dedication",
-                "system":{"category":"class",
+                "system":{"category":"class","level":{"value":2},
                     "description":{"value":"<p>@UUID[Compendium.pf2e.spells-srd.Item.Summon Undead]</p>"},
                     "prerequisites":{"value":[
                     {"value":"able to cast animate dead with a spell slot"}

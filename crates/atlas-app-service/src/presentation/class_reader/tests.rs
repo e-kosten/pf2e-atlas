@@ -181,7 +181,7 @@ fn a_changed_spell_feature_is_rejected_before_class_search() {
     assert!(
         error
             .to_string()
-            .contains("Spell source changed for Cleric Spellcasting"),
+            .contains("Spell source changed for classfeatures:AvNbdGSOTWNRgcxs"),
         "{error}"
     );
 }

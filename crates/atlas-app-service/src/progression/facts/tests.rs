@@ -92,8 +92,13 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             json!({
                 "_id":"XmvIQ4iJ2euOgLYb","type":"feat","name":"Mortal Herald Dedication",
                 "system":{"category":"class","level":{"value":12},"prerequisites":{"value":[{"value":"worshipper of a specific deity"},{"value":"master in Religion"}]},
-                    "description":{"value":"<p>@UUID[Compendium.pf2e.spells-srd.Item.Heal] or @UUID[Compendium.pf2e.spells-srd.Item.Harm]</p>"}}
+                    "description":{"value":"<p>@UUID[Compendium.pf2e.spells-srd.Item.Atone]</p><p>@UUID[Compendium.pf2e.spells-srd.Item.Heal] or @UUID[Compendium.pf2e.spells-srd.Item.Harm]</p>"}}
             }),
+        ),
+        // The ritual precedes the two eligible font spells in the source.
+        (
+            "spells-srd",
+            json!({"_id":"7Fd4lxozd11MQ55N","type":"spell","name":"Atone","system":{"level":{"value":4},"ritual":{},"traits":{"value":[],"traditions":[]}}}),
         ),
         (
             "spells-srd",
