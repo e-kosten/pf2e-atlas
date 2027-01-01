@@ -2,6 +2,7 @@
 use atlas_app_model::ProgressionAccessOccurrenceView as Occurrence;
 use atlas_domain::{
     DivineFont, PsiCantripRole, Receipt, ReceiptRole, SourceRecordSummary, SpellBenefit,
+    SpellDuration, SpellItemUse,
 };
 
 pub(super) fn group(
@@ -38,6 +39,7 @@ pub(super) fn group(
         Limit::MythicInnateChoice { school_maximum } => Some(format!(
             "Choose one · Once per day · Your chosen sin’s spells through rank {school_maximum} also qualify"
         )),
+        Limit::NewRituals { picks } => Some(format!("Learn {picks} new rituals")),
         Limit::SharedDailyChoice => Some("Once per day · Choose when casting".to_owned()),
         Limit::PreparedDailyChoice => Some("Choose one each day · Cast once".to_owned()),
         Limit::PreparedCantripChoice => Some("Choose one cantrip each day".to_owned()),
@@ -111,6 +113,21 @@ pub(super) fn describe(
         route.notes.extend(notes);
     }
 }
+
+fn item_requirement(condition: SpellItemUse) -> &'static str {
+    match condition {
+        SpellItemUse::Worn => "While wearing the item.",
+        SpellItemUse::WornOrBonded => "While you wear the mask or have it as your bonded item.",
+        SpellItemUse::Held => "While holding the item.",
+        SpellItemUse::Wielded => "While wielding the weapon.",
+        SpellItemUse::Resonant => "While the stone’s resonant power is active.",
+        SpellItemUse::Orbiting => "While the invested stone orbits you.",
+        SpellItemUse::PlayingInstrument => "While playing the instrument and honoring its bargain.",
+        SpellItemUse::Consultation => "Consult the text when you Learn a Spell.",
+        SpellItemUse::Preparation => "Use the grimoire during daily preparations.",
+    }
+}
+
 pub(crate) fn summary(
     receipt: &Receipt,
     target: Option<&SourceRecordSummary>,
@@ -134,8 +151,12 @@ pub(crate) fn summary(
     let label = match spell {
         SpellBenefit::Rule { rule } => {
             use atlas_domain::{SpellChange::*, SpellLimit::*, SpellRank::*};
-            if rule.duration == atlas_domain::SpellDuration::WhileEquipped {
-                notes.push("Only while equipped.".into());
+            match rule.duration {
+                SpellDuration::Item { condition } => notes.push(item_requirement(condition).into()),
+                SpellDuration::WithinTerritory => {
+                    notes.push("Within your claimed territory.".into())
+                }
+                _ => {}
             }
             if let (Casting, FrequencyChoice { daily }) = (rule.change, rule.limit) {
                 return Some((
@@ -144,6 +165,7 @@ pub(crate) fn summary(
                 ));
             }
             match rule.change {
+                Learned if matches!(rule.limit, NewRituals { .. }) => "Choose a ritual you haven’t learned".into(),
                 Book if rule.limit == StudiousSpell => "Add to your spellbook if missing".into(),
                 atlas_domain::SpellChange::Familiar => {
                     if rule.picks().is_some() {
@@ -161,6 +183,9 @@ pub(crate) fn summary(
                 Casting if rule.limit == Halcyon => "Rank-6 halcyon spell".into(),
                 Substitution if rule.limit == PreparedReplacement => {
                     "Replace a prepared spell of the same rank · 10 minutes".into()
+                }
+                Preparation if matches!(rule.duration, SpellDuration::Item { condition: SpellItemUse::WornOrBonded }) => {
+                    "Add to your prepared cantrips".into()
                 }
                 Preparation if rule.limit == SlotPermission => {
                     "Eligible for restricted preparation".into()
@@ -253,10 +278,21 @@ pub(crate) fn summary(
                     "Familiar casts Heal on you once per day · Two ranks below your highest slot"
                         .into()
                 }
-                Casting if rule.duration == atlas_domain::SpellDuration::WhileEquipped => {
-                    "Cast while equipped".into()
+                Casting if rule.duration.requires_item() => {
+                    if let Exact { rank } = rule.cast_rank {
+                        ranked(&mut notes, "Cast at will", rank)
+                    } else {
+                        "Cast at will".into()
+                    }
                 }
-                Casting => "Cast from the restricted slot without adding to your repertoire".into(),
+                Casting => match (rule.limit, rule.cast_rank) {
+                    (RestrictedCast, Exact { rank }) => ranked(&mut notes, "Cast with the associated spell", rank),
+                    _ => "Cast from the restricted slot without adding to your repertoire".into(),
+                },
+                Innate if rule.duration == SpellDuration::OneDay && rule.limit == SingleUse => {
+                    let tradition = rule.tradition().map_or("", |t| t.as_str());
+                    format!("Cast one {tradition} cantrip within the next day")
+                }
                 Innate => {
                     let tr = rule
                         .tradition()
@@ -269,7 +305,7 @@ pub(crate) fn summary(
                         PetSpell { hourly: false } => {
                             "choose one · Your pet only · Once per day".to_owned()
                         }
-                        AtWill | InnateChoice => "at will".to_owned(),
+                        AtWill | AtWillDamage { .. } | InnateChoice => "at will".to_owned(),
                         PerDay { count: 2 } => "twice per day".to_owned(),
                         PerDay { count } => format!("{count} times per day"),
                         PerWeek { count: 1 } => "once per week".to_owned(),
@@ -329,6 +365,10 @@ pub(crate) fn summary(
                         format!("{recipient}{tr}innate spell · {frequency}")
                     };
                     match rule.cast_rank {
+                        Arcana{base,master,legendary}=>{
+                            notes.push(format!("Rank {master} if you’re a master in Arcana, or rank {legendary} if you’re legendary."));
+                            ranked(&mut notes,&text,base)
+                        }
                         Exact { rank } => ranked(&mut notes, &text, rank),
                         HalfLevelMinus { ranks } => format!("{text} · Half your level rounded up, minus {ranks}"),
                         HalfLevelUp => format!("{text} · Heightens with level"),
@@ -401,17 +441,6 @@ pub(crate) fn summary(
             } else {
                 "Divine devotion spell".into()
             }
-        }
-        SpellBenefit::ArcaneInnateAtWill {
-            rank,
-            master_arcana,
-            legendary_arcana,
-        } => {
-            let label = ranked(&mut notes, "Arcane innate spell at will", rank);
-            notes.push(format!(
-                "Rank {master_arcana} if you’re a master in Arcana, or rank {legendary_arcana} if you’re legendary."
-            ));
-            label
         }
         SpellBenefit::Ritual => "Learn this ritual".into(),
         SpellBenefit::PsiCantrip { role } => {

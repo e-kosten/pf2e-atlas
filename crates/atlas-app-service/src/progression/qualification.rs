@@ -197,11 +197,7 @@ pub(super) fn project<'a, 'r>(
                 {
                     route.notes.push(format!("Available if {text}."));
                 }
-                let member_tradition = receipt.receipt.spell.and_then(|_| {
-                    atlas_record::progression::SpellAdvancementPreparation::member_tradition(
-                        &provider, &target,
-                    )
-                });
+                let member_tradition = receipt.proof.member_tradition;
                 if let Some(tradition) = member_tradition {
                     route.notes.push(format!("{tradition:?}"));
                 }
@@ -329,12 +325,15 @@ fn annotate_selections(
     }
 }
 
-pub(super) fn spell_heading(provider: &RecordKey) -> Option<String> {
+pub(super) fn spell_heading(
+    provider: &RecordKey,
+    selector: Option<&atlas_record::progression::SpellSelector>,
+) -> Option<String> {
     use atlas_domain::SpellChange::*;
-    if let Some(class) = spell_class(provider) {
+    if let Some(class) = spell_class(provider, selector.and_then(|s| s.class_name.as_deref())) {
         return Some(format!("{class} class spells"));
     }
-    let change = atlas_record::progression::SpellAdvancementPreparation::named_benefit(provider)?;
+    let change = selector?.benefit?;
     Some(
         match change {
             Innate => "Innate spells",
@@ -348,10 +347,10 @@ pub(super) fn spell_heading(provider: &RecordKey) -> Option<String> {
     )
 }
 
-pub(super) fn spell_class(provider: &RecordKey) -> Option<&'static str> {
+fn spell_class<'a>(provider: &RecordKey, prepared: Option<&'a str>) -> Option<&'a str> {
     atlas_record::progression::is_psychic_mind(provider)
         .then_some("Psychic")
-        .or_else(|| atlas_record::progression::SpellAdvancementPreparation::spell_class(provider))
+        .or(prepared)
 }
 
 fn award_view(
@@ -393,8 +392,7 @@ fn award_view(
             .as_ref()
             .and_then(|expr| predicate::description(expr, evaluation))
     };
-    let spell_selection =
-        atlas_record::progression::SpellAdvancementPreparation::selection(provider, receipt);
+    let spell_selection = award.proof.spell_selection.clone();
     let spell_budget = spell_selection
         .as_ref()
         .and_then(|s| super::steps::key(s.budget()).ok());
@@ -409,15 +407,14 @@ fn award_view(
                 atlas_domain::SpellPool::CurriculumAndSin => {
                     Some("Each allowance covers the school and your chosen sin together.".into())
                 }
-                _ => atlas_record::progression::SpellAdvancementPreparation::shared_terms(provider)
-                    .map(str::to_owned),
+                _ => award.proof.shared_terms.clone(),
             })
             .or_else(|| spells::series_note(receipt)),
         spell_selection,
         spell_budget,
         spell_class: receipt
             .spell
-            .and_then(|_| spell_class(provider))
+            .and_then(|_| spell_class(provider, award.proof.spell_class.as_deref()))
             .map(str::to_owned),
         receipt: receipt.clone(),
         timing: award.timing,

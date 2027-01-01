@@ -24,6 +24,46 @@ import {
 import { fieldFixture } from "../../test/fixtures";
 import type { QueryPredicate } from "../../generated/atlas";
 describe("typed builder translation", () => {
+  it("restores a v4 Record exception group at the list limit without changing case or polarity", () => {
+    const fields = [fieldFixture("record.key"), fieldFixture("rarity")];
+    const values = Array.from({ length: 128 }, (_, i) => "spells:CaseSensitive" + i);
+    const encoded = encodeFilterUrl({
+      kind: "all_of",
+      children: [
+        {
+          kind: "any_of",
+          children: [
+            { kind: "compare", field: "rarity", op: "eq", value: "common" },
+            { kind: "in", field: "record.key", values },
+          ],
+        },
+        {
+          kind: "not",
+          predicate: {
+            kind: "compare",
+            field: "record.key",
+            op: "eq",
+            value: "spells:casesensitive0",
+          },
+        },
+      ],
+    });
+    expect(encoded.startsWith("4.")).toBe(true);
+    const restored = decodeFilterUrl(encoded);
+    const query = predicateBuilder(restored, fields);
+    expect(builderPredicate(query, fields)).toEqual(restored);
+    query.rules.shift();
+    expect(builderPredicate(query, fields)).toMatchObject({
+      kind: "all_of",
+      children: [
+        {
+          kind: "not",
+          predicate: { field: "record.key", value: "spells:casesensitive0" },
+        },
+      ],
+    });
+  });
+
   it("restores atomic NOT as an excluded rule and keeps its toggle across edits", () => {
     const field = fieldFixture("kind");
     const predicate: QueryPredicate = {

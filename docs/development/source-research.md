@@ -272,7 +272,7 @@ The tier checks compare the slot ranks, source, tradition guard and linked
 page evidence for each schedule. A passing check only reconciles declared
 cases. Review `future_lead` entries separately before claiming coverage.
 
-Check [spell declarations](../../crates/atlas-record/src/progression/spell_advancement/sources.json)
+Check [spell terms](../../crates/atlas-record/src/progression/spell_terms.toml)
 against both the provider and any supplying record or journal. Catharsis
 Emotion supplies the prompt. The Archetypes journal supplies two spells
 for each answer. Verify the ordinary and focus spells separately. For

@@ -301,12 +301,11 @@ impl AtlasAppService {
                 (QueryFacetOutcome::Unavailable { .. }, Some(selected_values)) => {
                     // Vocabulary is independent of the expression and connection.
                     // Keep the saved-list boundary in this same admitted session.
-                    let keys =
-                        if context.connection_scope.is_some() && context.spell_offer.is_none() {
-                            scoped_list_keys(workspace, context.list_ref.as_deref())?
-                        } else {
-                            keys
-                        };
+                    let keys = if context.connection_scope.is_some() {
+                        scoped_list_keys(workspace, context.list_ref.as_deref())?
+                    } else {
+                        keys
+                    };
                     let retrieval = workspace.retrieval_mut();
                     let values = retrieval.discover_filter_vocabulary(SearchVocabulary {
                         field: &field_id,
@@ -447,7 +446,6 @@ fn editor_values(
         .collect())
 }
 struct DiscoveryContext {
-    spell_offer: Option<atlas_app_model::SpellSearchScope>,
     list_ref: Option<String>,
     filter: Option<QueryPredicate>,
     text: Option<String>,
@@ -464,17 +462,11 @@ impl DiscoveryContext {
     ) -> AppServiceResult<(Option<Vec<RecordKey>>, String)> {
         let generation =
             check_generation(workspace.retrieval(), self.expected_generation.as_deref())?;
-        let mut keys = discovery_keys(
+        let keys = discovery_keys(
             workspace,
             self.list_ref.as_deref(),
             self.connection_scope.as_ref(),
         )?;
-        if let Some(offer) = crate::progression::spell_search::resolve(
-            workspace.retrieval(),
-            self.spell_offer.as_ref(),
-        )? {
-            crate::connection_scope::intersect(&mut keys, offer.keys());
-        }
         Ok((keys, generation))
     }
 
@@ -501,7 +493,6 @@ fn context_parts(context: FilterDiscoveryContext) -> AppServiceResult<DiscoveryC
         FilterDiscoveryContext::SavedList { list_ref, .. } => Some(list_ref.clone()),
     };
     let (FilterDiscoveryContext::Filtered {
-        spell_offer,
         filter,
         text,
         search_profile,
@@ -510,7 +501,6 @@ fn context_parts(context: FilterDiscoveryContext) -> AppServiceResult<DiscoveryC
         connection_scope,
     }
     | FilterDiscoveryContext::SavedList {
-        spell_offer,
         filter,
         text,
         search_profile,
@@ -525,7 +515,6 @@ fn context_parts(context: FilterDiscoveryContext) -> AppServiceResult<DiscoveryC
         ));
     }
     Ok(DiscoveryContext {
-        spell_offer,
         list_ref,
         filter,
         text,
@@ -650,7 +639,6 @@ mod tests {
     #[test]
     fn explicit_discovery_scope_requires_text_and_legacy_browse_keeps_all() {
         let context = |text, search_content| FilterDiscoveryContext::Filtered {
-            spell_offer: None,
             connection_scope: None,
             search_content,
             search_profile: None,
@@ -719,7 +707,6 @@ mod tests {
                 .worker
                 .search_page(
                     SearchResultsRequest {
-                        spell_offer: None,
                         include_journal_pages: None,
                         include_summary_definitions: true,
                         result_detail: atlas_app_model::SearchResultDetail::Evidence,
@@ -747,7 +734,6 @@ mod tests {
                 .discover_filter_counts(
                     DiscoverFilterCountsRequest {
                         context: FilterDiscoveryContext::Filtered {
-                            spell_offer: None,
                             connection_scope: None,
                             search_content: None,
                             search_profile: None,

@@ -73,6 +73,10 @@
   color: var(--selection-text);
   border-color: var(--selection-border);
 }
+.spell-exception {
+  display: block;
+  flex-basis: 100%;
+}
 .spell-browse {
   margin-block: var(--space-control);
 }
@@ -83,7 +87,7 @@
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
-.spell-browse a.ant-typography[href] {
+.spell-browse > a.ant-typography[href] {
   display: inline-flex;
   align-items: center;
   padding: var(--space-control) var(--space-group);
@@ -94,7 +98,7 @@
   font-weight: 600;
   text-decoration: none;
 }
-.spell-browse a.ant-typography:hover {
+.spell-browse > a.ant-typography:hover {
   background: var(--action-hover);
   text-decoration: underline;
 }

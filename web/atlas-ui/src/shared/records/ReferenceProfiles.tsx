@@ -9,6 +9,7 @@ import {
 } from "../../app/navigation";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { recordDestination, searchDestination } from "../../app/destinations";
+import { MAX_FILTER_URL_LENGTH } from "../filters/filterUrl";
 import {
   DEFAULT_SEARCH_STATE,
   searchStateQueryString,
@@ -294,12 +295,10 @@ const classBrowseSort: BrowseResultSort = {
 };
 
 export function ClassBrowseLink({
-  offer,
   predicate,
   children,
   onBrowse,
 }: {
-  offer?: import("../../generated/atlas").SpellSearchScope;
   predicate: QueryPredicate | null;
   onBrowse?: (trigger: HTMLElement) => void;
   children: ReactNode;
@@ -307,17 +306,21 @@ export function ClassBrowseLink({
   const contextual = useContextualReader();
   const profile = useSearchProfile();
   const router = useRouter();
-  const route = searchDestination({
-    query: searchStateQueryString(
-      {
-        ...DEFAULT_SEARCH_STATE,
-        spellOffer: offer,
-        filter: predicate,
-        sort: classBrowseSort,
-      },
-      profile.id ?? profile.pendingUrlProfile,
-    ),
-  });
+  const query = searchStateQueryString(
+    { ...DEFAULT_SEARCH_STATE, filter: predicate, sort: classBrowseSort },
+    profile.id ?? profile.pendingUrlProfile,
+  );
+  if (
+    !predicate ||
+    (new URLSearchParams(query).get("filter")?.length ?? 0) > MAX_FILTER_URL_LENGTH
+  )
+    return (
+      <span role="status">
+        Search can’t open this filter. Check the conditions here and look up individual
+        records.
+      </span>
+    );
+  const route = searchDestination({ query });
   return (
     <Typography.Link
       href={destinationHref(route, router)}

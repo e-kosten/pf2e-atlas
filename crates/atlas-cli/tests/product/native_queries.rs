@@ -202,7 +202,6 @@ fn query_capable_command_and_pool_report_missing_query_assets_from_runtime() {
     .unwrap();
     atlas_runtime::initialize_workspace(artifact.path()).unwrap();
     let request = |mode| atlas_app_model::SearchResultsRequest {
-        spell_offer: None,
         include_journal_pages: None,
         include_summary_definitions: true,
         result_detail: atlas_app_model::SearchResultDetail::Evidence,

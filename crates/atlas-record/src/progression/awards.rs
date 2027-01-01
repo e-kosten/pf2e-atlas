@@ -330,6 +330,14 @@ pub struct DeclarationProof {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReceiptEvidence {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell_selection: Option<atlas_domain::SpellSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub member_tradition: Option<atlas_domain::SpellTradition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_terms: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell_class: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) spell: Option<spells::SpellProof>,
     pub declaration: Option<DeclarationProof>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

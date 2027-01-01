@@ -12273,9 +12273,6 @@
           },
           "query": {
             "type": "string"
-          },
-          "spell_offer": {
-            "$ref": "#/components/schemas/SpellSearchScope"
           }
         },
         "required": [
@@ -14801,9 +14798,6 @@
                   }
                 ]
               },
-              "spell_offer": {
-                "$ref": "#/components/schemas/SpellSearchScope"
-              },
               "text": {
                 "type": [
                   "string",
@@ -14873,9 +14867,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "spell_offer": {
-                "$ref": "#/components/schemas/SpellSearchScope"
               },
               "text": {
                 "type": [
@@ -21744,9 +21735,9 @@
           "reverse_heading": {
             "$ref": "#/components/schemas/ProgressionOutcomeSection"
           },
-          "spell_branch": {
-            "description": "Alternative tradition of a single declared path, including capacity-only paths.",
-            "type": "string"
+          "spell_display": {
+            "$ref": "#/components/schemas/SpellDisplay",
+            "description": "Equivalence keys for composing a complete set of outgoing spell pages."
           },
           "spell_placement": {
             "$ref": "#/components/schemas/SpellPlacement",
@@ -21836,9 +21827,6 @@
           },
           "spell_input": {
             "$ref": "#/components/schemas/ProgressionSpellInputView"
-          },
-          "spell_pattern": {
-            "type": "string"
           },
           "spell_search": {
             "$ref": "#/components/schemas/ReferenceFilterActionView",
@@ -23886,6 +23874,10 @@
           },
           "spell": {
             "$ref": "#/components/schemas/SpellOfferView"
+          },
+          "spell_source": {
+            "description": "This decision supplies the next source of spells on a dependent path.",
+            "type": "boolean"
           },
           "via": {
             "$ref": "#/components/schemas/ProgressionRecordView",
@@ -30037,9 +30029,6 @@
           },
           "sort": {
             "$ref": "#/components/schemas/ResultSort"
-          },
-          "spell_offer": {
-            "$ref": "#/components/schemas/SpellSearchView"
           }
         },
         "required": [
@@ -30130,9 +30119,6 @@
                 "type": "null"
               }
             ]
-          },
-          "spell_offer": {
-            "$ref": "#/components/schemas/SpellSearchScope"
           }
         },
         "required": [
@@ -30444,9 +30430,6 @@
             },
             "maxItems": 100,
             "type": "array"
-          },
-          "spell_offer": {
-            "$ref": "#/components/schemas/SpellSearchScope"
           },
           "table_kind": {
             "$ref": "#/components/schemas/SearchTableKind"
@@ -32791,6 +32774,9 @@
               }
             ]
           },
+          "varies_by_tradition": {
+            "type": "boolean"
+          },
           "written": {
             "description": "The source passage that supports this effect or describes an unresolved schedule.",
             "type": "string"
@@ -32849,26 +32835,6 @@
             "required": [
               "count",
               "pool",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "count": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "kind": {
-                "enum": [
-                  "repertoire_cantrips"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "count",
               "kind"
             ],
             "type": "object"
@@ -32979,6 +32945,26 @@
             "type": "object"
           }
         ]
+      },
+      "SpellAlternativeView": {
+        "description": "One conditional alternative in an otherwise open choice.",
+        "properties": {
+          "qualification": {
+            "type": "string"
+          },
+          "record_key": {
+            "$ref": "#/components/schemas/RecordKey"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_key",
+          "title",
+          "qualification"
+        ],
+        "type": "object"
       },
       "SpellAmount": {
         "oneOf": [
@@ -33142,6 +33128,40 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "refill"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "temporary"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "permission"
                 ],
                 "type": "string"
@@ -33234,38 +33254,6 @@
             },
             "required": [
               "requires_font",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "arcane_innate_at_will"
-                ],
-                "type": "string"
-              },
-              "legendary_arcana": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "master_arcana": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "rank": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "rank",
-              "master_arcana",
-              "legendary_arcana",
               "kind"
             ],
             "type": "object"
@@ -33644,6 +33632,28 @@
         ],
         "type": "object"
       },
+      "SpellDisplay": {
+        "properties": {
+          "alternative": {
+            "description": "Equivalent across alternative traditions only. Repeated effects within\none tradition remain separate occurrences.",
+            "type": "string"
+          },
+          "context": {
+            "description": "Same reading destination and qualifications within this visit.",
+            "type": "string"
+          },
+          "schedule": {
+            "type": "string"
+          },
+          "search": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "context"
+        ],
+        "type": "object"
+      },
       "SpellDomain": {
         "additionalProperties": false,
         "description": "The initial and advanced spells share a domain. Source page IDs\nidentify entries in the Domains journal independently of their order.",
@@ -33701,9 +33711,97 @@
           },
           {
             "properties": {
+              "condition": {
+                "$ref": "#/components/schemas/SpellItemUse"
+              },
               "kind": {
                 "enum": [
-                  "while_equipped"
+                  "item"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "condition",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "within_territory"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "until_end_of_turn"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "until_next_turn"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "until_end_of_next_turn"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "until_restored"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "one_day"
                 ],
                 "type": "string"
               }
@@ -33973,6 +34071,21 @@
           "provider"
         ],
         "type": "object"
+      },
+      "SpellItemUse": {
+        "description": "The condition on the item-supplied permission. A spell learned with\nan item's help has its own lifetime, independent of this permission.",
+        "enum": [
+          "worn",
+          "worn_or_bonded",
+          "held",
+          "wielded",
+          "resonant",
+          "orbiting",
+          "playing_instrument",
+          "consultation",
+          "preparation"
+        ],
+        "type": "string"
       },
       "SpellLimit": {
         "oneOf": [
@@ -34262,6 +34375,62 @@
               }
             },
             "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "deals_damage": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "at_will_damage"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "deals_damage",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "new_rituals"
+                ],
+                "type": "string"
+              },
+              "picks": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "picks",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "class_grant": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "replaced_spell"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "class_grant",
               "kind"
             ],
             "type": "object"
@@ -34966,6 +35135,48 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "refocus_with_bond"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "refocus_after_spending"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "daily_refill"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "focus_cost"
                 ],
                 "type": "string"
@@ -35140,6 +35351,26 @@
             "required": [
               "maximum",
               "primary_only",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "focus_by_spells"
+                ],
+                "type": "string"
+              },
+              "maximum": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "maximum",
               "kind"
             ],
             "type": "object"
@@ -35415,20 +35646,6 @@
               "kind": {
                 "enum": [
                   "innate_choice"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "coven_choice"
                 ],
                 "type": "string"
               }
@@ -36245,6 +36462,12 @@
             "minimum": 0,
             "type": "integer"
           },
+          "exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/SpellAlternativeView"
+            },
+            "type": "array"
+          },
           "graph": {
             "$ref": "#/components/schemas/SpellGraphRankView",
             "description": "Graph-only grouping of a checked spell choice, without consuming picks."
@@ -36282,6 +36505,9 @@
             "type": "integer"
           },
           "summary": {
+            "type": "string"
+          },
+          "supplier_address": {
             "type": "string"
           },
           "tradition_branch": {
@@ -37116,6 +37342,38 @@
         "oneOf": [
           {
             "properties": {
+              "base": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "arcana"
+                ],
+                "type": "string"
+              },
+              "legendary": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "master": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "base",
+              "master",
+              "legendary",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
               "kind": {
                 "enum": [
                   "cantrip"
@@ -37733,71 +37991,6 @@
         ],
         "type": "object"
       },
-      "SpellSearchMember": {
-        "properties": {
-          "qualifications": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "record_key": {
-            "type": "string"
-          },
-          "visit_scope": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "record_key",
-          "visit_scope",
-          "qualifications"
-        ],
-        "type": "object"
-      },
-      "SpellSearchScope": {
-        "additionalProperties": false,
-        "properties": {
-          "artifact_generation": {
-            "type": "string"
-          },
-          "key": {
-            "type": "string"
-          },
-          "visit_scope": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "artifact_generation",
-          "key",
-          "visit_scope"
-        ],
-        "type": "object"
-      },
-      "SpellSearchView": {
-        "properties": {
-          "candidates": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "members": {
-            "items": {
-              "$ref": "#/components/schemas/SpellSearchMember"
-            },
-            "type": "array"
-          },
-          "source": {
-            "$ref": "#/components/schemas/ProgressionChoiceSourceView"
-          }
-        },
-        "required": [
-          "source",
-          "candidates",
-          "members"
-        ],
-        "type": "object"
-      },
       "SpellSelection": {
         "additionalProperties": false,
         "description": "Semantic reference to one decision. Members supplied by a selected branch\nor sin share the parent's budget, even though each has its own witness.\nA consumer binds the actual occurrence if the provider is taken twice.",
@@ -38220,9 +38413,6 @@
               "string",
               "null"
             ]
-          },
-          "spell_offer": {
-            "$ref": "#/components/schemas/SpellSearchScope"
           }
         },
         "type": "object"

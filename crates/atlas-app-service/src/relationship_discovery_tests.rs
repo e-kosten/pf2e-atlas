@@ -52,7 +52,6 @@ fn filtered(
     generation: &str,
 ) -> FilterDiscoveryContext {
     FilterDiscoveryContext::Filtered {
-        spell_offer: None,
         connection_scope: None,
         search_content: None,
         search_profile: None,
@@ -177,7 +176,6 @@ fn relationship_discovery_validates_scope_and_intersects_saved_list_keys() {
             })
             .unwrap();
         let context = FilterDiscoveryContext::SavedList {
-            spell_offer: None,
             connection_scope: None,
             search_content: None,
             search_profile: None,

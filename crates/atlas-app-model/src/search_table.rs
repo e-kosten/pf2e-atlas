@@ -22,13 +22,6 @@ pub enum SearchTableKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SearchTableRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::SpellSearchScope::present"
-    )]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub spell_offer: Option<crate::SpellSearchScope>,
     pub table_kind: SearchTableKind,
     #[cfg_attr(feature = "openapi", schema(max_items = 100))]
     pub record_keys: Vec<String>,

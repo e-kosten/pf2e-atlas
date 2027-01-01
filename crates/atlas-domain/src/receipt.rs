@@ -192,11 +192,6 @@ pub enum SpellBenefit {
         #[cfg_attr(feature = "openapi", schema(required))]
         requires_font: Option<crate::DivineFont>,
     },
-    ArcaneInnateAtWill {
-        rank: u8,
-        master_arcana: u8,
-        legendary_arcana: u8,
-    },
     Ritual,
     ClericList {
         rank: u8,

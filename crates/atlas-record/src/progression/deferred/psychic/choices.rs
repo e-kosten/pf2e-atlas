@@ -2,9 +2,10 @@
 //! with an additional exclusion. Parallel Breakthrough reads a different
 //! mind's written roster and has no dependency on the dedication.
 use super::{
-    Award, ContributionMember, FLAG, POOL, Pool, PsiCantripRole, PsiRoster, Psychic, RecordKey,
-    SpellBenefit, SpellReference, access, declaration, foundry_slug,
+    Award, ContributionMember, FLAG, POOL, Pool, PsiCantripRole, PsiRoster, RecordKey,
+    SpellBenefit, access, foundry_slug,
 };
+use crate::progression::awards::{ReceiptEvidence, spells::SpellProof};
 use atlas_domain::{
     ActivationCondition, Contributor, DeferredGrantScope, GuardTest, OutcomeTiming, OutcomeTrigger,
     PriorPrompt, Receipt, ReceiptLane, ReceiptRole,
@@ -17,15 +18,19 @@ pub(super) enum Decision {
     Parallel(usize),
 }
 
-pub(super) struct Offer {
-    pub source: &'static SpellReference,
+pub(super) struct Offer<'a> {
+    pub source: &'a str,
     pub kind: ContributionMember,
     field: String,
     prompt: Option<usize>,
 }
 
 impl Decision {
-    pub(super) fn entries(self, roster: &'static PsiRoster, pool: Option<&Pool>) -> Vec<Offer> {
+    pub(super) fn entries<'a>(
+        self,
+        roster: &'a PsiRoster,
+        pool: Option<&'a Pool>,
+    ) -> Vec<Offer<'a>> {
         if matches!(self, Self::Parallel(_)) {
             return roster
                 .standard
@@ -49,7 +54,7 @@ impl Decision {
                 !matches!(self, Self::First) || entry.kind == ContributionMember::Standard
             })
             .map(|entry| Offer {
-                source: entry.source,
+                source: &entry.source,
                 kind: entry.kind,
                 field: entry.field.clone(),
                 prompt: Some(pool.prompt),
@@ -57,7 +62,7 @@ impl Decision {
             .collect()
     }
 
-    pub(super) fn offer(self, mind: &RecordKey, entry: Offer) -> Award {
+    pub(super) fn offer(self, mind: &RecordKey, target: &RecordKey, entry: Offer<'_>) -> Award {
         use DeferredGrantScope::*;
         let (scope, selector, option, level) = match self {
             Self::First => (PsychicFirstCantrip, None, POOL, 2),
@@ -66,14 +71,22 @@ impl Decision {
         };
         Award {
             prompts: vec![],
-            condition: eligibility(scope, entry.kind, mind, entry.source),
-            proof: Default::default(),
+            condition: eligibility(scope, entry.kind, mind, &foundry_slug(entry.source)),
+            proof: ReceiptEvidence {
+                spell: Some(SpellProof::contributed(
+                    mind,
+                    target,
+                    benefit(entry.kind),
+                    foundry_slug(entry.source),
+                )),
+                ..Default::default()
+            },
             timing: OutcomeTiming {
                 trigger: OutcomeTrigger::Acquisition,
                 earliest_level: Some(level),
             },
             receipt: Receipt {
-                target: entry.source.target.clone(),
+                target: target.clone(),
                 field: decision_field(selector),
                 occurrence: None,
                 declaration: None,
@@ -119,7 +132,7 @@ fn eligibility(
     scope: DeferredGrantScope,
     kind: ContributionMember,
     mind: &RecordKey,
-    source: &SpellReference,
+    slug: &str,
 ) -> Option<ActivationCondition> {
     if scope != DeferredGrantScope::PsychicDedication || kind != ContributionMember::Standard {
         return None;
@@ -128,30 +141,24 @@ fn eligibility(
         ActivationCondition::Test(GuardTest::PriorSelection {
             providers: vec![mind.to_string()],
             flag: FLAG.into(),
-            value: foundry_slug(&source.name),
+            value: slug.to_owned(),
         }),
     )))
 }
 
-/// Check the stored binding against the reviewed roster and its own addresses.
+/// Check the stored binding against its prepared member proof and its own addresses.
 /// Publication replay independently verifies the rules at those addresses.
 pub(in crate::progression) fn valid_member(
+    proof: &SpellProof,
     input: &Contributor,
     receipt: &Receipt,
     condition: Option<&ActivationCondition>,
 ) -> bool {
     use DeferredGrantScope::*;
-    let (Some(Psychic::Mind { roster, .. }), Some(kind)) =
-        (declaration(&input.producer), input.member)
-    else {
+    let Some(kind) = input.member else {
         return false;
     };
-    let Some(reference) = (match kind {
-        ContributionMember::Standard => roster.standard.iter().find(|s| s.target == receipt.target),
-        ContributionMember::Surface => {
-            (roster.surface.target == receipt.target).then_some(&roster.surface)
-        }
-    }) else {
+    let Some(slug) = proof.member_slug(&input.producer, &receipt.target, benefit(kind)) else {
         return false;
     };
     let valid_input = match input.scope {
@@ -168,11 +175,7 @@ pub(in crate::progression) fn valid_member(
             input.option == POOL
                 && prior.owner == input.producer
                 && prior.flag == FLAG
-                && valid_addresses(
-                    &input.producer_field,
-                    &prior.field,
-                    roster.standard.len() + 1,
-                )
+                && valid_addresses(&input.producer_field, &prior.field, 3)
                 && if input.scope == PsychicFirstCantrip {
                     input.selector.is_none() && kind == ContributionMember::Standard
                 } else {
@@ -187,7 +190,7 @@ pub(in crate::progression) fn valid_member(
         && receipt.spell == Some(benefit(kind))
         && receipt.field == decision_field(input.selector)
         && receipt.occurrence.is_none()
-        && condition == eligibility(input.scope, kind, &input.producer, reference).as_ref()
+        && condition == eligibility(input.scope, kind, &input.producer, slug).as_ref()
 }
 
 fn valid_addresses(writer: &str, prompt: &str, count: usize) -> bool {

@@ -47,6 +47,7 @@ pub(super) fn field_label(path: &str, scope: Option<&str>) -> Result<&'static st
         (Some("defenses.resistances"), "value") => "Resistance Amount",
         (Some("spell.damage"), "type") => "Damage Type",
         (Some("spell.damage"), "kinds") => "Damage or Healing",
+        (_, atlas_domain::query::RECORD_KEY) => "Record",
         (_, "source.pack.id") => "Source Pack ID",
         (_, "source.pack.label") => "Source Pack",
         (_, "source.document_kind") => "Foundry document type",

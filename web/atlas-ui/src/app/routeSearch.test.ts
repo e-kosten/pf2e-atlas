@@ -27,6 +27,19 @@ const filter = encodeFilterUrl({
   values: ["spell"],
 });
 
+it.each(["search", "search_record"] as const)(
+  "rejects retired %s offers even with a usable partial filter",
+  (kind) => {
+    for (const search of [
+      { filter, offer: "old" },
+      { filter: "invalid", offer: "old" },
+      { filter, offer: "", similar: "trait:fire" },
+    ]) {
+      expect(() => canonicalRouteSearch(kind, search)).toThrow("spell offer");
+    }
+  },
+);
+
 it("preserves property associations on ordinary record URLs", () => {
   const route = recordDestination({
     recordKey: "abilities:darkvision",

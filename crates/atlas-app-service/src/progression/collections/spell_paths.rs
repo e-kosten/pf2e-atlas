@@ -1,19 +1,10 @@
-//! Resolve the same checked offer for Search and for the small set of
-//! connections shown in Progression. No client-provided membership lists.
+//! Named prerequisite paths for spell lists and checked choices.
 use super::*;
 use atlas_domain::{
     Advancement, CastingRequirement, NamedSpellAccess, SpellAdvancementEffect as Benefit,
     SpellChange,
 };
 use std::collections::BTreeMap;
-
-pub(crate) struct Resolved {
-    key: PoolKey,
-    route: Route,
-    source: Box<ProgressionChoiceSourceView>,
-    keys: BTreeSet<RecordKey>,
-    conditional: BTreeMap<RecordKey, String>,
-}
 
 fn active<'a>(visit: &Visit<'a>) -> AppServiceResult<&'a PoolOffer> {
     visit
@@ -23,78 +14,6 @@ fn active<'a>(visit: &Visit<'a>) -> AppServiceResult<&'a PoolOffer> {
                 && o.spell.as_ref().is_some_and(|s| s.is_selection())
         })
         .ok_or_else(invalid)
-}
-
-pub(crate) fn resolve(
-    retrieval: &atlas_search::AtlasRetrievalService,
-    scope: Option<&SpellSearchScope>,
-) -> AppServiceResult<Option<Resolved>> {
-    let Some(scope) = scope else { return Ok(None) };
-    if scope.artifact_generation != retrieval.artifact_generation()? || scope.key.len() > MAX_BYTES
-    {
-        return Err(AppServiceError::invalid_request(
-            "This spell choice is unavailable. Return to Progression and reopen the source.",
-        ));
-    }
-    let key = PoolKey::Spells(catalog::spell_tradition(&scope.key).ok_or_else(invalid)?);
-    if subject(&key)?
-        != (ProgressionSubject::Requirement {
-            key: scope.key.clone(),
-        })
-    {
-        return Err(invalid());
-    }
-    let reader = ChoiceProjection::focused(retrieval, None, false)?;
-    let route = Route::parse(&key, Some(&scope.visit_scope))?;
-    let (provider, _) = route.source.as_ref().ok_or_else(invalid)?;
-    if route.member.is_some() || route.group.is_some() || route.choice.is_some() {
-        return Err(invalid());
-    }
-    let pools = reader.progression_pools(&reader.catalog, PoolQuery::Provider(provider))?;
-    let visit = Visit::bind(&reader, &key, &pools, Some(&scope.visit_scope))?;
-    let offer = active(&visit)?;
-    let source = visit.chosen_source(&reader)?.ok_or_else(invalid)?;
-    Ok(Some(Resolved {
-        key: key.clone(),
-        route,
-        source,
-        keys: visit.members().clone(),
-        conditional: offer
-            .conditional_members
-            .iter()
-            .map(|k| (k.clone(), spells::restriction(offer, k)))
-            .collect(),
-    }))
-}
-impl Resolved {
-    pub(crate) fn keys(&self) -> Vec<RecordKey> {
-        self.keys.iter().cloned().collect()
-    }
-    pub(crate) fn contains(&self, key: &RecordKey) -> bool {
-        self.keys.contains(key)
-    }
-    pub(crate) fn view(self, rows: &[SearchResultRow]) -> AppServiceResult<SpellSearchView> {
-        let members = rows
-            .iter()
-            .map(|row| {
-                let record_key = row.record.record_key.clone();
-                let key = RecordKey::parse(&record_key).map_err(|_| invalid())?;
-                if !self.contains(&key) {
-                    return Err(invalid());
-                }
-                Ok(SpellSearchMember {
-                    visit_scope: encode(offers::MEMBER, &(&self.key, &self.route, &record_key))?,
-                    record_key,
-                    qualifications: self.conditional.get(&key).cloned().into_iter().collect(),
-                })
-            })
-            .collect::<AppServiceResult<_>>()?;
-        Ok(SpellSearchView {
-            source: self.source,
-            candidates: self.keys.len(),
-            members,
-        })
-    }
 }
 
 fn compatible(access: &Option<NamedSpellAccess>, change: SpellChange) -> bool {
@@ -229,7 +148,6 @@ pub(super) fn paths(
     };
     let change = match s.effect {
         Benefit::Rule { rule } => rule.change,
-        Benefit::RepertoireCantrips { .. } => SpellChange::Repertoire,
         _ => return Err(invalid()),
     };
     matches_page(reader, visit, offset, Scope::Offer(change), display)
@@ -242,6 +160,8 @@ fn dependents<'a>(
     keys: &BTreeSet<RecordKey>,
     mut apply: impl FnMut(&RecordKey, &RecordKey, &[ProgressionRequirementView]),
 ) -> AppServiceResult<page::SelectedPage<'a>> {
+    // Only direct dependents can prove a named prerequisite. Expanding
+    // elective spell offers cannot add an eligible dependent.
     let options = reader.build_options(keys)?;
     let neighbors = options
         .values()
@@ -334,9 +254,16 @@ fn matches_page(
     for row in &mut page.entries {
         row.member_offer = page.step.as_ref().map(|s| s.offer.clone());
         let key = RecordKey::parse(&row.navigation.record_key).map_err(|_| invalid())?;
-        if display != Display::Count {
-            ranks.insert(key.to_string(), printed[&key]);
+        row.option_count = Some(matches[&key].len());
+        for action in &mut row.actions {
+            action.option_count = row.option_count;
         }
+        // Graph's overview needs selectable members and counts, never the
+        // dependent destinations or their requirement trees.
+        if display == Display::Count {
+            continue;
+        }
+        ranks.insert(key.to_string(), printed[&key]);
         let mut links = vec![];
         for target in &matches[&key] {
             let requirements = selected.requirements(target).to_vec();
@@ -352,10 +279,6 @@ fn matches_page(
             });
         }
         links.sort_by(|a, b| a.title.cmp(&b.title));
-        row.option_count = Some(links.len());
-        for action in &mut row.actions {
-            action.option_count = row.option_count;
-        }
         targets.insert(key.to_string(), links);
     }
     Ok(ProgressionSubjectResult::SpellPaths {

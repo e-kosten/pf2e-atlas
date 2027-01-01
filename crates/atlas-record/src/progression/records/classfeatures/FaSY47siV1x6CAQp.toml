@@ -5,22 +5,13 @@ owner = "classfeatures:FaSY47siV1x6CAQp"
 kind = "mind"
 description = "67a1a86ac8ba4a1a1444ba26d8917267538c833d70ba2633c6fa76b7cd5b3cd7"
 
-[psychic.roster]
+# Pin the resolved identities of the printed name references.
+[psychic.identities]
+granted = "17f33bc2398771609d2ba8f3e8f88f8345941daf09d1ba98afd1c3eb41ed72c4"
 standard = [
-    { name = "Phase Bolt", target = "spells-srd:5gophZ4AOKW4VW27" },
-    { name = "Warp Step", target = "spells-srd:sX2g6WFSQPNW9jzx" },
+    "03eef02ebfa2c84ae5ef05c39ab8401323cc84c715c3c1c2ced1f5368cf6dc24",
+    "c5ce6ec3920b667eeed42dbb1024ad2ae4792312dc3a28510aa4b962f90e59f9",
 ]
-surface = { name = "Distortion Lens", target = "spells-srd:WOM9alxiTdp0HEVD" }
-deeper = { name = "Ghostly Shift", target = "spells-srd:JqHAxsMUZ4Mr5bTr" }
-deepest = { name = "Tesseract Tunnel", target = "spells-srd:Z1MoMTcgFQiCI90t" }
-repertoire = [
-    { name = "Thoughtful Gift", target = "spells-srd:qTr2oCgIXl703Whb" },
-    { name = "Enlarge", target = "spells-srd:wzctak6BxOW8xvFV" },
-    { name = "Rally Point", target = "spells-srd:98gJvb8Xtn8OLIY7" },
-    { name = "Translocate", target = "spells-srd:VlNcjmYyu95vOUe8" },
-    { name = "Strange Geometry", target = "spells-srd:m4Mc5XbdML92BKOE" },
-    { name = "Collective Transposition", target = "spells-srd:c3XygMbzrZMgV1y3" },
-    { name = "Momentary Recovery", target = "spells-srd:ggtZTxeyEnDYbt6f" },
-    { name = "Quandary", target = "spells-srd:Oj1PJBMQD9vuwCv7" },
-    { name = "Bilocation", target = "spells-srd:HHCgEEkeeShVQf8d" },
-]
+surface = "0f1bcdcd130eb571bb856f63e79e276d63f6fa9f638bc9a7557bb9adf35d3031"
+deeper = "07c2333d98bf08f8223fa37d29bf1521c1d2613681de265b8427b24e9982d64d"
+deepest = "8157d62b18a1e794048957fbfd418f0b6b35d552f8bd84c2dee04dadae39aea4"

@@ -436,14 +436,12 @@
   gap: 8px;
 }
 
-.spell-source,
 .relationship-filter {
   display: inline-flex;
   align-items: center;
   min-width: 0;
   max-width: 100%;
 }
-.spell-source__label,
 .relationship-filter__label {
   min-width: 0;
   overflow: hidden;
@@ -463,16 +461,13 @@
 .filter-panel .filter-controls__tools {
   flex-direction: column;
 }
-.spell-source,
 .relationship-filter {
   max-width: min(100%, 24rem);
 }
-.spell-source__info,
 .relationship-filter__edit {
   flex: 1;
   min-width: 0;
 }
-.filter-controls__scoped-selections,
 .filter-controls__selections,
 .filter-controls__common-selections {
   display: flex;
@@ -482,11 +477,6 @@
   min-width: 0;
   max-width: 100%;
 }
-.filter-controls__scoped-selections > .filter-controls__selections {
-  display: contents;
-}
-.filter-controls__scoped-selections[data-collapsed="true"]
-  > .filter-controls__selections,
 .filter-controls__selections:empty,
 .filter-controls__common-selections:empty,
 .filter-controls__selections:has(
@@ -544,9 +534,6 @@
     margin-block-start: var(--space-control);
   }
 
-  .filter-controls__scoped-selections {
-    padding-block-start: var(--space-control);
-  }
   .filter-controls__body {
     display: grid;
     grid-template-rows: 1fr;

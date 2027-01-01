@@ -814,9 +814,6 @@ pub struct ProgressionOutcomeView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub spell_address: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub spell_pattern: Option<String>,
     /// Editable browsing only. The spells matched by this predicate are not destinations.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -892,10 +889,28 @@ pub struct ProgressionOutcomePresentation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub spell_placement: Option<SpellPlacement>,
-    /// Alternative tradition of a single declared path, including capacity-only paths.
+    /// Equivalence keys for composing a complete set of outgoing spell pages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub spell_branch: Option<String>,
+    pub spell_display: Option<SpellDisplay>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellDisplay {
+    /// Same reading destination and qualifications within this visit.
+    pub context: String,
+    /// Equivalent across alternative traditions only. Repeated effects within
+    /// one tradition remain separate occurrences.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub alternative: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub schedule: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub search: Option<String>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1798,6 +1813,11 @@ pub struct SpellGraphRankView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpellOfferView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub supplier_address: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exceptions: Vec<SpellAlternativeView>,
     /// Provider-qualified schedule row. Source and trigger retain their original thresholds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -1859,6 +1879,9 @@ pub struct SpellOfferView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionStepView {
+    /// This decision supplies the next source of spells on a dependent path.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spell_source: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     // The router registers the shared offer once instead of traversing its rules for every link.
     #[cfg_attr(feature = "openapi", schema(no_recursion, nullable = false))]
@@ -2087,6 +2110,15 @@ pub struct SpellDependentView {
     pub title: String,
     pub navigation: RecordNavigationView,
     pub requirements: Vec<ProgressionRequirementView>,
+}
+
+/// One conditional alternative in an otherwise open choice.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpellAlternativeView {
+    pub record_key: atlas_domain::RecordKey,
+    pub title: String,
+    pub qualification: String,
 }
 
 #[cfg(test)]

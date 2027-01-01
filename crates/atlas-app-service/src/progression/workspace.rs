@@ -90,7 +90,7 @@ impl AtlasAppService {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
             if let ProgressionSubjectRead::TraditionSpellPaths { offset } = request.read {
                 let result =
-                    super::collections::spell_search::tradition(retrieval, &request, offset)?;
+                    super::collections::spell_paths::tradition(retrieval, &request, offset)?;
                 return Ok(ProgressionSubjectResponse {
                     visit_scope: None,
                     artifact_generation: generation,

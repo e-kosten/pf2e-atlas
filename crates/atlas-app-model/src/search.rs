@@ -14,13 +14,6 @@ pub enum RetrievalModeView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExactSearchRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::SpellSearchScope::present"
-    )]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub spell_offer: Option<crate::SpellSearchScope>,
     pub query: String,
     pub filter: Option<QueryPredicate>,
     pub expected_artifact_generation: Option<String>,
@@ -86,13 +79,6 @@ pub use atlas_domain::SearchResultDetail;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SearchResultsRequest {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::SpellSearchScope::present"
-    )]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub spell_offer: Option<crate::SpellSearchScope>,
     /// Include independently paginated journal page targets in submitted text Search.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub include_journal_pages: Option<bool>,
@@ -126,13 +112,6 @@ fn include_summary_definitions() -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StaticSearchContext {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "crate::SpellSearchScope::present"
-    )]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub spell_offer: Option<crate::SpellSearchScope>,
     pub filter: Option<QueryPredicate>,
     pub exclude_clause_id: Option<String>,
     #[serde(default)]
@@ -218,9 +197,6 @@ pub enum SearchModeSummary {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SearchResultsPage {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub spell_offer: Option<crate::SpellSearchView>,
     /// Effective post-ranking projection for this page.
     pub result_detail: SearchResultDetail,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -473,52 +449,4 @@ mod connection_contract_tests {
         .unwrap();
         assert_eq!(missing.parent, Box::new(context));
     }
-}
-
-// References a checked offer, never a client-computed list of members.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SpellSearchScope {
-    pub artifact_generation: String,
-    pub key: String,
-    pub visit_scope: String,
-}
-
-impl SpellSearchScope {
-    // Omitting the field requests ordinary Search. A malformed context must
-    // never silently turn a restricted query into a catalogue-wide search.
-    pub(crate) fn present<'de, D: serde::Deserializer<'de>>(
-        d: D,
-    ) -> Result<Option<Self>, D::Error> {
-        Self::deserialize(d).map(Some)
-    }
-}
-
-#[test]
-fn explicit_null_does_not_clear_an_offer() {
-    let mut request = serde_json::json!({"query":"Fireball"});
-    assert!(
-        serde_json::from_value::<ExactSearchRequest>(request.clone())
-            .unwrap()
-            .spell_offer
-            .is_none()
-    );
-    request["spell_offer"] = serde_json::Value::Null;
-    assert!(serde_json::from_value::<ExactSearchRequest>(request).is_err());
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SpellSearchView {
-    pub source: Box<crate::ProgressionChoiceSourceView>,
-    pub candidates: usize,
-    pub members: Vec<SpellSearchMember>,
-}
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SpellSearchMember {
-    pub record_key: String,
-    pub visit_scope: String,
-    pub qualifications: Vec<String>,
 }

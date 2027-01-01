@@ -281,12 +281,22 @@ pub(super) fn restrict(
     answers: &Answers,
     result: &mut Resolution,
 ) {
+    let prior = matches!(
+        reader.catalog.spell_dependency(owner),
+        Some(atlas_record::progression::SpellDependency::PriorSelection { .. })
+    );
     for route in reader
         .catalog
         .routes
         .iter_mut()
         .filter(|route| route.provider == *owner && route.decision.choice.is_none())
     {
+        if prior && route.decision.mode == Terms::Literal {
+            std::sync::Arc::make_mut(route)
+                .candidates
+                .retain(|key| !result.excluded.contains(key));
+            continue;
+        }
         if let Some(question) = questions.iter().find(|q| q.key == spells::ATTUNED)
             && route.decision.mode == Terms::Literal
         {

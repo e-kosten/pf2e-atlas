@@ -172,7 +172,7 @@ impl SourceRule {
         let mut guards = witnesses
             .iter()
             .filter_map(|key| {
-                let name = &source(key)?.name;
+                let name = self.names.get(key)?;
                 let selected = |by: &RecordKey, flag: &str, value: String| {
                     ActivationCondition::Test(GuardTest::PriorSelection {
                         providers: vec![by.to_string()],

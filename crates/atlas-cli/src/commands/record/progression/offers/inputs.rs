@@ -2,11 +2,10 @@
 //! one edit. Only the service can issue visit scopes or qualify member actions.
 use super::*;
 use atlas_app_model::{
-    ProgressionInputOperation as Op, ProgressionInputView, ProgressionPathContextView as Context,
-    ProgressionRequest,
+    ProgressionInputEdit, ProgressionInputOperation as Op, ProgressionInputView,
+    ProgressionPathContextView as Context, ProgressionRequest,
 };
 use atlas_app_service::{AppServiceError, AppServiceResult};
-use atlas_record::progression::SpellAdvancementPreparation;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -82,55 +81,19 @@ fn invalid() -> AppServiceError {
     AppServiceError::invalid_request("Use a current spell path from this record’s overview.")
 }
 
-fn applicable(f: &Followup<'_>) -> bool {
-    atlas_domain::RecordKey::parse(f.key)
-        .is_ok_and(|key| SpellAdvancementPreparation::dependency(&key).is_some())
-}
-
-fn read(
-    service: &AtlasAppService,
-    f: &Followup<'_>,
-    scope: Option<String>,
-    read: Read,
-) -> AppServiceResult<ResultView> {
-    Ok(service
-        .progression_subject(
-            ProgressionSubjectRequest {
-                key: f.key.into(),
-                artifact_generation: f.generation.into(),
-                visit_scope: scope,
-                read,
-            },
-            &ReadExecutionContext::uncancellable(),
-        )?
-        .result)
-}
-
-fn context(
-    service: &AtlasAppService,
-    f: &Followup<'_>,
-    scope: Option<String>,
-    edit: Option<ProgressionInputEdit>,
-) -> AppServiceResult<Box<Context>> {
-    let subject = ProgressionSubject::Record {
-        record_key: f.key.into(),
-    };
-    let ResultView::PathContext { context } =
-        read(service, f, scope, Read::PathContext { subject, edit })?
-    else {
-        return Err(invalid());
-    };
-    Ok(context)
-}
-
 pub(in crate::commands::record::progression) fn initial(
     service: &AtlasAppService,
     f: &Followup<'_>,
 ) -> AppServiceResult<Option<Box<Context>>> {
-    if !applicable(f) {
-        return Ok(None);
-    }
-    Ok(Some(context(service, f, None, None)?).filter(|c| !c.controls.is_empty()))
+    Ok(service
+        .progression_spell_path(
+            f.key.into(),
+            f.generation.into(),
+            vec![],
+            None,
+            &ReadExecutionContext::uncancellable(),
+        )?
+        .filter(|c| !c.controls.is_empty()))
 }
 
 fn replay(
@@ -153,18 +116,39 @@ fn replay(
     {
         return Err(invalid());
     }
-    let mut path = initial(service, f)?.ok_or_else(invalid)?;
-    for (input, operation, value) in edits {
-        path = context(
-            service,
-            f,
-            path.visit_scope,
-            Some(ProgressionInputEdit {
-                input,
-                operation,
-                value,
-            }),
-        )?;
+    // Only the last edit on a record action may change an existing
+    // selection. Everything else describes the currently selected values.
+    let selected = edits.len() - usize::from(matches!(destination, Destination::Record));
+    for (index, (input, operation, value)) in edits[..selected].iter().enumerate() {
+        if !matches!(operation, Op::Set | Op::Add)
+            || value.is_none()
+            || (*operation == Op::Set && edits[..index].iter().any(|(key, ..)| key == input))
+        {
+            return Err(invalid());
+        }
+    }
+    let input_page = match &destination {
+        Destination::Options(input) => Some((input.clone(), offset.ok_or_else(invalid)?)),
+        _ => None,
+    };
+    let path = service
+        .progression_spell_path(
+            f.key.into(),
+            f.generation.into(),
+            edits
+                .into_iter()
+                .map(|(input, operation, value)| ProgressionInputEdit {
+                    input,
+                    operation,
+                    value,
+                })
+                .collect(),
+            input_page,
+            &ReadExecutionContext::uncancellable(),
+        )?
+        .ok_or_else(invalid)?;
+    if !matches!(destination, Destination::Record) && !path.cleared.is_empty() {
+        return Err(invalid());
     }
     let record = |key: &str, scope, read| {
         service.record_progression(
@@ -179,30 +163,7 @@ fn replay(
         )
     };
     let (key, scope, connections) = match &destination {
-        Destination::Options(input) => {
-            let request = Read::InputOptions {
-                subject: path.target.clone(),
-                input: input.clone(),
-                query: String::new(),
-                offset: offset.ok_or_else(invalid)?,
-            };
-            let ResultView::InputOptions {
-                options,
-                next_offset,
-                ..
-            } = read(service, f, path.visit_scope.clone(), request)?
-            else {
-                return Err(invalid());
-            };
-            let control = path
-                .controls
-                .iter_mut()
-                .find(|c| c.key == *input)
-                .ok_or_else(invalid)?;
-            control.options = options;
-            control.next_offset = next_offset;
-            return Ok((path, Page::Options));
-        }
+        Destination::Options(_) => return Ok((path, Page::Options)),
         Destination::Member(member) => {
             let ProgressionResult::DirectOptions { page, .. } = record(
                 f.key,
@@ -213,13 +174,17 @@ fn replay(
             else {
                 return Err(invalid());
             };
-            let action = page
+            let mut entries = page
                 .entries
                 .iter()
-                .find(|e| e.navigation.record_key == *member)
-                .and_then(|e| continuation(f.key, e))
+                .filter(|e| e.navigation.record_key == *member);
+            let action = entries
+                .next()
+                .and_then(AtlasAppService::next_spell_action)
                 .ok_or_else(invalid)?;
-            if !matches!(action.subject, ProgressionSubject::Record { .. }) {
+            if entries.next().is_some()
+                || !matches!(action.subject, ProgressionSubject::Record { .. })
+            {
                 return Err(invalid());
             }
             (
@@ -249,25 +214,28 @@ fn replay(
         let ProgressionResult::Graph { page, .. } = view.result else {
             return Err(invalid());
         };
-        let link = page
+        let mut matches = page
             .decisions
             .ok_or_else(invalid)?
             .choices
             .into_iter()
-            .find(|link| spell_pool(link) && offer_id(link) == id)
-            .ok_or_else(invalid)?;
+            .filter(|link| spell_pool(link) && offer_id(link) == id);
+        let link = matches.next().ok_or_else(invalid)?;
+        if matches.next().is_some() {
+            return Err(invalid());
+        }
         return Ok((path, Page::Offer(Box::new(link))));
     }
     Ok((path, Page::Graph(Box::new(view))))
 }
 
-pub(super) fn follow(
+pub(in crate::commands::record::progression) fn follow(
     service: &AtlasAppService,
     f: &Followup<'_>,
     token: &str,
     options: &ProgressionOptions,
-    filtered: bool,
 ) -> Result<ExitCode, String> {
+    let filtered = options.spell_filters().next().is_some();
     let (path, view) =
         match app_result(replay(service, f, token, options.offset, filtered), f.json)? {
             ControlFlow::Continue(v) => v,
@@ -294,7 +262,7 @@ pub(super) fn follow(
             }
             if let Some(options) = &decisions.direct_options {
                 for (i, entry) in options.entries.iter().enumerate() {
-                    let Some(action) = continuation(f.key, entry) else {
+                    let Some(action) = AtlasAppService::next_spell_action(entry) else {
                         continue;
                     };
                     let ProgressionSubject::Record { record_key } = &action.subject else {

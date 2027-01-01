@@ -215,7 +215,6 @@ pub(crate) fn run_filters_values(o: FiltersValuesOptions) -> Result<ExitCode, St
     };
     let context = match o.list_ref {
         Some(list_ref) => atlas_app_model::FilterDiscoveryContext::SavedList {
-            spell_offer: None,
             connection_scope: None,
             search_content: None,
             list_ref,
@@ -225,7 +224,6 @@ pub(crate) fn run_filters_values(o: FiltersValuesOptions) -> Result<ExitCode, St
             expected_artifact_generation: resolved.generation,
         },
         None => atlas_app_model::FilterDiscoveryContext::Filtered {
-            spell_offer: None,
             connection_scope: None,
             search_content: None,
             filter: resolved.predicate,

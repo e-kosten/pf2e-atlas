@@ -208,6 +208,20 @@ fn resolve(
     edit: Option<&ProgressionInputEdit>,
     query: Option<(&str, &str, usize)>,
 ) -> AppServiceResult<Resolution> {
+    resolve_edits(
+        reader,
+        path,
+        edit.map(std::slice::from_ref).unwrap_or_default(),
+        query,
+    )
+}
+
+fn resolve_edits(
+    reader: &mut ChoiceProjection<'_>,
+    path: &mut Path,
+    edits: &[ProgressionInputEdit],
+    query: Option<(&str, &str, usize)>,
+) -> AppServiceResult<Resolution> {
     if !path.trace.is_empty() {
         if path.base.is_none() {
             inputs::spells::restore(reader, path)?;
@@ -221,29 +235,31 @@ fn resolve(
     }
     let mut result = Resolution::default();
     let Some(owner) = path.owner(reader, &mut result)? else {
-        if path.origin.is_some() || !path.answers.is_empty() || edit.is_some() || query.is_some() {
+        if path.origin.is_some() || !path.answers.is_empty() || !edits.is_empty() || query.is_some()
+        {
             return Err(invalid());
         }
         return Ok(result);
     };
     if let Some(result) = forward::picked(reader, path, &owner)? {
-        if edit.is_some() || query.is_some() {
+        if !edits.is_empty() || query.is_some() {
             return Err(invalid());
         }
         return Ok(result);
     }
-    let domains =
-        if !path.answers.is_empty() && matches!(path.target, ProgressionSubject::Record { .. }) {
-            reader.selection_domains(&owner)?
-        } else {
-            vec![]
-        };
+    let domains = if (!path.answers.is_empty() || edits.len() > 1)
+        && matches!(path.target, ProgressionSubject::Record { .. })
+    {
+        reader.selection_domains(&owner)?
+    } else {
+        vec![]
+    };
     let is_selector = |key: &str| {
         domains
             .iter()
             .any(|d| selector::role(&d.mechanism) == Some(key))
     };
-    if edit.is_some_and(|change| is_selector(&change.input)) {
+    if edits.iter().any(|change| is_selector(&change.input)) {
         return Err(invalid());
     }
     let receipts = if matches!(path.target, ProgressionSubject::Record { .. })
@@ -254,7 +270,7 @@ fn resolve(
         vec![]
     };
     let origin = contributions::origin(reader, path, &receipts)?;
-    let questions = inputs::questions(reader, &owner, &domains, &receipts, path)?;
+    let mut questions = inputs::questions(reader, &owner, &domains, &receipts, path)?;
     inputs::validate(&questions, &path.answers)?;
     // Negative and stage-only operands require an actual producer. A
     // copied manual exclusion is never evidence for a scoped result.
@@ -268,7 +284,12 @@ fn resolve(
             return Err(invalid());
         }
     }
-    if let Some(change) = edit {
+    for change in edits {
+        // Only the final edit may invalidate a dependent choice. Replaying
+        // current selections must never silently replace an earlier answer.
+        if !result.cleared.is_empty() {
+            return Err(invalid());
+        }
         inputs::apply(change, &questions, &mut path.answers)?;
         if origin
             .as_ref()
@@ -285,15 +306,15 @@ fn resolve(
                     .extend(picks.iter().map(|v| q.values[v].clone()));
             }
         }
-    }
-    let questions = if edit.is_some() {
         let revised = inputs::questions(reader, &owner, &domains, &receipts, path)?;
         inputs::reconcile(&questions, &revised, &mut path.answers, &mut result.cleared);
-        inputs::questions(reader, &owner, &domains, &receipts, path)?
-    } else {
-        questions
-    };
-    inputs::validate(&questions, &path.answers)?;
+        questions = if result.cleared.is_empty() {
+            revised
+        } else {
+            inputs::questions(reader, &owner, &domains, &receipts, path)?
+        };
+        inputs::validate(&questions, &path.answers)?;
+    }
     for question in &questions {
         if is_selector(&question.key) {
             continue;
@@ -535,6 +556,14 @@ pub(super) fn context(
     retrieval: &AtlasRetrievalService,
     request: &ProgressionSubjectRequest,
 ) -> AppServiceResult<Option<ProgressionSubjectResult>> {
+    read_context(retrieval, request, None)
+}
+
+pub(super) fn read_context(
+    retrieval: &AtlasRetrievalService,
+    request: &ProgressionSubjectRequest,
+    replay: Option<&[ProgressionInputEdit]>,
+) -> AppServiceResult<Option<ProgressionSubjectResult>> {
     use ProgressionSubjectRead as Read;
     let (target, edit, query) = match &request.read {
         Read::PathContext { subject, edit, .. } => (subject, edit.as_ref(), None),
@@ -587,6 +616,20 @@ pub(super) fn context(
         || request.key == BuildChoice::Ancestry.id()
         || matches!(target, ProgressionSubject::Pool { .. });
     let mut reader = ChoiceProjection::focused(retrieval, root.as_ref(), ancestry)?;
+    // A checked literal spell choice can have a local question even when
+    // the provider has no earlier spell selection in its prepared terms.
+    if replay.is_some()
+        && !root.as_ref().is_some_and(|key| {
+            reader.catalog.spell_dependency(key).is_some()
+                || reader.catalog.from_provider(key).any(|route| {
+                    route.decision.mode == Terms::Literal
+                        && !route.candidates.is_empty()
+                        && inputs::local_key(key, &route.decision).is_some()
+                })
+        })
+    {
+        return Ok(None);
+    }
     if let ProgressionSubject::Requirement { key } = target
         && collections::key(key)?.is_none()
     {
@@ -601,7 +644,7 @@ pub(super) fn context(
         }
     }
     let broad = if let Some(key) = &root
-        && (!path.answers.is_empty() || edit.is_some())
+        && (!path.answers.is_empty() || edit.is_some() || replay.is_some_and(|e| !e.is_empty()))
     {
         Some(choices::totals::count(&reader, key)?)
     } else {
@@ -614,14 +657,26 @@ pub(super) fn context(
     } else {
         (edit, None)
     };
-    let resolved = resolve(&mut reader, &mut path, input_edit, query)?;
+    let resolved = if let Some(edits) = replay {
+        resolve_edits(&mut reader, &mut path, edits, query)?
+    } else {
+        resolve(&mut reader, &mut path, input_edit, query)?
+    };
     if let Some((input, query, offset)) = query {
-        let view = resolved
-            .controls
-            .into_iter()
-            .find(|c| c.key == input)
-            .ok_or_else(invalid)?;
-        return Ok(Some(input_options(view, query, offset)));
+        // A CLI continuation also needs all of the prior answers to issue
+        // its next command. Keep the requested page in that same context.
+        if replay.is_some() {
+            if !resolved.controls.iter().any(|control| control.key == input) {
+                return Err(invalid());
+            }
+        } else {
+            let view = resolved
+                .controls
+                .into_iter()
+                .find(|c| c.key == input)
+                .ok_or_else(invalid)?;
+            return Ok(Some(input_options(view, query, offset)));
+        }
     }
     let mut context = ProgressionPathContextView {
         traced_member: None,

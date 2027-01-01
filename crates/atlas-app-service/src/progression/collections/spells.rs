@@ -1,6 +1,6 @@
 //! Conditions shared by spell-list selections and their incoming links.
 use super::*;
-pub(super) fn restriction(offer: &PoolOffer, member: &RecordKey) -> String {
+pub(in crate::progression) fn restriction(offer: &PoolOffer, member: &RecordKey) -> String {
     if let Some(spell) = &offer.spell
         && let Some(gifts) = spell.gifts.get(member)
         && let Advancement::Spell(source) = &spell.advancement
@@ -46,6 +46,14 @@ pub(super) fn restriction(offer: &PoolOffer, member: &RecordKey) -> String {
         && let Advancement::Spell(source) = &spell.advancement
         && let Benefit::Rule { rule } = source.effect
     {
+        if matches!(
+            rule.limit,
+            atlas_domain::SpellLimit::AtWillDamage {
+                deals_damage: false
+            }
+        ) {
+            return "Check that this cantrip causes no other direct harm. Non-common spells also require access.".into();
+        }
         match rule.pool {
             SpellPool::CommonOrAccess => return "Requires access to this spell.".into(),
             SpellPool::CommonOrAccessAndLearned => {
@@ -87,6 +95,31 @@ const NAME: &str = "spell_name";
 const RANK: &str = "spell_rank";
 const TRAIT: &str = "spell_trait";
 const RARITY: &str = "spell_rarity";
+
+/// A CLI narrowing applies to a freshly issued visit. Preserve prior answers
+/// and use the ordinary visit read to check all facet values in one pass.
+pub(in crate::progression) fn narrow(
+    request: &mut ProgressionSubjectRequest,
+    filters: Filters,
+) -> AppServiceResult<()> {
+    let Some(key @ PoolKey::Spells(_)) = super::key(&request.key)? else {
+        return Err(invalid());
+    };
+    let mut route = Route::parse(&key, request.visit_scope.as_deref())?;
+    if !matches!(
+        request.read,
+        ProgressionSubjectRead::ChoiceOverview { paths_only: false }
+            | ProgressionSubjectRead::ChoiceOptions { .. }
+    ) || !route.spells.is_empty()
+        || route.source.is_none() && route.group.is_none()
+    {
+        return Err(invalid());
+    }
+    route.member = None;
+    route.spells = filters;
+    request.visit_scope = route.scope(&key)?;
+    Ok(())
+}
 
 impl Visit<'_> {
     pub(super) fn edit_spell(
@@ -241,19 +274,11 @@ pub(in crate::progression) fn search_action(
                 rank,
             )
         }
-        Benefit::RepertoireCantrips { .. } => (true, false, SpellRank::Cantrip),
         _ => return None,
     };
     let mut children = atlas_record::progression::spell_choice_filters(*tradition, cantrip, common);
     if let Benefit::Rule { rule } = source.effect {
         atlas_record::progression::qualify_spell_pool(&mut children, rule.limit);
-        // The immutable offer includes named gifts outside this list.
-        // An editable native-list predicate would intersect that union away.
-        if rule.limit.includes_repertoire_gifts() {
-            children.retain(|child| !matches!(
-                &child.expression, QueryExpression::SetMatch { field, .. } if field == "spell.traditions"
-            ));
-        }
     }
     let cmp = |field: &str, op, value| {
         QueryPredicate::new(QueryExpression::Compare {
@@ -270,7 +295,50 @@ pub(in crate::progression) fn search_action(
         };
         children.push(cmp("spell.rank", op, QueryLiteral::Number(n.into())));
     }
-    for (key, value) in filters {
+    // Listed rank can differ from printed rank. The exact exceptions
+    // form their own branch, before refinements that apply to both.
+    let gifts: Vec<_> = spell
+        .gifts
+        .iter()
+        .filter(|(_, g)| g.iter().any(|gift| gift.off_list))
+        .map(|(key, _)| QueryLiteral::String(key.to_string()))
+        .collect();
+    if !gifts.is_empty() {
+        // The offer still selects non-focus spells (or cantrips). Keep Kind
+        // in the outer conjunction so normal Search tools see that scope.
+        let (mut shared, ordinary): (Vec<_>, Vec<_>) =
+            children
+                .into_iter()
+                .partition(|term| match &term.expression {
+                    QueryExpression::In { field, .. } => field == "kind",
+                    QueryExpression::Compare { field, .. } => field == "spell.focus",
+                    _ => false,
+                });
+        shared.push(QueryPredicate::new(QueryExpression::AnyOf {
+            children: vec![
+                QueryPredicate::new(QueryExpression::AllOf { children: ordinary }),
+                QueryPredicate::new(QueryExpression::In {
+                    field: atlas_domain::query::RECORD_KEY.into(),
+                    values: gifts,
+                }),
+            ],
+        }));
+        children = shared;
+    }
+    if !spell.excluded_packs.is_empty() {
+        children.push(QueryPredicate::new(QueryExpression::Not {
+            predicate: Box::new(QueryPredicate::new(QueryExpression::In {
+                field: "source.pack.id".into(),
+                values: spell
+                    .excluded_packs
+                    .iter()
+                    .cloned()
+                    .map(QueryLiteral::String)
+                    .collect(),
+            })),
+        }));
+    }
+    for (key, value) in filters.iter().filter(|_| !filters.contains_key(NAME)) {
         match key.as_str() {
             RANK => children.push(cmp(
                 "spell.rank",
@@ -290,8 +358,14 @@ pub(in crate::progression) fn search_action(
             _ => {}
         }
     }
+    let predicate = QueryPredicate::new(QueryExpression::AllOf { children });
+    atlas_search::validate_query(&predicate).ok()?;
     Some(ReferenceFilterActionView {
-        label: "Open in Search".into(),
-        predicate: QueryPredicate::new(QueryExpression::AllOf { children }),
+        label: if filters.contains_key(NAME) {
+            "Search all candidates".into()
+        } else {
+            "Open in Search".into()
+        },
+        predicate,
     })
 }

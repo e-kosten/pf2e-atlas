@@ -152,7 +152,7 @@ effect_operations! {
     spells {
         Spell::Rule { rule: SpellRule { change: Destination::Book, learned_rank: SpellRank::Cantrip, .. } } => "spellbook_cantrips",
         Spell::PrepareCantrips { .. } => "prepare_cantrips",
-        Spell::RepertoireCantrips { .. } | Spell::Rule { rule: SpellRule { change: Destination::Repertoire, learned_rank: SpellRank::Cantrip, .. } } => "repertoire_cantrips",
+        Spell::Rule { rule: SpellRule { change: Destination::Repertoire, learned_rank: SpellRank::Cantrip, .. } } => "repertoire_cantrips",
         Spell::RankAdditions { rule: atlas_domain::SpellRule { change: atlas_domain::SpellChange::Book, .. } } => "spellbook_additions",
         Spell::RankAdditions { rule: atlas_domain::SpellRule { change: atlas_domain::SpellChange::Repertoire, .. } } => "repertoire_additions",
         Spell::SpellSlot { .. } => "spell_slot",
@@ -174,7 +174,6 @@ fn spell_role(a: &Advancement) -> Option<String> {
         Advancement::Capability(_) => return None,
         Advancement::Spell(s) => match s.effect {
             Spell::Rule { rule } | Spell::RankAdditions { rule } => rule.change,
-            Spell::RepertoireCantrips { .. } => Repertoire,
             Spell::PrepareCantrips { .. } => Preparation,
             Spell::SpellSlot { .. } | Spell::SlotCapacity { .. } => Capacity,
             Spell::SignatureSpell { .. } => Signature,
@@ -194,7 +193,6 @@ fn receipt_role(r: &atlas_domain::Receipt) -> Option<String> {
         B::Repertoire { .. } => Repertoire,
         B::PsiCantrip { .. } | B::Devotion { .. } => Focus,
         B::Ritual => Learned,
-        B::ArcaneInnateAtWill { .. } => Innate,
     };
     change.name().map(str::to_owned)
 }

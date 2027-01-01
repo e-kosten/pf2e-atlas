@@ -137,6 +137,7 @@ pub(super) struct Options<'a> {
     pub browse_selections: bool,
     pub native_pools: bool,
     pub witnesses_only: bool,
+    pub skip_casting: bool,
 }
 
 pub(super) fn record_paths(
@@ -360,8 +361,9 @@ pub(super) fn record_paths(
     {
         let incoming = direction == ProgressionPathDirection::Incoming;
         // The scoped class List already receives its totals via ClassAdvancement.
-        // Unscoped Graph and CLI visits use this page, as do casting features.
-        if benefits && !incoming && offset == 0 && !options.witnesses_only {
+        // Graph inspectors show changes and paths without a full casting table.
+        if benefits && !incoming && offset == 0 && !options.witnesses_only && !options.skip_casting
+        {
             response.casting = crate::presentation::class_reader::casting::for_record(
                 retrieval,
                 key,
@@ -1004,27 +1006,16 @@ fn outcome_link(
         notes = vec![note];
         notes.extend(filter.and_then(|f| f.prior_spell_terms.clone()));
     }
-    let (spell_address, spell_pattern) = if let Effect::Advancement(effect) = &path.outcome
-        && let atlas_domain::Advancement::Spell(spell) = effect.as_ref()
+    let spell_address = if matches!(&path.outcome, Effect::Advancement(effect) if matches!(effect.as_ref(), atlas_domain::Advancement::Spell(_)))
     {
         let atlas_domain::EffectAddress(part, step, effect) = path.address;
-        (
-            Some(format!("{}/{part}/{step}/{effect}", path.record)),
-            Some(super::steps::key((
-                spell,
-                &path.condition,
-                &path.timing,
-                &selection,
-                &notes,
-            ))?),
-        )
+        Some(format!("{}/{part}/{step}/{effect}", path.record))
     } else {
-        (None, None)
+        None
     };
     let outcome = Box::new(atlas_app_model::ProgressionOutcomeView {
         spell_input,
         spell_address,
-        spell_pattern,
         spell_search: crate::presentation::class_reader::spell_search::cantrips(&path.outcome),
         inherited_from,
         grant_id: path
@@ -1264,7 +1255,12 @@ pub(super) fn section_headings(
                 .award
                 .as_ref()
                 .filter(|award| award.receipt.spell.is_some())
-                .and_then(|_| super::qualification::spell_heading(&record.key))
+                .and_then(|_| {
+                    super::qualification::spell_heading(
+                        &record.key,
+                        retrieval.spell_selector(&record.key).ok().flatten(),
+                    )
+                })
                 .or_else(|| dedication.then(|| "Granted by the dedication".to_owned())),
             _ => None,
         };

@@ -31,24 +31,7 @@ export const INVALID_RESULT_SORT = "Choose an order available for this search";
 export const INVALID_SIMILARITY_SETTINGS =
   "Invalid similarity settings in this search link";
 export type BrowseResultSort = Extract<ResultSort, { kind: "attributes" | "random" }>;
-type SpellOffer = import("../../generated/atlas").SpellSearchScope;
-export function encodeOffer({ key, visit_scope, artifact_generation }: SpellOffer) {
-  return JSON.stringify([key, visit_scope, artifact_generation]);
-}
-export function decodeOffer(value: string): SpellOffer {
-  if (value.length > 16384) throw new Error("Spell offer is too long");
-  const parts: unknown = JSON.parse(value);
-  if (
-    !Array.isArray(parts) ||
-    parts.length !== 3 ||
-    !parts.every((part) => typeof part === "string" && part.trim()) ||
-    JSON.stringify(parts) !== value
-  )
-    throw new Error("Invalid spell offer");
-  return { key: parts[0], visit_scope: parts[1], artifact_generation: parts[2] };
-}
 export type SearchFormState = {
-  spellOffer?: SpellOffer;
   sort?: ResultSort;
   ranking?: SearchRanking;
   similarity?: SimilarityOptions;
@@ -91,10 +74,7 @@ export function buildSearchRequest(
   if (state.filterError) throw new Error(state.filterError);
   if (state.similarSeed && state.query.trim()) throw new Error(SIMILAR_QUERY_CONFLICT);
   const page = { number, size: state.pageSize };
-  const sortRequest = {
-    spell_offer: state.spellOffer,
-    ...(state.sort ? { sort: state.sort } : {}),
-  };
+  const sortRequest = state.sort ? { sort: state.sort } : {};
   const seed = searchSeed(state);
   if (seed)
     return {
@@ -134,10 +114,7 @@ export function hasExecutableSearch(state: SearchFormState): boolean {
   return (
     !state.filterWasReset &&
     !state.filterError &&
-    (!!state.spellOffer ||
-      !!state.similarSeed ||
-      state.query.trim().length > 0 ||
-      state.filter !== null)
+    (!!state.similarSeed || state.query.trim().length > 0 || state.filter !== null)
   );
 }
 export function buildFilterDiscoveryContext(
@@ -149,7 +126,6 @@ export function buildFilterDiscoveryContext(
     search_profile,
     expected_artifact_generation,
     kind: "filtered",
-    spell_offer: state.spellOffer,
     filter: state.filter,
     text: state.query.trim() || null,
     ...(state.query.trim() ? { search_content: state.searchContent ?? "all" } : {}),
@@ -175,7 +151,6 @@ export function searchStateQueryString(
 ): string {
   const params = new URLSearchParams();
   if (search_profile != null) params.set("search_profile", search_profile);
-  if (state.spellOffer) params.set("offer", encodeOffer(state.spellOffer));
   if (state.ranking) params.set("ranking", state.ranking);
   encodeResultSort(params, state.sort);
   if (state.query) params.set("q", state.query);
@@ -229,21 +204,7 @@ export function decodeSearchStateFromParams(
     filter = null;
     filterWasReset = true;
   }
-  let spellOffer: SpellOffer | undefined;
-  if (surface === "search" && params.has("offer")) {
-    try {
-      if (params.getAll("offer").length !== 1) throw new Error();
-      spellOffer = decodeOffer(params.get("offer")!);
-    } catch {
-      return {
-        ...DEFAULT_SEARCH_STATE,
-        filterError:
-          "Unavailable spell offer. Return to Progression and reopen the choice.",
-      };
-    }
-  }
-  if (filterWasReset)
-    return { ...DEFAULT_SEARCH_STATE, spellOffer, filterWasReset: true };
+  if (filterWasReset) return { ...DEFAULT_SEARCH_STATE, filterWasReset: true };
   const ranking = params.get("ranking") ?? preferences.ranking;
   if (!filterError && ranking !== "rrf" && ranking !== "score")
     filterError = UNKNOWN_SEARCH_RANKING;
@@ -306,7 +267,6 @@ export function decodeSearchStateFromParams(
   filterError ??= sortError;
   return {
     ...DEFAULT_SEARCH_STATE,
-    ...(spellOffer ? { spellOffer } : {}),
     ranking: ranking === "rrf" ? "rrf" : "score",
     searchContent: rawContent === "core" ? "core" : "all",
     ...(sourceSections ? { sourceSections } : {}),

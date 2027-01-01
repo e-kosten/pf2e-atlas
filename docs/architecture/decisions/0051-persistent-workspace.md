@@ -249,6 +249,15 @@ without expanding a spell list into awards or interpreting grant bodies
 during filtering. A named curriculum member shares one pick budget with
 the other members of its rank. A branch can extend that budget's domain.
 
+Resolve curriculum sections and domain columns from ordered source
+references during preparation. Keep reviewed terms for rules the links
+cannot express. The grant holds the effect, and the existing selector
+header identifies dependencies. A later archetype slot can trigger learning
+from an earlier supplier. Preserve both effect addresses when composing
+that choice. A slot alone proves capacity. Rebuild the prepared generation
+when the interpretation changes so an older address cannot silently bind
+to another grant.
+
 Keep `SpellList` separate from `Spellcasting` even when both mention the
 same tradition. An innate cantrip, a repertoire increase and a slot benefit
 can all target a casting tradition without granting access to its list.

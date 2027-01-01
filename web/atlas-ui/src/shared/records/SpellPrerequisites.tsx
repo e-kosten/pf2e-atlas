@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Button } from "antd";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
-import type { SpellSearchScope, SpellDependentView } from "../../generated/atlas";
+import type { SpellPath } from "./SpellProgression";
+import type { SpellDependentView } from "../../generated/atlas";
 import {
   boundReferenceMeta,
   isArtifactGenerationChanged,
@@ -17,7 +18,7 @@ import { ProgressionListHeading, ProgressionListCount } from "./ProgressionListL
 import { useCompleteList } from "./progressionListReads";
 
 type Source = {
-  scope: SpellSearchScope | Omit<SpellSearchScope, "visit_scope">;
+  scope: SpellPath | Omit<SpellPath, "visit_scope">;
   label: string;
   previousLabel?: string;
   control?: ReactNode;

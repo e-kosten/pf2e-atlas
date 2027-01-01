@@ -5,7 +5,7 @@ use atlas_domain::{
     Advancement, Effect, SpellAdvancementEffect, SpellBenefit, SpellChange, SpellLimit,
     SpellSelection,
 };
-use atlas_record::progression::{SpellAdvancementPreparation, class_sources::ClassCastingEvidence};
+use atlas_record::progression::class_sources::ClassCastingEvidence;
 
 pub(super) fn annotate(
     reader: &ChoiceProjection<'_>,
@@ -54,7 +54,12 @@ pub(super) fn annotate(
     let budget = crate::progression::steps::key((&selection, &binding.scope))?;
     let earlier = reader
         .checked_progression_grants(prior, atlas_search::SourceRelationshipDirection::Outgoing)?;
-    let Some(class) = SpellAdvancementPreparation::selection_class(provider) else {
+    let Some(class) = reader
+        .catalog
+        .spells
+        .get(provider)
+        .and_then(|s| s.class.clone())
+    else {
         return Err(invalid());
     };
     let schedule = reader.class_schedule(&class)?;

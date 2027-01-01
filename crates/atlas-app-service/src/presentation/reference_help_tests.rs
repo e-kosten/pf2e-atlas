@@ -428,7 +428,6 @@ fn alternate_melee_and_spell_patch_traits_keep_labels_and_raw_identity() {
 
 fn list_request(filter: Option<atlas_domain::QueryPredicate>) -> SearchResultsRequest {
     SearchResultsRequest {
-        spell_offer: None,
         include_journal_pages: None,
         include_summary_definitions: true,
         result_detail: atlas_app_model::SearchResultDetail::Evidence,
@@ -638,7 +637,6 @@ fn browse_summary_keeps_canonical_trait_labels_and_rarity_fallback() {
             .worker
             .search_page(
                 SearchResultsRequest {
-                    spell_offer: None,
                     include_journal_pages: None,
                     include_summary_definitions: false,
                     ..list_request(None)
@@ -755,7 +753,6 @@ fn size_aliases_share_label_only_editor_metadata_and_value_transport() {
             DiscoverFilterValuesRequest::Contextual {
                 only_matching: false,
                 context: Box::new(FilterDiscoveryContext::Filtered {
-                    spell_offer: None,
                     connection_scope: None,
                     search_content: None,
                     search_profile: None,

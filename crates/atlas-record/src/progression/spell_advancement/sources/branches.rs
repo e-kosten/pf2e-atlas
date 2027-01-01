@@ -1,0 +1,93 @@
+//! A permanent choice may be made by more than one provider. Each
+//! provider must agree on the effect of every answer.
+use super::*;
+use crate::progression::RuleInputs;
+use atlas_foundry_model::{
+    RuleSource,
+    generated::{SourceFromSchemaChoiceSetSchemaChoices as Choices, StringOrNumberOrObject},
+};
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Prompt {
+    flag: String,
+    options: BTreeMap<String, SpellTradition>,
+}
+
+pub(super) fn prompt(rules: &RuleInputs<'_>, flag: &str) -> Option<Prompt> {
+    let mut prompts = rules.indexed().filter_map(|(_, rule)| match rule {
+        RuleSource::ChoiceSet(choice) if choice.roll_option.as_value()?.as_str() == flag => {
+            Some(choice)
+        }
+        _ => None,
+    });
+    let Choices::Array(entries) = prompts.next()?.choices.as_value()? else {
+        return None;
+    };
+    let mut options = BTreeMap::new();
+    for entry in entries {
+        let StringOrNumberOrObject::String(value) = entry.value.as_value()? else {
+            return None;
+        };
+        let tradition = match entry.label.as_value()?.strip_prefix("PF2E.Trait")? {
+            "Divine" => SpellTradition::Divine,
+            "Primal" => SpellTradition::Primal,
+            "Arcane" => SpellTradition::Arcane,
+            "Occult" => SpellTradition::Occult,
+            _ => return None,
+        };
+        if options.insert(value.clone(), tradition).is_some() {
+            return None;
+        }
+    }
+    (prompts.next().is_none() && options.len() > 1).then(|| Prompt {
+        flag: flag.into(),
+        options,
+    })
+}
+
+/// Only clauses in a reviewed, digest-checked source are considered. No
+/// member is inferred from the spell’s own (possibly multiple) traditions.
+pub(super) fn clauses(text: &str) -> Vec<String> {
+    let mut branches = Vec::new();
+    for clause in text.to_ascii_lowercase().split("if you're a ").skip(1) {
+        if let Some((name, body)) = clause.split_once(',') {
+            branches.extend(std::iter::repeat_n(
+                name.to_owned(),
+                body.matches("@uuid[compendium.pf2e.spells-srd.item.")
+                    .count(),
+            ));
+        }
+    }
+    branches
+}
+
+pub(super) fn bind(row: &mut SourceRule, prompts: &BTreeMap<RecordKey, Prompt>) -> bool {
+    let Some(prompt) = row.branch_providers.first().and_then(|k| prompts.get(k)) else {
+        return false;
+    };
+    if row.branch.as_ref() != Some(&prompt.flag)
+        || !row
+            .branch_providers
+            .iter()
+            .all(|k| prompts.get(k) == Some(prompt))
+        || row.spells.len() != row.branches.len()
+        || !prompt.options.keys().all(|v| row.branches.contains(v))
+        || row.requirement.is_some()
+        || !row.overrides.is_empty()
+    {
+        return false;
+    }
+    for (i, branch) in row.branches.iter().enumerate() {
+        let Some(&tradition) = prompt.options.get(branch) else {
+            return false;
+        };
+        row.overrides.push(MemberTerms {
+            position: i + 1,
+            level: None,
+            cast_rank: None,
+            requirement: None,
+            tradition: Some(tradition),
+        });
+    }
+    true
+}

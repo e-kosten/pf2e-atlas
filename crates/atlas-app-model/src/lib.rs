@@ -132,8 +132,9 @@ pub use progression::{
     ProgressionSourceNoteView, ProgressionSpellInputView, ProgressionStepView, ProgressionSubject,
     ProgressionSubjectRead, ProgressionSubjectRequest, ProgressionSubjectResponse,
     ProgressionSubjectResult, ProgressionSubjectView, ProgressionView, ProgressionWitnessView,
-    ProgressionWorkspaceHeaderView, RecordProgressionHintView, SpellDependentView,
-    SpellGraphRankView, SpellOfferView, SpellPathRank, SpellPlacement,
+    ProgressionWorkspaceHeaderView, RecordProgressionHintView, SpellAlternativeView,
+    SpellDependentView, SpellDisplay, SpellGraphRankView, SpellOfferView, SpellPathRank,
+    SpellPlacement,
 };
 mod definitions;
 mod traits;
@@ -330,5 +331,5 @@ pub use search::{
     SearchMatchSectionView, SearchModeSummary, SearchPageRequest, SearchPageView,
     SearchRecoveryAction, SearchRecoveryRequest, SearchRecoveryView, SearchResultDetail,
     SearchResultRow, SearchResultsPage, SearchResultsRequest, SearchWitnessView, SpellMatchView,
-    SpellSearchMember, SpellSearchScope, SpellSearchView, StaticSearchContext,
+    StaticSearchContext,
 };

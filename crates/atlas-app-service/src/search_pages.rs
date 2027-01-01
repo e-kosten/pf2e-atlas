@@ -84,11 +84,6 @@ impl AtlasAppService {
             let mut matches =
                 retrieval.resolve_search_name(&request.query, request.filter.as_ref())?;
             projection_execution.check()?;
-            if let Some(offer) =
-                crate::progression::spell_search::resolve(retrieval, request.spell_offer.as_ref())?
-            {
-                matches.retain(|hit| offer.contains(&hit.record.key));
-            }
             let total = matches.len();
             matches.sort_by_key(|hit| hit.match_kind == RecordResolutionMatchKind::Alias);
             let matches = matches
@@ -137,7 +132,6 @@ impl AtlasAppService {
             let expected = request.expected_artifact_generation.clone();
             let filter = filter.clone();
             let connection = request.connection_scope.clone();
-            let spell_offer = request.spell_offer.clone();
             let text = query.clone();
             let profile = request.search_profile.clone();
             let identity = self.with_retrieval(execution, move |r| {
@@ -145,17 +139,8 @@ impl AtlasAppService {
                     expected.as_deref(),
                     &r.artifact_generation()?,
                 )?;
-                crate::progression::spell_search::resolve(r, spell_offer.as_ref())?;
                 if let Some(connection) = connection {
                     crate::connection_scope::validate_connection_scope(r, &connection)?;
-                    for scope in std::iter::successors(Some(&connection), |s| {
-                        s.parent.connection_scope.as_deref()
-                    }) {
-                        crate::progression::spell_search::resolve(
-                            r,
-                            scope.parent.spell_offer.as_ref(),
-                        )?;
-                    }
                 }
                 if let Some(filter) = filter {
                     r.validate_filter(&filter)?;
@@ -193,14 +178,6 @@ impl AtlasAppService {
                 .as_ref()
                 .map(|scope| crate::connection_scope::resolve_connection_scope(workspace, scope))
                 .transpose()?;
-            let offer = crate::progression::spell_search::resolve(
-                workspace.retrieval(),
-                request.spell_offer.as_ref(),
-            )?;
-            let mut keys = connected.as_ref().and_then(|c| c.keys.clone());
-            if let Some(offer) = &offer {
-                crate::connection_scope::intersect(&mut keys, offer.keys());
-            }
             if let Some(prepared) = prepared {
                 workspace.retrieval_mut().bind_query(prepared)?;
             }
@@ -234,8 +211,9 @@ impl AtlasAppService {
                     result_detail.includes_evidence() && atlas_search::has_award_filter(filter)
                 })
                 .cloned();
-            let scope = keys
-                .as_deref()
+            let scope = connected
+                .as_ref()
+                .and_then(|scope| scope.keys.as_deref())
                 .map(RecordScope::Keys)
                 .unwrap_or(RecordScope::All);
             let cancelled = || projection_execution.check().is_err();
@@ -325,7 +303,7 @@ impl AtlasAppService {
                     search_content: _,
                 } => {
                     let exposure = crate::search_toolbar::journal_page_search(
-                        offer.is_none() && request.include_journal_pages == Some(true),
+                        request.include_journal_pages == Some(true),
                         filter.as_ref(),
                     );
                     let result = retrieval.search_text_with_journal_pages(
@@ -411,7 +389,6 @@ impl AtlasAppService {
                 )?;
             }
             Ok(SearchResultsPage {
-                spell_offer: offer.map(|o| o.view(&rows)).transpose()?,
                 result_detail,
                 connection_scope: connected.map(|scope| scope.view),
                 core_recipe: if matches!(mode, SearchModeSummary::TextSearch { .. })

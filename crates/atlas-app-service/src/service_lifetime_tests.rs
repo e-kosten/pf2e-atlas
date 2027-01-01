@@ -160,7 +160,6 @@ fn sole_gemma_manifest_resolves_omitted_requests_and_readiness_without_model_ass
     let page = service
         .search_page(
             atlas_app_model::SearchResultsRequest {
-                spell_offer: None,
                 include_journal_pages: None,
                 include_summary_definitions: true,
                 result_detail: atlas_app_model::SearchResultDetail::Evidence,
@@ -224,7 +223,6 @@ fn no_query_command_supports_lexical_search_and_explicitly_prohibits_query_infer
 
 fn text_request(mode: atlas_app_model::RetrievalModeView) -> atlas_app_model::SearchResultsRequest {
     atlas_app_model::SearchResultsRequest {
-        spell_offer: None,
         include_journal_pages: None,
         include_summary_definitions: true,
         result_detail: atlas_app_model::SearchResultDetail::Evidence,
@@ -402,7 +400,6 @@ fn publishing_while_inference_is_paused_invalidates_the_requested_generation() {
         if parent_only {
             request.connection_scope = Some(atlas_app_model::SearchConnectionScope {
                 parent: Box::new(atlas_app_model::StaticSearchContext {
-                    spell_offer: None,
                     expected_artifact_generation: request.expected_artifact_generation.take(),
                     filter: None,
                     list_ref: None,

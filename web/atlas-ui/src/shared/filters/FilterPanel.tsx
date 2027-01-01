@@ -180,7 +180,6 @@ export function FilterControls({
   scopedToolbar = false,
   allowProgressionFrom = false,
   searchRowEnd,
-  searchScope,
   searchInputRef,
   searchInputError,
   searchEntryKey,
@@ -201,7 +200,6 @@ export function FilterControls({
   allowProgressionFrom?: boolean;
   pane?: { narrow: boolean; summary: ReactNode };
   searchRowEnd?: ReactNode;
-  searchScope?: ReactNode;
   searchInputRef?: RefObject<InputRef | null>;
   searchInputError?: string;
   searchEntryKey?: number;
@@ -726,31 +724,20 @@ export function FilterControls({
               </Typography.Text>
             )}
             {collapseToolbar ? (
-              <>
-                <div
-                  id={filterBodyId}
-                  ref={desktopToolbar ? toolbarBody : undefined}
-                  className="filter-controls__body"
-                  data-expanded={criteriaOpen}
-                  inert={desktopToolbar && !criteriaOpen}
-                >
-                  <div className="filter-controls__body-clip">
-                    <div className="filter-controls__body-content">
-                      {criteriaGroup}
-                      {!searchScope && selections}
-                    </div>
-                  </div>
-                </div>
-                {searchScope && (
-                  <div
-                    className="filter-controls__scoped-selections"
-                    data-collapsed={desktopToolbar && !criteriaOpen}
-                  >
-                    {searchScope}
+              <div
+                id={filterBodyId}
+                ref={desktopToolbar ? toolbarBody : undefined}
+                className="filter-controls__body"
+                data-expanded={criteriaOpen}
+                inert={desktopToolbar && !criteriaOpen}
+              >
+                <div className="filter-controls__body-clip">
+                  <div className="filter-controls__body-content">
+                    {criteriaGroup}
                     {selections}
                   </div>
-                )}
-              </>
+                </div>
+              </div>
             ) : (
               criteriaGroup
             )}

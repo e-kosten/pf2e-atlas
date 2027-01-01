@@ -338,6 +338,30 @@ impl SqliteIndexReader {
     pub fn read_summaries(&self, keys: &[RecordKey]) -> Result<SourceSummaryBatch, IndexError> {
         self.read_summaries_selected(keys, false)
     }
+    /// Compare only the requested titles with the complete vocabulary. The
+    /// boolean distinguishes names that collide even within the same pack.
+    pub fn record_title_collisions(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<std::collections::BTreeMap<String, bool>, IndexError> {
+        if keys.is_empty() {
+            return Ok(Default::default());
+        }
+        self.count_statement();
+        let mut statement = self.session.connection().prepare_cached(
+            "SELECT r.key, max(other.pack_id = r.pack_id)
+             FROM json_each(?1) k JOIN records r ON r.key=k.value
+             JOIN records other ON other.name_state='value'
+               AND other.name_lookup_key=r.name_lookup_key AND other.key<>r.key
+               AND other.publication_title IS r.publication_title
+             GROUP BY r.key",
+        )?;
+        Ok(statement
+            .query_map([serde_json::to_string(keys)?], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<Result<_, _>>()?)
+    }
     /// Developer provenance inspection includes excluded tooling documents.
     pub fn read_summary_for_inspection(
         &self,

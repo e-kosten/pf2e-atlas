@@ -66,12 +66,6 @@ impl<'a> ChoiceProjection<'a> {
         Ok(self.innate_spells.get_or_init(|| sources))
     }
 
-    pub(super) fn build_options(
-        &self,
-        keys: &BTreeSet<RecordKey>,
-    ) -> AppServiceResult<BTreeMap<RecordKey, BuildOptions>> {
-        self.options_with_spells(keys, &self.immediate_spell_offers(keys)?)
-    }
     fn options_with_spells(
         &self,
         keys: &BTreeSet<RecordKey>,
@@ -1054,7 +1048,7 @@ fn record_sources(
         .filter(|r| {
             r.decision.choice.is_none()
                 && r.candidates.contains(key)
-                && !offers.covers(r)
+                && !offers.covers(catalog, r)
                 && !(r.decision.mode == Terms::Specialization && r.decision.via.is_none())
         })
         .collect::<Vec<_>>();

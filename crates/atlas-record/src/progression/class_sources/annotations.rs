@@ -449,6 +449,13 @@ pub fn casting_class(feature: &RecordKey) -> Option<RecordKey> {
     RecordKey::parse(&format!("classes:{}", class.id)).ok()
 }
 
+pub(in crate::progression) fn casting_sources()
+-> impl Iterator<Item = (&'static str, &'static str, &'static str, SpellLists)> {
+    SPELLCASTING
+        .iter()
+        .map(|s| (s.feature, s.class, s.sha256, s.lists))
+}
+
 struct Spellcasting {
     class: &'static str,
     feature: &'static str,

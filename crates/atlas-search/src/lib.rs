@@ -31,6 +31,7 @@ pub use atlas_index::{
     PoolCatalog, PoolKey, PoolMembers, PoolOffer, PoolQuery, PoolSource, PoolSpell,
     PrerequisiteBranches, PrerequisiteDependent, ProgressionAccessKind, ProgressionAward,
     ProgressionPage, ProgressionPathNeighbor, ProgressionPathRoute, SelectionDomain, facts,
+    validate_query,
 };
 mod records;
 #[cfg(feature = "search-recovery")]

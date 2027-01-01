@@ -1,7 +1,7 @@
 //! Only the reviewed inventoried providers can use these schedules. Proficiency
 //! in spell attacks alone never implies access to a spell, slot or repertoire.
 use super::{
-    access::{ARCHETYPES_JOURNAL, description, feat_facts},
+    access::{ARCHETYPES_JOURNAL, description},
     capabilities::schedule,
 };
 use crate::source_content::{
@@ -16,11 +16,12 @@ use atlas_domain::{
 use scraper::{Html, Selector};
 
 pub(super) mod sources;
-pub(super) const DECLARATIONS: &str = include_str!("spell_advancement/sources.json");
-pub(super) const DOMAINS: &str = include_str!("spell_advancement/domains.json");
+pub(super) const DECLARATIONS: &str = include_str!(concat!(env!("OUT_DIR"), "/spell_terms.json"));
+
 mod dependencies;
 mod domains;
-pub use dependencies::SpellDependency;
+pub use dependencies::{SpellDependency, SpellSelector};
+pub use paths::SpellLearning;
 mod benefits;
 mod paths;
 #[cfg(test)]
@@ -80,11 +81,10 @@ impl SpellAdvancementPreparation {
     /// A literal decision may already be represented by its typed awards.
     /// Compare the full authored allowance. A prior answer can narrow a
     /// visit without creating another picker for the remaining spells.
-    pub fn covers_literal(key: &RecordKey, picks: u8) -> bool {
-        let (Some(row), Some(candidates)) = (
-            sources::source(key),
-            super::decisions::literal_candidates(key),
-        ) else {
+    fn covers_literal(&self, key: &RecordKey, picks: u8) -> bool {
+        let (Some(row), Some(candidates)) =
+            (self.source(key), super::decisions::literal_candidates(key))
+        else {
             return false;
         };
         row.kind == sources::Kind::Benefit
@@ -98,11 +98,12 @@ impl SpellAdvancementPreparation {
             })
     }
 
-    pub fn shared_terms(key: &RecordKey) -> Option<&'static str> {
-        sources::source(key)?.shared_terms.as_deref()
+    fn shared_terms(&self, key: &RecordKey) -> Option<&str> {
+        self.source(key)?.shared_terms.as_deref()
     }
 
-    pub fn selection(
+    fn selection(
+        &self,
         key: &RecordKey,
         receipt: &atlas_domain::Receipt,
     ) -> Option<atlas_domain::SpellSelection> {
@@ -110,7 +111,7 @@ impl SpellAdvancementPreparation {
             return None;
         };
         rule.picks()?;
-        let row = sources::source(key)?;
+        let row = self.source(key)?;
         let occurrences = if row.occurrences.is_empty() {
             Vec::new()
         } else {
@@ -129,7 +130,7 @@ impl SpellAdvancementPreparation {
                 .get(&receipt.target)
                 .cloned()
                 .unwrap_or_default(),
-            domain: domains::member(&receipt.target, rule.limit).cloned(),
+            domain: row.domains_by_spell.get(&receipt.target).cloned(),
             owner: row.parent.clone().unwrap_or_else(|| key.clone()),
             extension: row.parent.as_ref().map(|_| key.clone()),
             field: receipt.field.clone(),
@@ -140,16 +141,16 @@ impl SpellAdvancementPreparation {
     }
     /// Class schedule governing a dependent list selection. The source
     /// record need not contain any spell names of its own.
-    pub fn selection_class(key: &RecordKey) -> Option<RecordKey> {
-        let name = sources::source(key)?.class_name.as_deref()?;
+    fn selection_class(&self, key: &RecordKey) -> Option<RecordKey> {
+        let name = self.source(key)?.class_name.as_deref()?;
         let class = super::class_sources::CLASSES
             .iter()
             .find(|c| c.slug.eq_ignore_ascii_case(name))?;
         RecordKey::parse(&format!("classes:{}", class.id)).ok()
     }
     /// Return a common outcome only for finite, independently declared benefits.
-    pub fn named_benefit(key: &RecordKey) -> Option<atlas_domain::SpellChange> {
-        let row = sources::source(key)?;
+    fn named_benefit(&self, key: &RecordKey) -> Option<atlas_domain::SpellChange> {
+        let row = self.source(key)?;
         if row.kind != sources::Kind::Benefit {
             return None;
         }
@@ -160,8 +161,8 @@ impl SpellAdvancementPreparation {
             .then_some(change)
     }
 
-    pub fn spell_class(key: &RecordKey) -> Option<&'static str> {
-        let rule = sources::source(key)?;
+    fn spell_class(&self, key: &RecordKey) -> Option<&str> {
+        let rule = self.source(key)?;
         if rule.spells.is_empty() && rule.curriculum.is_empty() {
             return None;
         }
@@ -175,9 +176,9 @@ impl SpellAdvancementPreparation {
         receiver: impl Fn(&RecordKey, atlas_domain::SpellBenefit, Option<&str>) -> bool,
     ) -> Result<Vec<super::awards::Award>, String> {
         let key = record.key();
-        match sources::check(key, hash)? {
+        match sources::check(self, key, hash)? {
             None => Ok(vec![]),
-            Some(row) if row.kind == sources::Kind::Domain && !self.domains_verified => {
+            Some(row) if row.kind == sources::Kind::Domain && self.evidence.domains.is_empty() => {
                 Err(format!("Missing or changed Domains journal for {key}"))
             }
             Some(row) => {
@@ -198,7 +199,7 @@ impl SpellAdvancementPreparation {
                         || row.branch.is_none()
                         || row.branches.len() != row.spells.len()
                         || row.written_names.len() != row.spells.len()
-                        || sources::source(&branch.producer).is_none_or(|other| {
+                        || self.source(&branch.producer).is_none_or(|other| {
                             other.branch != row.branch || other.branches != row.branches
                         })
                     {
@@ -220,26 +221,37 @@ impl SpellAdvancementPreparation {
                         return Err(format!("Missing written spell name on {key}"));
                     }
                 }
-                row.awards(key, links, |target, benefit| {
+                let mut awards = row.awards(key, links, |target, benefit| {
                     receiver(
                         target,
                         benefit,
                         row.written_names.get(target).map(String::as_str),
                     )
-                })
+                })?;
+                for award in &mut awards {
+                    award.proof.spell_selection = self.selection(key, &award.receipt);
+                    award.proof.member_tradition = row.member_tradition(&award.receipt.target);
+                    award.proof.spell_class = self.spell_class(key).map(str::to_owned);
+                    award.proof.shared_terms = self.shared_terms(key).map(str::to_owned);
+                }
+                Ok(awards)
             }
         }
     }
 }
 const PAGE: &str = "DOc3Pf8wmVxanTIv";
 const JOURNAL_TEXT: &str = "/text/content";
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct SpellAdvancementPreparation {
     order_explorer: Option<RecordKey>,
     orders: std::collections::BTreeSet<RecordKey>,
-    resolver: SourceReferenceIndex,
+    paths: std::collections::BTreeMap<RecordKey, paths::PreparedPath>,
+    path_links: std::collections::BTreeMap<
+        RecordKey,
+        Vec<crate::source_content::ContentReferenceOccurrence>,
+    >,
     journal: Option<PreparedSourceContent>,
-    domains_verified: bool,
+    evidence: sources::Evidence,
     archetype_hash: Option<String>,
 }
 
@@ -280,15 +292,15 @@ fn prepared(
 impl SpellAdvancementPreparation {
     /// Read just the owned text page used by the reviewed links. A duplicate
     /// page has no stable locator, so cannot silently win by source order.
-    pub fn from_journal(record: &SourceBackedRecord) -> Self {
+    fn from_journal(record: &SourceBackedRecord, resolver: &mut SourceReferenceIndex) -> Self {
         let mut state = Self::default();
         if record.key().to_string() == ARCHETYPES_JOURNAL {
             let owner = OwnedContentLocator {
                 collection: "/pages".into(),
                 identity: OwnedContentIdentity::Stable(PAGE.into()),
             };
-            state.resolver.insert_source(record.key(), record.source());
-            state.journal = prepared(record, vec![owner], JOURNAL_TEXT, &state.resolver);
+            resolver.insert_source(record.key(), record.source());
+            state.journal = prepared(record, vec![owner], JOURNAL_TEXT, resolver);
         }
         state
     }
@@ -302,10 +314,11 @@ impl SpellAdvancementPreparation {
         use atlas_domain::BuildChoice;
         let record = rules.record();
         let key = record.key();
+        self.evidence.observe(rules, hash);
         match key.pack().as_str() {
             "classfeatures" => {
-                if sources::source(key).is_some_and(|r| {
-                    r.roles == [atlas_domain::SpellLimit::Order] && r.source_hash == hash
+                if self.source(key).is_some_and(|r| {
+                    r.role == Some(atlas_domain::SpellLimit::Order) && r.source_hash == hash
                 }) && super::decisions::member(rules)
                     .is_some_and(|m| m.families.contains(&BuildChoice::Order))
                 {
@@ -330,74 +343,27 @@ impl SpellAdvancementPreparation {
             _ => return,
         }
         if record.key().to_string() == ARCHETYPES_JOURNAL {
-            let state = Self::from_journal(record);
+            let state = Self::from_journal(record, &mut SourceReferenceIndex::default());
             self.archetype_hash = Some(hash.to_owned());
             self.journal = state.journal;
-            self.resolver = state.resolver;
-        } else if let Ok(book) = domains::catalog()
-            && &book.journal == record.key()
-        {
-            self.domains_verified = hash == book.digest;
         }
     }
 
     pub fn grants(&self, record: &SourceBackedRecord) -> (Vec<Grant>, Vec<SpellAdvancement>) {
-        if record.key().pack().as_str() != "feats-srd" {
-            return Default::default();
-        }
-        let Some(reviewed) = sources::source(record.key()) else {
-            return Default::default();
-        };
-        if let Some(review) = super::awards::spells::reviewed(record)
-            && review.kind == super::outcomes::admission::SpellRule::PsychicExpansion
-        {
-            // The psychic branch retains its reviewed conditional pool.
-            let crate::source_record::SourceNodeView::Item(item) =
-                crate::source_record::SourceNodeView::from(record.source())
-            else {
-                return Default::default();
-            };
-            if !item
-                .traits()
-                .value()
-                .is_some_and(|tags| tags.iter().any(|t| t == "psychic"))
-            {
-                return Default::default();
-            }
-            let spell = SpellAdvancement {
-                field: description().into(),
-                archetype: None,
-                level: None,
-                tradition: Some(SpellTradition::Occult),
-                mode: Some(CastingMode::Repertoire),
-                effect: Effect::RepertoireCantrips { count: 2 },
-                journal: None,
-                written: "Add two additional cantrips from your spell list to your repertoire."
-                    .into(),
-            };
-            let mut grant = schedule(Some(review.level), vec![(Advancement::Spell(spell), None)]);
-            grant.steps[0].condition = Some(super::awards::spells::psychic_class());
-            return (vec![grant], vec![]);
-        }
-        let Some(level) = reviewed.threshold else {
-            return Default::default();
-        };
-        if let (Some(path), Some(mode)) = (&reviewed.path, reviewed.mode)
-            && feat_facts(record).is_some_and(|(n, _, _, _)| n == level)
-        {
-            return path.grants(self, record, level, mode);
-        }
-        Default::default()
+        self.paths
+            .get(record.key())
+            .map(|p| (p.grants.clone(), p.unresolved.clone()))
+            .unwrap_or_default()
     }
 
     fn section(
         &self,
-        content: &PreparedSourceContent,
+        links: &[crate::source_content::ContentReferenceOccurrence],
         heading: &str,
     ) -> Option<(SpellScheduleEvidence, String)> {
         let journal = self.journal.as_ref()?;
         let fragment = crate::source_record::foundry_slug(heading);
-        let mut links = content.references.iter().filter(|l| {
+        let mut links = links.iter().filter(|l| {
             l.authored_target
                 .split_once('#')
                 .is_some_and(|(_, tail)| tail == fragment)
@@ -466,6 +432,92 @@ fn checked_schedule(level: u8, paragraph: &str) -> bool {
     paragraph.starts_with(expected)
 }
 
+// Real resolved references are the input to roster assertions. No test copy
+// of a production roster, and deliberately observe providers before targets.
+#[cfg(test)]
+pub(in crate::progression) fn pinned() -> &'static SpellAdvancementPreparation {
+    static PREP: std::sync::LazyLock<SpellAdvancementPreparation> =
+        std::sync::LazyLock::new(|| {
+            use crate::progression::{
+                RuleInputs,
+                decisions::Decisions,
+                tests::{record, visit},
+            };
+            use atlas_foundry_model::{SourceContext, admit_document_source};
+            use sha2::{Digest, Sha256};
+            let root = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+                .join("packs/pf2e");
+            let mut state = SpellAdvancementPreparation::default();
+            let mut decisions = Decisions::default();
+            let mut resolver = SourceReferenceIndex::default();
+            let mut records = vec![];
+            let mut add = |r: SourceBackedRecord, bytes: Vec<u8>| {
+                let hash = format!("{:x}", Sha256::digest(bytes));
+                let rules = RuleInputs::read(&r);
+                decisions.observe(&rules, &hash);
+                state.observe(&rules, &hash, &decisions);
+                resolver.insert_source(r.key(), r.source());
+                if state.needs_links(r.key()) {
+                    records.push(r)
+                }
+            };
+            for name in ["archetypes", "domains"] {
+                let bytes = std::fs::read(root.join(format!("journals/{name}.json"))).unwrap();
+                let doc = admit_document_source(
+                    "JournalEntry",
+                    SourceContext::new("journals", "spell journal", "$"),
+                    &bytes,
+                )
+                .unwrap()
+                .model
+                .unwrap();
+                add(SourceBackedRecord::new("journals", doc).unwrap(), bytes);
+            }
+            for (dir, pack) in [
+                ("feats", "feats-srd"),
+                ("equipment", "equipment-srd"),
+                ("class-features", "classfeatures"),
+                ("classes", "classes"),
+                ("boons-and-curses", "boons-and-curses"),
+                ("backgrounds", "backgrounds"),
+                ("actions", "actionspf2e"),
+                ("familiar-abilities", "familiar-abilities"),
+                ("adventure-specific-actions", "adventure-specific-actions"),
+                ("campaign-effects", "campaign-effects"),
+                ("heritages", "heritages"),
+                ("pathfinder-society-boons", "pathfinder-society-boons"),
+                ("spells", "spells-srd"),
+            ] {
+                visit(&root.join(dir), &mut |path, value| {
+                    let k = format!("{pack}:{}", value["_id"].as_str().unwrap());
+                    if matches!(pack, "spells-srd" | "classfeatures")
+                        || sources::review(&RecordKey::parse(&k).unwrap()).is_some()
+                    {
+                        add(record(pack, value), std::fs::read(path).unwrap());
+                    }
+                });
+            }
+            for record in records {
+                let mut pages = vec![vec![]];
+                let _ = record
+                    .visit_immediate_journal_pages(|owner, _| pages.push(vec![owner.clone()]));
+                for owners in pages {
+                    let field = if owners.is_empty() {
+                        description()
+                    } else {
+                        JOURNAL_TEXT
+                    };
+                    if let Some(body) = prepared(&record, owners, field, &resolver) {
+                        state.observe_references(&record, &body.locator, &body.references)
+                    }
+                }
+            }
+            state.finish().unwrap();
+            state
+        });
+    &PREP
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,7 +525,7 @@ mod tests {
     use atlas_foundry_model::{SourceContext, admit_document_source};
     use serde_json::{Value, json};
 
-    fn journal(pages: Value) -> SpellAdvancementPreparation {
+    fn journal(pages: Value, provider: &SourceBackedRecord) -> SpellAdvancementPreparation {
         let data = json!({"_id":"vx5FGEG34AxI2dow","name":"Archetypes","pages":pages});
         let model = admit_document_source(
             "JournalEntry",
@@ -483,9 +535,18 @@ mod tests {
         .unwrap()
         .model
         .unwrap();
-        SpellAdvancementPreparation::from_journal(
+        let mut resolver = SourceReferenceIndex::default();
+        let mut prep = SpellAdvancementPreparation::from_journal(
             &SourceBackedRecord::new("journals", model).unwrap(),
-        )
+            &mut resolver,
+        );
+        let mut row = sources::review(provider.key()).unwrap().clone();
+        row.threshold = Some(18);
+        prep.evidence.rows.insert(provider.key().clone(), row);
+        let body = prepared(provider, vec![], description(), &resolver).unwrap();
+        prep.observe_references(provider, &body.locator, &body.references);
+        prep.prepare_paths().unwrap();
+        prep
     }
     fn master(anchor: &str) -> SourceBackedRecord {
         record(
@@ -505,9 +566,11 @@ mod tests {
              "content":"<h2>Master Spellcasting Feat</h2><p>Usually found at 18th level, these feats make you a master in spell attack modifier and spell DC and grant you a 7th-rank spell slot. If you have a spell repertoire, you can select a third spell from your repertoire as a signature spell. At 20th level, they grant you an 8th-rank spell slot.</p>"
         }});
         let provider = master("master-spellcasting-feat");
-        let prepared = journal(json!([page]));
+        let prepared = journal(json!([page]), &provider);
         let (grants, notes) = prepared.grants(&provider);
-        assert!(notes.is_empty());
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].written.contains("learning"));
+        assert!(prepared.learning(provider.key()).is_none());
         let [grant] = &grants[..] else {
             panic!("one decision per verified journal section")
         };
@@ -536,9 +599,9 @@ mod tests {
             assert_eq!(rows[0].effect, Effect::UnresolvedSchedule);
             assert!(rows[0].written.contains("Master Spellcasting Feat"));
         };
-        unresolved(prepared.grants(&master("expert-spellcasting-feat")));
-        unresolved(SpellAdvancementPreparation::default().grants(&provider));
-        unresolved(journal(json!([page, page])).grants(&provider));
+        unresolved(journal(json!([page]), &master("expert-spellcasting-feat")).grants(&provider));
+        unresolved(journal(json!([]), &provider).grants(&provider));
+        unresolved(journal(json!([page, page]), &provider).grants(&provider));
         let mut changed = page;
         changed["text"]["content"] = json!(
             changed["text"]["content"]
@@ -546,7 +609,7 @@ mod tests {
                 .unwrap()
                 .replace("8th-rank", "9th-rank")
         );
-        unresolved(journal(json!([changed])).grants(&provider));
+        unresolved(journal(json!([changed]), &provider).grants(&provider));
     }
 
     #[test]
@@ -560,8 +623,8 @@ mod tests {
             )
             .unwrap()
         };
-        let pages = read("journals/archetypes");
-        let prepared = journal(pages["pages"].clone());
+
+        let prepared = pinned();
         let rows = |path: &str| {
             let (grants, notes) = prepared.grants(&record("feats-srd", read(path)));
             assert!(notes.is_empty());
@@ -775,9 +838,11 @@ mod tests {
                             && matches!(s.effect, Effect::SpellSlot { rank: 2, .. })
                     })
                     .unwrap();
-                let offer =
-                    SpellAdvancementPreparation::triggered_learning(provider.key(), slot, source)
-                        .unwrap();
+                let offer = prepared
+                    .learning(provider.key())
+                    .unwrap()
+                    .triggered_learning(slot, source)
+                    .unwrap();
                 assert_eq!(
                     offer.effect,
                     Effect::Rule {

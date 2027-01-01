@@ -3,7 +3,7 @@
 use super::learning::{TRADITION, answer, tradition_question};
 use super::*;
 use atlas_domain::{Advancement, SpellAdvancementEffect, SpellLimit, SpellTradition};
-use atlas_record::progression::{SpellAdvancementPreparation as Preparation, SpellDependency};
+use atlas_record::progression::SpellDependency;
 
 const EIDOLON: &str = "eidolon";
 
@@ -46,8 +46,12 @@ impl Binding {
         true
     }
 }
-fn choices(source: &RecordKey) -> Option<&'static [SpellTradition]> {
-    if let Some(SpellDependency::TraditionChoice(options)) = Preparation::dependency(source) {
+fn choices<'a>(
+    reader: &'a ChoiceProjection<'_>,
+    source: &RecordKey,
+) -> Option<&'a [SpellTradition]> {
+    if let Some(SpellDependency::TraditionChoice(options)) = reader.catalog.spell_dependency(source)
+    {
         Some(options)
     } else {
         None
@@ -73,7 +77,7 @@ pub(super) fn questions(
     out.push(source);
     if let Some(key) = answer(answers, EIDOLON).and_then(|s| RecordKey::parse(s).ok())
         && sources.contains(&key)
-        && let Some(options) = choices(&key)
+        && let Some(options) = choices(reader, &key)
     {
         let mut nested = tradition_question(TRADITION, "Your eidolon’s tradition", options, None);
         nested.bound_to = Some(key.to_string());
@@ -90,7 +94,7 @@ pub(in crate::progression::paths) fn binding(
     if !candidate.families.contains(&BuildChoice::Eidolon) {
         return None;
     }
-    let tradition = if let Some(options) = choices(&source) {
+    let tradition = if let Some(options) = choices(reader, &source) {
         match answer(answers, TRADITION) {
             Some(value) => Some(*options.iter().find(|t| t.as_str() == value)?),
             None => None,
@@ -106,13 +110,17 @@ pub(in crate::progression::paths) fn binding(
     };
     Some(Binding {
         tradition,
-        fey: Preparation::grants_fey_access(&source),
+        fey: reader.catalog.spells.get(&source).is_some_and(|s| s.fey),
     })
 }
 
-pub(in crate::progression::paths) fn consumed(owner: &RecordKey, answers: &Answers) -> Answers {
+pub(in crate::progression::paths) fn consumed(
+    reader: &ChoiceProjection<'_>,
+    owner: &RecordKey,
+    answers: &Answers,
+) -> Answers {
     if !matches!(
-        Preparation::dependency(owner),
+        reader.catalog.spell_dependency(owner),
         Some(SpellDependency::Eidolon)
     ) {
         return Answers::new();
@@ -138,8 +146,9 @@ pub(in crate::progression) fn casting_link(
     {
         return Ok(None);
     }
-    let Some(key) = Preparation::casting_provider(atlas_domain::ClassTraditionSource::Eidolon)
-    else {
+    let Some(key) = reader.catalog.spells.iter().find_map(|(key, s)| {
+        (s.casting == Some(atlas_domain::ClassTraditionSource::Eidolon)).then_some(key)
+    }) else {
         return Ok(None);
     };
     let Some(record) = record_summaries(reader, [key])?.remove(key) else {

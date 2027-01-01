@@ -1300,10 +1300,24 @@ export type SpellAmount = {
   /** @minimum 0 */
   output: number;
 } | {
+  kind: 'refill';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'temporary';
+} | {
   kind: 'permission';
 };
 
 export type SpellRank = {
+  /** @minimum 0 */
+  base: number;
+  kind: 'arcana';
+  /** @minimum 0 */
+  legendary: number;
+  /** @minimum 0 */
+  master: number;
+} | {
   kind: 'cantrip';
 } | {
   kind: 'exact';
@@ -1395,12 +1409,44 @@ export type SpellChange = {
   kind: 'unknown';
 };
 
+/**
+ * The condition on the item-supplied permission. A spell learned with
+ * an item's help has its own lifetime, independent of this permission.
+ */
+export type SpellItemUse = typeof SpellItemUse[keyof typeof SpellItemUse];
+
+
+export const SpellItemUse = {
+  worn: 'worn',
+  worn_or_bonded: 'worn_or_bonded',
+  held: 'held',
+  wielded: 'wielded',
+  resonant: 'resonant',
+  orbiting: 'orbiting',
+  playing_instrument: 'playing_instrument',
+  consultation: 'consultation',
+  preparation: 'preparation',
+} as const;
+
 export type SpellDuration = {
   kind: 'lasting';
 } | {
   kind: 'while_attuned';
 } | {
-  kind: 'while_equipped';
+  condition: SpellItemUse;
+  kind: 'item';
+} | {
+  kind: 'within_territory';
+} | {
+  kind: 'until_end_of_turn';
+} | {
+  kind: 'until_next_turn';
+} | {
+  kind: 'until_end_of_next_turn';
+} | {
+  kind: 'until_restored';
+} | {
+  kind: 'one_day';
 } | {
   kind: 'until_preparation';
 } | {
@@ -1488,6 +1534,16 @@ export type SpellLimit = {
   kind: 'once_per_day_each';
 } | {
   kind: 'at_will';
+} | {
+  deals_damage: boolean;
+  kind: 'at_will_damage';
+} | {
+  kind: 'new_rituals';
+  /** @minimum 0 */
+  picks: number;
+} | {
+  class_grant: boolean;
+  kind: 'replaced_spell';
 } | {
   /** @minimum 0 */
   count: number;
@@ -1600,6 +1656,12 @@ export type SpellLimit = {
 } | {
   kind: 'refocus';
 } | {
+  kind: 'refocus_with_bond';
+} | {
+  kind: 'refocus_after_spending';
+} | {
+  kind: 'daily_refill';
+} | {
   kind: 'focus_cost';
   /** @minimum 0 */
   points: number;
@@ -1630,6 +1692,10 @@ export type SpellLimit = {
   /** @minimum 0 */
   maximum: number;
   primary_only: boolean;
+} | {
+  kind: 'focus_by_spells';
+  /** @minimum 0 */
+  maximum: number;
 } | {
   kind: 'focus_cap';
   /** @minimum 0 */
@@ -1675,8 +1741,6 @@ export type SpellLimit = {
   minutes: number;
 } | {
   kind: 'innate_choice';
-} | {
-  kind: 'coven_choice';
 } | {
   kind: 'list_only';
 } | {
@@ -1925,10 +1989,6 @@ export type SpellAdvancementEffect = {
   kind: 'prepare_cantrips';
   pool: SpellPool;
 } | {
-  /** @minimum 0 */
-  count: number;
-  kind: 'repertoire_cantrips';
-} | {
   kind: 'rank_additions';
   rule: SpellRule;
 } | {
@@ -1981,6 +2041,7 @@ export interface SpellAdvancement {
   level: number | null;
   mode: CastingMode | null;
   tradition: SpellTradition | null;
+  varies_by_tradition?: boolean;
   /** The source passage that supports this effect or describes an unresolved schedule. */
   written: string;
 }
@@ -3993,14 +4054,6 @@ export type SpellBenefit = {
   kind: 'devotion';
   requires_font: DivineFont | null;
 } | {
-  kind: 'arcane_innate_at_will';
-  /** @minimum 0 */
-  legendary_arcana: number;
-  /** @minimum 0 */
-  master_arcana: number;
-  /** @minimum 0 */
-  rank: number;
-} | {
   kind: 'ritual';
 } | {
   kind: 'cleric_list';
@@ -4611,6 +4664,15 @@ export interface ReferenceFilterActionView {
   predicate: QueryPredicate;
 }
 
+/**
+ * One conditional alternative in an otherwise open choice.
+ */
+export interface SpellAlternativeView {
+  qualification: string;
+  record_key: RecordKey;
+  title: string;
+}
+
 export interface SpellGraphRankView {
   details: string[];
   group: string;
@@ -4639,6 +4701,7 @@ export interface SpellOfferView {
   condition?: Condition;
   /** @minimum 0 */
   conditional_candidates: number;
+  exceptions?: SpellAlternativeView[];
   /** Graph-only grouping of a checked spell choice, without consuming picks. */
   graph?: SpellGraphRankView;
   offer_scope?: string;
@@ -4658,6 +4721,7 @@ export interface SpellOfferView {
   /** @minimum 0 */
   structural_count: number;
   summary: string;
+  supplier_address?: string;
   /** Mutually exclusive views of one casting schedule, never additional picks. */
   tradition_branch?: string;
   trigger?: SpellAdvancement;
@@ -4688,6 +4752,8 @@ export interface ProgressionStepView {
   purpose: string;
   scheduled?: ProgressionScheduledPickView;
   spell?: SpellOfferView;
+  /** This decision supplies the next source of spells on a dependent path. */
+  spell_source?: boolean;
   /** An authored intermediate feature on a provider's outgoing choice. */
   via?: ProgressionRecordView;
 }
@@ -5914,12 +5980,6 @@ export type QueryPredicateInputSchema = QueryExpressionInputSchema & ({
   clause_id?: string | null;
 });
 
-export interface SpellSearchScope {
-  artifact_generation: string;
-  key: string;
-  visit_scope: string;
-}
-
 /**
  * Static parent eligibility. Text, Similar admission, ranking and paging are absent.
  */
@@ -5933,7 +5993,6 @@ export interface StaticSearchContext {
   incomplete?: boolean;
   /** @nullable */
   list_ref?: string | null;
-  spell_offer?: SpellSearchScope;
 }
 
 export interface SearchConnectionScope {
@@ -5958,7 +6017,6 @@ export type FilterDiscoveryContext = {
   kind: 'filtered';
   search_content?: SearchContentScope | null;
   search_profile?: SearchProfileId | null;
-  spell_offer?: SpellSearchScope;
   /** @nullable */
   text?: string | null;
 } | {
@@ -5970,7 +6028,6 @@ export type FilterDiscoveryContext = {
   list_ref: string;
   search_content?: SearchContentScope | null;
   search_profile?: SearchProfileId | null;
-  spell_offer?: SpellSearchScope;
   /** @nullable */
   text?: string | null;
 };
@@ -7802,7 +7859,6 @@ export interface ExactSearchRequest {
   expected_artifact_generation?: string | null;
   filter?: QueryPredicateInputSchema | null;
   query: string;
-  spell_offer?: SpellSearchScope;
 }
 
 export interface RecordResolutionCandidateView {
@@ -8996,6 +9052,18 @@ export type ProgressionOutcomeLayout = {
   stage: string;
 };
 
+export interface SpellDisplay {
+  /**
+     * Equivalent across alternative traditions only. Repeated effects within
+     * one tradition remain separate occurrences.
+     */
+  alternative?: string;
+  /** Same reading destination and qualifications within this visit. */
+  context: string;
+  schedule?: string;
+  search?: string;
+}
+
 export type SpellPlacement = {
   kind: 'reference_only';
 } | {
@@ -9030,8 +9098,8 @@ export interface ProgressionOutcomePresentation {
   /** @minimum 0 */
   order: number;
   reverse_heading: ProgressionOutcomeSection;
-  /** Alternative tradition of a single declared path, including capacity-only paths. */
-  spell_branch?: string;
+  /** Equivalence keys for composing a complete set of outgoing spell pages. */
+  spell_display?: SpellDisplay;
   /**
      * Normal outgoing List placement only. The original effect and evidence
      * remain available for addressed visits and other consumers.
@@ -9104,7 +9172,6 @@ export interface ProgressionOutcomeView {
   selection: OutcomeSelection;
   spell_address?: string;
   spell_input?: ProgressionSpellInputView;
-  spell_pattern?: string;
   /** Editable browsing only. The spells matched by this predicate are not destinations. */
   spell_search?: ReferenceFilterActionView;
   timing: OutcomeTiming;
@@ -10560,19 +10627,6 @@ export interface SimilarityConfigurationView {
   source_sections: SimilaritySourceSections | null;
 }
 
-export interface SpellSearchMember {
-  qualifications: string[];
-  record_key: string;
-  visit_scope: string;
-}
-
-export interface SpellSearchView {
-  /** @minimum 0 */
-  candidates: number;
-  members: SpellSearchMember[];
-  source: ProgressionChoiceSourceView;
-}
-
 export interface SearchResultsPage {
   artifact_generation: string;
   connection_scope?: ConnectionScopeView;
@@ -10590,7 +10644,6 @@ export interface SearchResultsPage {
   search_profile: SearchProfileId;
   similarity?: SimilarityConfigurationView;
   sort: ResultSort;
-  spell_offer?: SpellSearchView;
 }
 
 export interface SearchResultsRequest {
@@ -10614,7 +10667,6 @@ export interface SearchResultsRequest {
   result_detail?: SearchResultDetail;
   search_profile?: SearchProfileId | null;
   sort?: ResultSort | null;
-  spell_offer?: SpellSearchScope;
 }
 
 export interface SearchTableBoost {
@@ -10722,7 +10774,6 @@ export interface SearchTableRequest {
   expected_artifact_generation: string;
   /** @maxItems 100 */
   record_keys: string[];
-  spell_offer?: SpellSearchScope;
   table_kind: SearchTableKind;
 }
 

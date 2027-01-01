@@ -3,6 +3,21 @@
 use super::*;
 use atlas_search::{PoolOffer, PoolSource};
 
+fn offer_input<'a>(
+    reader: &'a ChoiceProjection<'_>,
+    owner: &RecordKey,
+    decision: &atlas_record::progression::decisions::Decision,
+) -> Option<&'a str> {
+    if decision.mode == Terms::Literal
+        && decision.choice.is_none()
+        && let Some(atlas_record::progression::SpellDependency::PriorSelection { flag, .. }) =
+            reader.catalog.spell_dependency(owner)
+    {
+        return Some(flag);
+    }
+    inputs::local_key(owner, decision)
+}
+
 #[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::progression) struct Inputs {
@@ -40,7 +55,7 @@ impl Inputs {
     ) -> AppServiceResult<Option<Self>> {
         let mut result = Self::default();
         if let Some(spell) = &offer.spell {
-            result.answers = inputs::eidolon::consumed(&offer.provider, &reader.answers);
+            result.answers = inputs::eidolon::consumed(reader, &offer.provider, &reader.answers);
             if !result.answers.is_empty()
                 && !inputs::eidolon::binding(reader, &result.answers)
                     .is_some_and(|b| b.permits(&spell.advancement))
@@ -61,7 +76,7 @@ impl Inputs {
             {
                 result.decision = Some(scope.clone());
             }
-            if let Some(key) = inputs::local_key(&offer.provider, decision)
+            if let Some(key) = offer_input(reader, &offer.provider, decision)
                 && let Some(answer) = reader.answers.get(key)
             {
                 result.answers.insert(key.into(), answer.clone());
@@ -72,9 +87,10 @@ impl Inputs {
 
     pub(in crate::progression) fn spell_scope(
         &self,
+        reader: &ChoiceProjection<'_>,
         owner: &RecordKey,
     ) -> AppServiceResult<Option<String>> {
-        let answers = inputs::eidolon::consumed(owner, &self.answers);
+        let answers = inputs::eidolon::consumed(reader, owner, &self.answers);
         if answers.is_empty() {
             return Ok(None);
         }
@@ -102,7 +118,7 @@ impl Inputs {
         if let Some(spell) = &offer.spell {
             if self.decision.is_some()
                 || self.answers.values().any(|v| v.len() != 1)
-                || inputs::eidolon::consumed(owner, &self.answers) != self.answers
+                || inputs::eidolon::consumed(reader, owner, &self.answers) != self.answers
                 || !inputs::eidolon::binding(reader, &self.answers)
                     .is_some_and(|b| b.permits(&spell.advancement))
             {
@@ -155,7 +171,7 @@ impl Inputs {
         let PoolSource::Decision(decision) = &offer.source else {
             return Err(invalid());
         };
-        let key = inputs::local_key(owner, decision).ok_or_else(invalid)?;
+        let key = offer_input(&projection, owner, decision).ok_or_else(invalid)?;
         if self.decision.is_some() || self.answers.len() != 1 || !self.answers.contains_key(key) {
             return Err(invalid());
         }

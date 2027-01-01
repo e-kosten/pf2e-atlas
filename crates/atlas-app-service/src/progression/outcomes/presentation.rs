@@ -90,7 +90,7 @@ pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Pres
         order: path.ordinal,
         layout: Layout::Single,
         spell_placement: None,
-        spell_branch: None,
+        spell_display: None,
     };
     match &path.outcome {
         Effect::Proficiency(_) => {

@@ -39,6 +39,7 @@ impl Benefits<'_> {
         let tradition = terms.tradition();
         let text = text.into();
         let stage = SpellAdvancement {
+            varies_by_tradition: self.source.alternatives || self.source.selector.is_some(),
             field: if self.source.kind == Kind::TraditionChoice {
                 "/system/rules/0/choices"
             } else {
@@ -564,7 +565,7 @@ impl SpellAdvancementPreparation {
         grants: &mut Vec<Grant>,
         unresolved: &mut Vec<SpellAdvancement>,
     ) {
-        if let Some(source) = sources::source(record.key()) {
+        if let Some(source) = self.source(record.key()) {
             Benefits {
                 source,
                 provider: timing::provider_level(record),

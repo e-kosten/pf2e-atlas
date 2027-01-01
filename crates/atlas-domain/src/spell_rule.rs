@@ -27,6 +27,7 @@ terms!(SpellRecipient {
     Eidolon
 });
 terms!(SpellRank {
+    Arcana { base:u8,master:u8,legendary:u8 },
     Cantrip, Exact { rank: u8 }, Through { maximum: u8 }, EachAvailable,
     Highest { offset: u8 }, HalfLevelUp, HalfLevelMinus { ranks: u8 },
     Heightening { initial: u8, first_level: u8, interval: u8, increment: u8, maximum: u8 }, SameAsReplaced, SlotMinus { ranks:u8 }, Printed, Unspecified
@@ -35,16 +36,44 @@ terms!(SpellTrigger {
     Acquisition, WithoutSlotCasting, PriorSlotCasting, Level, NewRank, OrdinarySlot, LevelWithLearning, LearningSuccess,
     DailyPreparations, Retraining, RetrainingDays { days:u8 }, Attunement, Dispersal, Cast, FirstFocus, Recovery, Substitution { minutes: u8 }
 });
+/// The condition on the item-supplied permission. A spell learned with
+/// an item's help has its own lifetime, independent of this permission.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpellItemUse {
+    Worn,
+    WornOrBonded,
+    Held,
+    Wielded,
+    Resonant,
+    Orbiting,
+    PlayingInstrument,
+    Consultation,
+    Preparation,
+}
 terms!(SpellDuration {
     Lasting,
     WhileAttuned,
-    WhileEquipped,
+    Item { condition: SpellItemUse },
+    WithinTerritory,
+    UntilEndOfTurn,
+    UntilNextTurn,
+    UntilEndOfNextTurn,
+    UntilRestored,
+    OneDay,
     UntilPreparation,
     OneCast,
     Minutes { minutes:u8 },
     UntilReusePreparationOrDay,
     Unknown
 });
+impl SpellDuration {
+    pub fn requires_item(self) -> bool {
+        matches!(self, Self::Item { .. })
+    }
+}
+
 terms!(SpellPool {
     Named,
     Curriculum,
@@ -97,7 +126,7 @@ terms!(SpellChange {
 terms!(SpellAmount {
     Add { count: u8 }, Total { count: u8 }, Minimum { count: u8 }, Within { count: u8 },
     Choose { minimum: u8, maximum: u8, distinct: bool },
-    Replace { count: u8 }, Exchange { input: u8, output: u8 }, Permission
+    Replace { count: u8 }, Exchange { input: u8, output: u8 }, Refill, Temporary { count: u8 }, Permission
 });
 /// Exclusions apply to an acquisition source, not every copy of a spell.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -124,7 +153,7 @@ terms!(SpellLimit {
     FocusAccess, OnDeath, CurriculumAccess, ConvertedFocus, TemporaryRepertoire, HeightenedGrant,
     DailyRoll { rolls:u8, sides:u8, face:u8 }, FrequencyChoice { daily:u8 }, TurnReplacement,
     None, InitialSchool, AdvancedSchool, CurriculumSlot, NewCurriculumRank,
-    Muse, Composition, ProtectedCantrip, OncePerDayEach, AtWill,
+    Muse, Composition, ProtectedCantrip, OncePerDayEach, AtWill, AtWillDamage { deals_damage: bool }, NewRituals { picks: u8 }, ReplacedSpell { class_grant: bool },
     PerDay { count:u8 }, OncePerHour, PerWeek { count:u8 }, EveryTenMinutes, SingleUse,
     SharedDailyChoice, PreparedDailyChoice, PreparedCantripChoice, DailyChoice { picks:u8 }, FocusChoice,
     RepertoireRequired, UnspecifiedFrequency, RepertoireChoice { picks:u8 }, RepertoireAddition, ApparitionAddition, DailyCast, SlotFreeChoice, SlotFreeAlternative, Fervor, FervorFocus, AccessibleFocusChoice,
@@ -133,7 +162,7 @@ terms!(SpellLimit {
     PermanentSelfChoice { lower:SpellUse, higher:SpellUse }, SharedInnateChoice { daily:u8 },
     MythicInnateChoice { school_maximum:u8 }, BattleFont, ReplacementSlots { next_lower:u8 },
     SignatureBattleForm { daily:u8 }, TwoPreparedOneCast, NoDuration, CriticalFailureAsFailure,
-    TwoRanksBelow, QualificationOnly, SummonOrIncarnate, NoCost, Refocus, FocusCost { points:u8 }, SuccessfulCheckAndInstruction, RetryAfterLevelGain, PriorSelection,
+    TwoRanksBelow, QualificationOnly, SummonOrIncarnate, NoCost, Refocus, RefocusWithBond, RefocusAfterSpending, DailyRefill, FocusCost { points:u8 }, SuccessfulCheckAndInstruction, RetryAfterLevelGain, PriorSelection,
     ConsumeWrittenSpell { minutes:u8 }, OtherWitchFamiliar,
     // Use this grimoire at preparation and already be able to prepare the stated rank.
     GrimoirePreparation,
@@ -141,7 +170,7 @@ terms!(SpellLimit {
     // Take the greater of the focus spell count and the attuned apparition
     // count (optionally only primaries), then apply the maximum.
     FocusByApparitions { maximum: u8, primary_only: bool },
-    FocusCap { maximum: u8 }, RequiresAttunement, Creed, Channel, BothFonts, Combination, Reservoir, KnownVersion, MissingVersion, Halcyon, EvenLevel, Cold, SpellAttack, MinimumSpellAttacks { count: u8 }, IllusionOrMental, PetSpell { hourly:bool }, MentalNotKnown { daily:u8, minutes:u8 }, InnateChoice, CovenChoice, ListOnly, RestrictedCast, Medic, FocusGrant,
+    FocusBySpells { maximum: u8 }, FocusCap { maximum: u8 }, RequiresAttunement, Creed, Channel, BothFonts, Combination, Reservoir, KnownVersion, MissingVersion, Halcyon, EvenLevel, Cold, SpellAttack, MinimumSpellAttacks { count: u8 }, IllusionOrMental, PetSpell { hourly:bool }, MentalNotKnown { daily:u8, minutes:u8 }, InnateChoice, ListOnly, RestrictedCast, Medic, FocusGrant,
     AncestryInnate, LizardfolkTradition, OtherTradition, AtMost, RetrainingOnly,
     MindOnly, FlexibleCollection, FixedCantrip, CantripChoice, Order, Conflux, StudiousSpell, Grave, Link, HexChoice, Hex, FamiliarChoice, Gift, Bloodline, AdvancedBloodline, GreaterBloodline, Dirge, Familiar, FeyGift, DestroyThrall,
     PrimaryApparition, PsiRecovery, AttunedSignature, MysteryGift, InitialRevelation,
@@ -201,6 +230,7 @@ impl SpellRule {
         match self.limit {
             SpellLimit::TemporaryRepertoire
             | SpellLimit::DailyRoll { .. }
+            | SpellLimit::NewRituals { .. }
             | SpellLimit::SharedDailyChoice
             | SpellLimit::PreparedDailyChoice
             | SpellLimit::DailyChoice { .. }
@@ -369,20 +399,5 @@ impl SpellSelection {
     /// A character binding this rule must also identify the occurrence of the provider.
     pub fn budget(&self) -> (&crate::RecordKey, &str, SpellPool, SpellRank, SpellAmount) {
         (&self.owner, &self.field, self.pool, self.rank, self.amount)
-    }
-
-    /// Resolve a specific allowance without turning repeated choices into
-    /// extra grants or assigning a later member to an earlier pick.
-    pub fn budget_at(&self, ordinal: u8) -> Option<impl Serialize + Eq + '_> {
-        let allowed = if self.occurrences.is_empty() {
-            ordinal == 1
-        } else {
-            self.occurrences.iter().any(|pick| pick.ordinal == ordinal)
-        };
-        allowed.then(|| (self.budget(), ordinal))
-    }
-
-    pub fn same_budget(&self, other: &Self) -> bool {
-        self.budget() == other.budget()
     }
 }

@@ -22,14 +22,12 @@ export type SearchResultTableState = {
 };
 
 export function useSearchResultTable({
-  spellOffer,
   active = true,
   offeredKind,
   confirmedKind,
   page,
   epoch,
 }: {
-  spellOffer?: import("../../generated/atlas").SpellSearchScope;
   active?: boolean;
   offeredKind: SearchTableKind | null;
   // Undefined means the current filter has not been verified against this page.
@@ -50,14 +48,7 @@ export function useSearchResultTable({
     !pageRows && active && preferredKind !== null && preferredKind === offeredKind;
   const generation = requested ? page?.artifact_generation : undefined;
   const keys = generation ? page?.rows.map((row) => row.record.record_key) : undefined;
-  const queryKey = [
-    "search-table",
-    epoch,
-    generation,
-    offeredKind,
-    keys,
-    spellOffer,
-  ] as const;
+  const queryKey = ["search-table", epoch, generation, offeredKind, keys] as const;
   const enabled = Boolean(
     generation && keys?.length && offeredKind && confirmedKind === offeredKind,
   );
@@ -72,7 +63,6 @@ export function useSearchResultTable({
         throw new Error("Search results are unavailable");
       const answer = await searchTable(
         {
-          spell_offer: spellOffer,
           table_kind: offeredKind,
           record_keys: keys,
           expected_artifact_generation: generation,

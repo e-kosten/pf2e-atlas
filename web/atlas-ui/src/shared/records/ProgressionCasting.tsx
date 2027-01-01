@@ -226,7 +226,6 @@ export function ProgressionCasting({
   schedule,
   links: alternatives = [],
   identity,
-  compact = false,
   onReference,
   detail,
   changes,
@@ -237,7 +236,6 @@ export function ProgressionCasting({
   schedule?: ClassCastingView | null;
   links?: readonly Link[];
   identity: string;
-  compact?: boolean;
   onReference?: RecordReferenceHandler;
   detail?: (link: Link) => ReactNode;
   changes?: ReactNode;
@@ -247,7 +245,7 @@ export function ProgressionCasting({
 }) {
   const inherited = useReferenceRecordNavigation(),
     open = onReference ?? inherited;
-  const { root, wide, retain } = useScheduleLayout(compact || !schedule);
+  const { root, wide, retain } = useScheduleLayout(!schedule);
   const [saved, save] = useSpellInspection(
     schedule && detail && !reverse ? scheduleInspection : identity,
   );
@@ -396,8 +394,8 @@ export function ProgressionCasting({
   return (
     <div
       ref={root}
-      data-spell-list={!compact || undefined}
-      data-schedule-length={!compact ? levels.length : undefined}
+      data-spell-list
+      data-schedule-length={levels.length}
       className={"spell-offer" + (schedule ? " progression-casting" : "")}
     >
       {branches.length > 1 && (
@@ -479,12 +477,11 @@ export function ProgressionCasting({
               </div>
             )}
             {!showMatrix && slots}
-            {compact && selected && paths?.(selected, current)}
           </div>
         )}
       </div>
       {capacity ? slotSchedule?.remaining : changes}
-      {!compact && selected && paths?.(selected, current)}
+      {selected && paths?.(selected, current)}
     </div>
   );
 }

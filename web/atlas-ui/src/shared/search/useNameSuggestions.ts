@@ -7,7 +7,6 @@ import { useReferenceQueryRetirement } from "../queries/useReferenceQueryRetirem
 import { assertKeywordSearch, assertSearchIdentity } from "./searchIdentity";
 
 export type NameSuggestionContext = {
-  spellOffer?: import("../../generated/atlas").SpellSearchScope;
   enabled: boolean;
   filter: QueryPredicate | null;
   generation: string | null;
@@ -31,14 +30,7 @@ export function useNameSuggestions(
     Array.from(draft.trim()).length >= 2;
   const filter = context?.filter ?? null;
   const generation = context?.generation ?? null;
-  const key = [
-    "search-name-suggestions",
-    draft,
-    filter,
-    generation,
-    context?.epoch,
-    context?.spellOffer,
-  ];
+  const key = ["search-name-suggestions", draft, filter, generation, context?.epoch];
   const result = useQuery({
     queryKey: key,
     meta: referenceQueryMeta,
@@ -47,7 +39,6 @@ export function useNameSuggestions(
     queryFn: async ({ signal }) => {
       const page = await searchPage(
         {
-          spell_offer: context?.spellOffer,
           criteria: {
             kind: "text_search",
             mode: "lexical",
@@ -67,12 +58,7 @@ export function useNameSuggestions(
       if (!page.page.has_more) return { artifact_generation, rows: page.rows };
 
       const exact = await searchExact(
-        {
-          spell_offer: context?.spellOffer,
-          query: draft,
-          filter,
-          expected_artifact_generation: artifact_generation,
-        },
+        { query: draft, filter, expected_artifact_generation: artifact_generation },
         signal,
       );
       assertSearchIdentity(exact, undefined, artifact_generation);

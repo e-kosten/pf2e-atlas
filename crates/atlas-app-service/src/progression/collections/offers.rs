@@ -104,14 +104,16 @@ impl RecordOffers {
             })
             .collect()
     }
-    pub(in crate::progression) fn covers(&self, route: &BuildRoute) -> bool {
+    pub(in crate::progression) fn covers(
+        &self,
+        catalog: &atlas_search::BuildCatalog,
+        route: &BuildRoute,
+    ) -> bool {
         if route.decision.mode == Terms::Literal
             && route.decision.choice.is_none()
             && route.decision.via.is_none()
-            && atlas_record::progression::SpellAdvancementPreparation::covers_literal(
-                &route.provider,
-                route.decision.picks,
-            )
+            && catalog.spells.get(&route.provider).and_then(|s| s.literal)
+                == Some(route.decision.picks)
         {
             return true;
         }

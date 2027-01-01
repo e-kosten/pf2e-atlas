@@ -367,9 +367,6 @@ fn ancestry_feat_can_supply_a_chosen_innate_cantrip_without_awarding_its_pool() 
 #[test]
 #[ignore = "requires pinned full index"]
 fn summoner_uses_the_selected_eidolon_in_search_and_on_the_return_path() {
-    use atlas_app_model::{
-        SearchCriteria, SearchPageRequest, SearchResultsRequest, SpellSearchScope,
-    };
     let atlas = Atlas::open();
     let key = "classfeatures:gWcN75VNpSZ4FqNb";
     let open = atlas.context(key, None, None).unwrap();
@@ -421,47 +418,11 @@ fn summoner_uses_the_selected_eidolon_in_search_and_on_the_return_path() {
             offers.all(|(_, s)| s.source.tradition.unwrap().as_str() == expected),
             "{value}"
         );
-        let scope = SpellSearchScope {
-            artifact_generation: atlas.generation.clone(),
-            key: id(&link.subject).to_owned(),
-            visit_scope: spell
-                .offer_scope
-                .clone()
-                .or_else(|| link.visit_scope.clone())
-                .unwrap(),
-        };
-        let result = atlas
-            .app
-            .search_page(
-                SearchResultsRequest {
-                    spell_offer: Some(scope),
-                    include_journal_pages: Some(true),
-                    include_summary_definitions: false,
-                    result_detail: Default::default(),
-                    connection_scope: None,
-                    sort: None,
-                    ranking: None,
-                    search_profile: None,
-                    criteria: SearchCriteria::ListRecords {
-                        filter: Some(spell.browse.as_ref().unwrap().predicate.clone()),
-                    },
-                    page: SearchPageRequest {
-                        number: 1,
-                        size: 100,
-                    },
-                    expected_artifact_generation: None,
-                },
-                &ReadExecutionContext::uncancellable(),
-            )
-            .unwrap()
-            .spell_offer
-            .unwrap();
-        assert_eq!(result.candidates, spell.structural_count);
-        assert_eq!(result.source.provider.visit_scope, selected.visit_scope);
-        let member = result.members.first().unwrap();
+        let members = super::spells::searched_members(&atlas, link);
+        let member = members.first().unwrap();
         let reverse = atlas.graph(
-            &member.record_key,
-            Some(&member.visit_scope),
+            &member.navigation.record_key,
+            member.actions[0].visit_scope.as_deref(),
             ProgressionPathDirection::Incoming,
         );
         let sources = reverse.decisions.unwrap().choices;
@@ -493,7 +454,7 @@ fn summoner_uses_the_selected_eidolon_in_search_and_on_the_return_path() {
             panic!("missing reverse source");
         };
         assert_eq!(active.provider.visit_scope, selected.visit_scope);
-        counts.insert(value, result.candidates);
+        counts.insert(value, members.len());
     }
     assert_ne!(counts["Arcane"], counts["Divine"]);
     assert!(counts["Fey"] > counts["Primal"]);

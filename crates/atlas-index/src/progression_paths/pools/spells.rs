@@ -20,6 +20,7 @@ fn pool_limit(offer: &PoolOffer) -> SpellLimit {
         && matches!(
             rule.limit,
             SpellLimit::Cold
+                | SpellLimit::AtWillDamage { .. }
                 | SpellLimit::SpellAttack
                 | SpellLimit::FeyGift
                 | SpellLimit::IllusionOrMental
@@ -179,6 +180,10 @@ impl SqliteIndexReader {
         providers: Option<&BTreeSet<RecordKey>>,
         packs: &str,
     ) -> Result<Vec<PoolOffer>, IndexError> {
+        let excluded_packs =
+            serde_json::from_str::<BTreeMap<String, serde::de::IgnoredAny>>(packs)?
+                .into_keys()
+                .collect::<Vec<_>>();
         let policy = admitted_pack("r", "?1");
         let filter = if providers.is_some() {
             "AND o.owner_record_id IN
@@ -197,11 +202,13 @@ impl SqliteIndexReader {
         // A later tier may use an earlier learning rule. Read only its
         // declared supplier, then keep that supplier's own slots out of
         // this provider-specific projection.
+        let selectors = &self.selector_catalog()?.spells;
+        let learning = |k: &RecordKey| selectors.get(k).and_then(|s| s.learning.as_ref());
         let owners = providers.map(|keys| {
             let mut owners = keys.clone();
             owners.extend(
                 keys.iter()
-                    .filter_map(atlas_record::progression::SpellAdvancementPreparation::supplier)
+                    .filter_map(|key| learning(key).map(|l| &l.supplier))
                     .cloned(),
             );
             owners
@@ -240,11 +247,11 @@ impl SqliteIndexReader {
                 Advancement::Capability(c) if matches!(c.target, Capability::SpellList { .. }) => {}
                 Advancement::Spell(s) => match s.effect {
                     Benefit::RankAdditions { .. } if s.archetype.is_some() => {
-                        additions.push((provider, s, &occurrence.condition));
+                        additions.push((provider, s, &occurrence.condition, (part, step, effect)));
                         continue;
                     }
                     Benefit::Rule { rule } if rule.is_list_pick() && s.tradition.is_some() => {}
-                    Benefit::SpellSlot { .. } | Benefit::RepertoireCantrips { .. } => {}
+                    Benefit::SpellSlot { .. } => {}
                     _ => continue,
                 },
                 _ => continue,
@@ -253,10 +260,12 @@ impl SqliteIndexReader {
                 continue;
             }
             let spell = PoolSpell {
+                excluded_packs: excluded_packs.clone(),
                 scheduled_level: change.scheduled_level(occurrence.timing),
                 condition: occurrence.condition.clone(),
                 advancement: *change.clone(),
                 via: None,
+                supplier: None,
                 trigger: None,
                 gifts: BTreeMap::new(),
             };
@@ -273,54 +282,58 @@ impl SqliteIndexReader {
         }
         // A slot by itself never creates a pick. Match only a unique ongoing
         // addition at the declared supplier with the same entry, guard, mode and tradition.
-        rules.retain_mut(|(provider, _, spell)| {
+        let mut checked = Vec::with_capacity(rules.len());
+        for (provider, address, mut spell) in rules {
             let Advancement::Spell(slot) = &spell.advancement else {
-                return true;
+                checked.push((provider, address, spell));
+                continue;
             };
             if !matches!(slot.effect, Benefit::SpellSlot { .. }) {
-                return true;
+                checked.push((provider, address, spell));
+                continue;
             }
-            let Some(owner) =
-                atlas_record::progression::SpellAdvancementPreparation::supplier(provider)
-            else {
-                return false;
+            let Some(terms) = learning(&provider) else {
+                continue;
             };
-            let mut matched = additions.iter().filter(|(source, s, guard)| {
+            let owner = &terms.supplier;
+            let mut matched = additions.iter().filter(|(source, s, guard, _)| {
                 source == owner
                     && **guard == spell.condition
                     && s.archetype == slot.archetype
                     && s.mode == slot.mode
                     && s.tradition == slot.tradition
             });
-            let Some((source, addition, _)) = matched.next() else {
-                return false;
+            let Some((source, addition, _, (part, step, effect))) = matched.next() else {
+                return Err(IndexError::Invalid(format!(
+                    "Invalid learning supplier {owner} for {provider}"
+                )));
             };
             if matched.next().is_some() {
-                return false;
+                return Err(IndexError::Invalid(format!(
+                    "Invalid learning supplier {owner} for {provider}"
+                )));
             }
-            if source != provider {
+            if source != &provider {
                 spell.via = Some(source.clone())
             }
+            spell.supplier = Some((source.clone(), *part, *step, *effect));
             spell.trigger = Some(slot.clone());
-            let Some(learning) =
-                atlas_record::progression::SpellAdvancementPreparation::triggered_learning(
-                    provider, slot, addition,
-                )
-            else {
-                return false;
+            let Some(learning) = terms.triggered_learning(slot, addition) else {
+                return Err(IndexError::Invalid(format!(
+                    "Invalid learning supplier {owner} for {provider}"
+                )));
             };
             spell.advancement = Advancement::Spell(learning);
-            true
-        });
+            checked.push((provider, address, spell));
+        }
+        let mut rules = checked;
         self.attach_gifts(rules.iter_mut().map(|(_, _, spell)| spell), packs)?;
         let mut offers = Vec::with_capacity(rules.len());
         for (provider, source, spell) in rules {
             if let Some((required, advancement, condition)) =
-                atlas_record::progression::SpellAdvancementPreparation::fey_archetype_option(
-                    &provider,
-                    &spell.advancement,
-                    spell.condition.as_ref(),
-                )
+                learning(&provider).and_then(|terms| {
+                    terms.fey_archetype_option(&spell.advancement, spell.condition.as_ref())
+                })
                 && let PoolSource::Spell {
                     part, step, effect, ..
                 } = source
@@ -376,38 +389,103 @@ impl SqliteIndexReader {
         }
         let provider = admitted_pack("b", "?1");
         let spell = admitted_pack("s", "?1");
-        let sql = format!("SELECT b.key,s.key,b.name
+        let sql = format!("SELECT b.key,s.key,b.name,s.name,p.rank,o.grant_part,o.step_index,o.effect_index
              FROM progression_outcomes o JOIN records b ON b.record_id=o.owner_record_id
-             JOIN records s ON s.key=o.target_subject
+             JOIN records s ON s.key=o.target_subject JOIN spell_projection p ON p.root_record_id=s.record_id AND p.actor_item_id IS NULL
              WHERE o.operation='spell_receipt' AND o.spell_benefit='repertoire'
              AND b.pack_id='classfeatures' AND {provider} AND {spell} ORDER BY b.name_lookup_key,b.key");
         self.count_statement();
         let mut stmt = self.native()?.prepare_cached(&sql)?;
         let mut rows = stmt.query([packs])?;
+        let mut parts = BTreeSet::new();
+        let mut addresses = Vec::new();
         while let Some(row) = rows.next()? {
-            let owner = indexed_key(row.get(0)?)?;
-            let target = indexed_key(row.get(1)?)?;
-            for (pool, tradition, rank, offer) in &mut eligible {
-                if let Some((_, branch)) =
-                    atlas_record::progression::SpellAdvancementPreparation::repertoire_gifts(
-                        &target, *pool, *tradition, *rank,
-                    )
-                    .find(|(provider, _)| *provider == &owner)
-                {
-                    offer
-                        .gifts
-                        .entry(target.clone())
-                        .or_default()
-                        .push(RepertoireGift {
-                            provider: owner.clone(),
-                            title: row.get(2)?,
-                            branch: branch.cloned(),
-                            off_list: false,
-                        });
+            let part = (indexed_key(row.get(0)?)?, row.get::<_, usize>(5)?);
+            parts.insert(part.clone());
+            let gift = RepertoireGift {
+                spell_name: row.get(3)?,
+                printed_rank: row.get(4)?,
+                provider: part.0.clone(),
+                title: row.get(2)?,
+                branch: None,
+                off_list: false,
+            };
+            addresses.push((
+                part,
+                indexed_key(row.get(1)?)?,
+                row.get(6)?,
+                row.get(7)?,
+                gift,
+            ));
+        }
+        if parts.is_empty() {
+            return Ok(());
+        }
+        self.count_statement();
+        let grants = bodies(self.native()?, &parts)?;
+        for (part, target, step, effect, mut gift) in addresses {
+            let award = grants
+                .get(&part)
+                .and_then(|g| g.award(step, effect))
+                .filter(|a| a.receipt.target == target)
+                .ok_or_else(|| IndexError::Invalid("Missing repertoire receipt".into()))?;
+            use atlas_domain::{
+                ActivationCondition as Guard, GuardTest, SpellBenefit, SpellOrigin, SpellRank,
+            };
+            let (limit, learned, fixed) = match award.receipt.spell {
+                Some(SpellBenefit::Repertoire { rank }) => (
+                    SpellLimit::ConsciousMindGiftPool,
+                    SpellRank::Exact { rank },
+                    Some(SpellTradition::Occult),
+                ),
+                Some(SpellBenefit::Rule { rule }) => {
+                    let limit = match rule.limit {
+                        SpellLimit::Gift => SpellLimit::BloodlineGiftPool,
+                        SpellLimit::MysteryGift => SpellLimit::MysteryGiftPool,
+                        _ => continue,
+                    };
+                    let fixed = match rule.origin {
+                        SpellOrigin::Class { tradition } => Some(tradition),
+                        SpellOrigin::SelectedTradition => None,
+                        _ => continue,
+                    };
+                    (limit, rule.learned_rank, fixed)
                 }
+                _ => continue,
+            };
+            let prior = |term: &Guard| {
+                matches!(
+                    term,
+                    Guard::Test(GuardTest::PriorSelection { .. }) | Guard::Any(_)
+                )
+            };
+            gift.branch = match award.condition {
+                Some(Guard::All(guards)) => guards.into_iter().find(prior),
+                condition => condition.filter(prior),
+            };
+            for (pool, tradition, rank, offer) in &mut eligible {
+                if *pool != limit || *rank != learned || fixed.is_some_and(|t| *tradition != t) {
+                    continue;
+                }
+                if fixed.is_none()
+                    && let Some(Guard::Test(GuardTest::PriorSelection { value, .. })) = &gift.branch
+                    && value != tradition.as_str()
+                {
+                    continue;
+                }
+                offer
+                    .gifts
+                    .entry(target.clone())
+                    .or_default()
+                    .push(gift.clone());
             }
         }
         Ok(())
+    }
+
+    pub(super) fn may_have_repertoire_gift(&self, target: &RecordKey) -> Result<bool, IndexError> {
+        self.count_statement();
+        Ok(self.native()?.prepare_cached("SELECT EXISTS(SELECT 1 FROM progression_outcomes WHERE operation='spell_receipt' AND spell_benefit='repertoire' AND target_subject=?)")?.query_row([target.to_string()],|r|r.get(0))?)
     }
 
     pub fn immediate_spell_offers(
@@ -487,13 +565,21 @@ impl List {
                         }
                     }
                 }
+                if matches!(
+                    rule.limit,
+                    SpellLimit::AtWillDamage {
+                        deals_damage: false
+                    }
+                ) {
+                    // The damage field cannot rule out other direct harm.
+                    conditional.clone_from(&members);
+                }
                 offer.conditional_members = conditional;
             }
             offer.members = members;
             return Ok(());
         }
-        offer.members = self.cantrips.clone();
-        Ok(())
+        Err(IndexError::Invalid("Not a spell selection".into()))
     }
 }
 

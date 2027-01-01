@@ -19,17 +19,12 @@ export function GraphSpellFacts({
   const offers = pages.flatMap(
     (p) => p.decisions?.choices?.filter((link) => link.step?.spell) ?? [],
   );
-  const scheduled = pages.some((page) => page.casting);
   const effects = pages.flatMap((page) =>
     page.links.filter(
       ({ route }) =>
         isSpellAdvancement(route) &&
         route.kind === "effect" &&
-        route.outcome.presentation.spell_placement?.kind !== "independent_learning" &&
-        !(
-          scheduled &&
-          route.outcome.presentation.spell_placement?.kind === "selection_term"
-        ),
+        route.outcome.presentation.spell_placement?.kind !== "independent_learning",
     ),
   );
   const { changes } = spellChanges(effects, offers, label, onReference, complete);

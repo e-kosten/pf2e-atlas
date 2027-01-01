@@ -3,8 +3,7 @@
 pub(super) mod inputs;
 use super::*;
 use atlas_app_model::{
-    ProgressionInputEdit, ProgressionInputOperation, ProgressionLinkView,
-    ProgressionSubjectRead as Read, ProgressionSubjectRequest,
+    ProgressionLinkView, ProgressionSubjectRead as Read, ProgressionSubjectRequest,
     ProgressionSubjectResult as ResultView,
 };
 use atlas_app_service::AtlasAppService;
@@ -23,9 +22,12 @@ fn cursor(
     link: &ProgressionLinkView,
 ) -> Option<String> {
     if side == 0
-        && let ProgressionSubject::Choice { key } = &link.subject
+        && matches!(link.subject, ProgressionSubject::Choice { .. })
         && link.visit_scope.is_some()
-        && atlas_record::progression::decisions::spell_source(f.key, key)
+        && link
+            .step
+            .as_ref()
+            .is_some_and(|s| s.spell_source && s.provider == f.key)
     {
         return Some(format!("v2/{}/{}/{index}", f.generation, f.key));
     }
@@ -80,28 +82,6 @@ fn present_action(
     }
 }
 
-// A member may also have a record action. Its dependent choice takes precedence.
-fn continuation<'a>(
-    provider: &str,
-    entry: &'a ProgressionAccessEntryView,
-) -> Option<&'a ProgressionLinkView> {
-    let mut choices = entry.facts.iter().filter(|link| {
-        matches!(&link.subject, ProgressionSubject::Choice { key }
-            if atlas_record::progression::decisions::spell_source(provider, key))
-    });
-    if let Some(choice) = choices.next() {
-        return (choices.next().is_none() && choice.visit_scope.is_some()).then_some(choice);
-    }
-    let [action] = entry.actions.as_slice() else {
-        return None;
-    };
-    (action.role == atlas_app_model::ProgressionLinkRole::Decision
-        && action.visit_scope.is_some()
-        && matches!(&action.subject, ProgressionSubject::Record { record_key }
-            if record_key == &entry.navigation.record_key))
-    .then_some(action)
-}
-
 pub(super) fn follow(
     service: &AtlasAppService,
     view: &ProgressionView,
@@ -110,13 +90,6 @@ pub(super) fn follow(
     token: &str,
 ) -> Result<ExitCode, String> {
     let invalid = || invalid_visit(f);
-    let filtered = options.spell_name.is_some()
-        || options.spell_rank.is_some()
-        || options.spell_trait.is_some()
-        || options.spell_rarity.is_some();
-    if token.starts_with("v3/") && options.direction == Direction::Overview {
-        return inputs::follow(service, f, token, options, filtered);
-    }
     if token.len() > 512 || options.direction != Direction::Overview {
         return invalid();
     }
@@ -138,7 +111,7 @@ pub(super) fn follow(
     };
     let mut link = link.clone();
     if matches!(link.subject, ProgressionSubject::Choice { .. }) {
-        if filtered {
+        if options.spell_filters().next().is_some() {
             return invalid();
         }
         for member in parts {
@@ -172,7 +145,7 @@ pub(super) fn follow(
             if entry.navigation.record_key != member {
                 return invalid();
             }
-            let Some(next) = continuation(f.key, entry) else {
+            let Some(next) = AtlasAppService::next_spell_action(entry) else {
                 return invalid();
             };
             link = next.clone();
@@ -210,51 +183,10 @@ fn show_options(
     else {
         return invalid();
     };
-    let mut scope = link.visit_scope.clone();
-    let read = |visit_scope, read| {
-        service.progression_subject(
-            ProgressionSubjectRequest {
-                artifact_generation: f.generation.into(),
-                key: key.clone(),
-                visit_scope,
-                read,
-            },
-            &ReadExecutionContext::uncancellable(),
-        )
-    };
+    let mut filters = std::collections::BTreeMap::new();
     let mut next = args(f, token);
-    for (input, text) in [
-        ("spell_name", &options.spell_name),
-        ("spell_rank", &options.spell_rank),
-        ("spell_trait", &options.spell_trait),
-        ("spell_rarity", &options.spell_rarity),
-    ] {
-        let Some(value) = text else { continue };
-        let edit = ProgressionInputEdit {
-            input: input.into(),
-            operation: ProgressionInputOperation::Set,
-            value: Some(value.clone()),
-        };
-        let context = match app_result(
-            read(
-                scope,
-                Read::PathContext {
-                    subject: link.subject.clone(),
-                    edit: Some(edit),
-                },
-            ),
-            f.json,
-        )? {
-            ControlFlow::Continue(v) => v,
-            ControlFlow::Break(exit) => return Ok(exit),
-        };
-        let ResultView::PathContext { context } = context.result else {
-            return invalid();
-        };
-        scope = context.visit_scope;
-        if scope.is_none() {
-            return invalid();
-        }
+    for (input, value) in options.spell_filters() {
+        filters.insert(input.to_owned(), value.clone());
         if let Some(args) = &mut next {
             args.push(format!("--{}={value}", input.replace('_', "-")))
         }
@@ -264,7 +196,19 @@ fn show_options(
         .map_or(Read::ChoiceOverview { paths_only: false }, |offset| {
             Read::ChoiceOptions { offset }
         });
-    let response = match app_result(read(scope, request), f.json)? {
+    let response = match app_result(
+        service.progression_spell_options(
+            ProgressionSubjectRequest {
+                artifact_generation: f.generation.into(),
+                key: key.clone(),
+                visit_scope: link.visit_scope.clone(),
+                read: request,
+            },
+            filters,
+            &ReadExecutionContext::uncancellable(),
+        ),
+        f.json,
+    )? {
         ControlFlow::Continue(v) => v,
         ControlFlow::Break(exit) => return Ok(exit),
     };
@@ -282,7 +226,7 @@ fn show_options(
         if !token.starts_with("v2/") {
             return None;
         }
-        continuation(f.key, entry)?;
+        AtlasAppService::next_spell_action(entry)?;
         let mut command = args(f, &format!("{token}#{}", entry.navigation.record_key))?;
         command.extend(["--".into(), f.key.into()]);
         Some(command)
@@ -321,6 +265,13 @@ fn show_options(
         if let ResultView::ChoiceOverview { node, .. } = &response.result {
             for note in &node.qualifications {
                 line(2, note)
+            }
+            if let Some(action) = &node.spell_search
+                && let Some(workspace) = f.workspace
+                && let Some(command) = spell_search_command(&action.predicate, workspace)
+            {
+                line(2, &action.label);
+                line(4, &command);
             }
         }
         if let Some(page) = page {

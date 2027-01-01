@@ -1,4 +1,3 @@
-import { SpellSearchNote } from "../../shared/search/SpellSearch";
 import { Fragment, type ReactNode } from "react";
 import type {
   AttributeChoiceView,
@@ -138,7 +137,6 @@ function SearchTableName({
           {qualifiers.join(" · ")}
         </span>
       )}
-      <SpellSearchNote recordKey={record.record_key} />
       {action}
     </th>
   );

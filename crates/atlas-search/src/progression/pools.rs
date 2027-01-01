@@ -5,6 +5,12 @@ use atlas_index::{
 };
 
 impl AtlasRetrievalService {
+    pub fn spell_selector(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Option<&atlas_record::progression::SpellSelector>, SearchError> {
+        Ok(self.index.spell_selector(key)?)
+    }
     pub fn ancestry_innate_spells(
         &self,
     ) -> Result<BTreeMap<RecordKey, atlas_index::AncestryInnateSpells>, SearchError> {

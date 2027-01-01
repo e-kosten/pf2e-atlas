@@ -7,7 +7,6 @@ import { SpellPrerequisites } from "./SpellPrerequisites";
 import type {
   ProgressionLinkView as Link,
   ClassCastingView,
-  SpellSearchScope,
 } from "../../generated/atlas";
 
 import { ClassBrowseLink } from "./ReferenceProfiles";
@@ -19,7 +18,12 @@ import {
 import { compactSpellRank, ProgressionCasting } from "./ProgressionCasting";
 import "./spellProgression.css";
 
-export function offerFor(link: Link, generation: string): SpellSearchScope | undefined {
+export type SpellPath = {
+  key: string;
+  visit_scope: string;
+  artifact_generation: string;
+};
+export function offerFor(link: Link, generation: string): SpellPath | undefined {
   const spell = link.step?.spell;
   const scope = spell?.offer_scope ?? link.visit_scope;
   if (!spell || !scope || link.subject.kind !== "requirement") return;
@@ -38,18 +42,39 @@ export function SpellBrowse({
   forClass?: string;
 }) {
   const activation = useContext(ProgressionActivation);
-  const offer = offerFor(link, generation);
-  if (!offer) return <ListLink link={link} />;
-  const count = link.option_count ?? link.step?.spell?.structural_count;
+  const spell = link.step?.spell;
+  if (!spell || (!spell.browse && !offerFor(link, generation)))
+    return <ListLink link={link} />;
+  const searchAll = spell.browse?.label === "Search all candidates";
+  const count = searchAll
+    ? spell.structural_count
+    : (link.option_count ?? spell.structural_count);
+  const label =
+    (searchAll ? "Search all " : "Search ") +
+    count +
+    (count === 1 ? " spell" : " spells");
   return (
-    <ClassBrowseLink
-      offer={offer}
-      predicate={link.step?.spell?.browse?.predicate ?? null}
-      onBrowse={activation?.browse}
-    >
-      {children ?? "Search " + count + (count === 1 ? " spell" : " spells")}
-      {forClass && " · " + forClass}
-    </ClassBrowseLink>
+    <>
+      <ClassBrowseLink
+        predicate={spell.browse?.predicate ?? null}
+        onBrowse={activation?.browse}
+      >
+        {searchAll ? label : (children ?? label)}
+        {forClass && " · " + forClass}
+      </ClassBrowseLink>
+      {spell.exceptions?.map(({ record_key, title, qualification }) => (
+        <span className="spell-key spell-exception" key={record_key}>
+          <ProgressionSubjectLink
+            subject={{ kind: "record", record_key }}
+            label={title}
+          >
+            {title}
+          </ProgressionSubjectLink>
+          {" · "}
+          {qualification}
+        </span>
+      ))}
+    </>
   );
 }
 
@@ -59,7 +84,7 @@ function ClassSpellPaths({
   options,
   identity,
 }: {
-  options: { label: string; value: string; scope: SpellSearchScope }[];
+  options: { label: string; value: string; scope: SpellPath }[];
   identity: string;
 }) {
   const [saved, save] = useSpellInspection<string>("paths:" + identity);

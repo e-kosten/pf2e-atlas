@@ -5,22 +5,13 @@ owner = "classfeatures:5tSR0WzMPFn5s3Xs"
 kind = "mind"
 description = "56bce745f21f5861c22ed7a5b0891e21668eceebe50ed0f919f113b76e673146"
 
-[psychic.roster]
+# Pin the resolved identities of the printed name references.
+[psychic.identities]
+granted = "69ffe9e75cc9812c0badbf5119ec62703ed0a3998bdaa5285ee5a98e25f23aa9"
 standard = [
-    { name = "Frostbite", target = "spells-srd:IxhGEKl63R4QBvkj" },
-    { name = "Ignition", target = "spells-srd:6DfLZBl8wKIV03Iq" },
+    "f2becf681a9cf938ed7effcceded31d4dc0895d4f14f391b18481f4445fa6315",
+    "e27ac25ff62203a8e74a8896ec81a9ba84838dbdd1646e57aee44b649052952f",
 ]
-surface = { name = "Thermal Stasis", target = "spells-srd:dhpXpzt7TCm8TbHM" }
-deeper = { name = "Entropic Wheel", target = "spells-srd:X4T5RlQBrdpmA35n" }
-deepest = { name = "Redistribute Potential", target = "spells-srd:bZMwSGc9t5K7uxZV" }
-repertoire = [
-    { name = "Breathe Fire", target = "spells-srd:y6rAdMK6EFlV6U0t" },
-    { name = "Blazing Bolt", target = "spells-srd:ZxHC7V7HtjUsB8zH" },
-    { name = "Fireball", target = "spells-srd:sxQZ6yqTn0czJxVd" },
-    { name = "Ice Storm", target = "spells-srd:kHyjQbibRGPNCixx" },
-    { name = "Howling Blizzard", target = "spells-srd:xxWhyl81w3ckslAU" },
-    { name = "Frozen Fog", target = "spells-srd:nOVSmPZsCm1C1sI3" },
-    { name = "Volcanic Eruption", target = "spells-srd:O7ZEqWjwdKyo2CUv" },
-    { name = "Arctic Rift", target = "spells-srd:C2GYCH3TtUFqPfdX" },
-    { name = "Falling Stars", target = "spells-srd:jrBa9deU2ULFWvSl" },
-]
+surface = "5191f6807dc952c6ca1d11f8b0547f997f55f6081034093af3e2313b5415dbc4"
+deeper = "33fda09d358a7c3ac6cb0bb3ea2b0d339b6d6cf5a5f8a3b6429047e8729b2cab"
+deepest = "40c930643977f48835db4cc17e1e55bde20b11c8813b2eb3051b509e4acd625c"

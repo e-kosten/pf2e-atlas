@@ -11,12 +11,14 @@ mod specialization;
 pub use directions::DirectionProbe;
 use specialization::Specializations;
 
+type SpellSelectors = Arc<BTreeMap<RecordKey, atlas_record::progression::SpellSelector>>;
 type OrderingData = BTreeMap<RecordKey, (Option<u8>, String)>;
 
 /// Immutable for the lifetime of the admitted SQLite read. A visit can
 /// prune candidates and add local ordering entries, never edit this base.
 #[derive(Default)]
 pub(crate) struct SelectorCatalog {
+    pub(super) spells: SpellSelectors,
     packs: Option<String>,
     specializations: Specializations,
     decisions: Vec<(RecordKey, Decision)>,
@@ -70,6 +72,7 @@ impl SelectorCatalog {
 
 #[derive(Clone, Default)]
 pub struct BuildCatalog {
+    pub spells: SpellSelectors,
     pub training: BTreeMap<RecordKey, Vec<atlas_record::progression::facts::training::Training>>,
     pub routes: Vec<Arc<BuildRoute>>,
     /// Skill and receipt from the very same checked grant step.
@@ -89,6 +92,12 @@ pub struct BuildCatalog {
 }
 
 impl BuildCatalog {
+    pub fn spell_dependency(
+        &self,
+        key: &RecordKey,
+    ) -> Option<&atlas_record::progression::SpellDependency> {
+        self.spells.get(key)?.dependency.as_ref()
+    }
     pub fn direction_probe(&self, owner: &RecordKey) -> Option<&DirectionProbe> {
         self.direction
             .as_ref()
@@ -110,6 +119,7 @@ impl BuildCatalog {
             )
         };
         let mut catalog = Self {
+            spells: Arc::clone(&self.spells),
             members: Arc::clone(&self.members),
             selector_order: Arc::clone(&self.selector_order),
             native: Arc::clone(&self.native),
@@ -213,6 +223,7 @@ impl SqliteIndexReader {
         let Some(packs) = self.family_pack_policy()? else {
             return Ok(SelectorCatalog::default());
         };
+        let mut spells = BTreeMap::new();
         let mut members = BTreeMap::new();
         let mut order = BTreeMap::new();
         let mut decisions = Vec::new();
@@ -236,6 +247,9 @@ impl SqliteIndexReader {
             if terms.member.is_some() || !terms.decisions.is_empty() {
                 order.insert(key.clone(), (row.get(2)?, row.get(3)?));
             }
+            if let Some(spell) = terms.spell {
+                spells.insert(key.clone(), spell);
+            }
             if let Some(member) = terms.member {
                 members.insert(key.clone(), member);
             }
@@ -245,6 +259,7 @@ impl SqliteIndexReader {
         }
         let specializations = self.specializations(&packs, &decisions, &mut order)?;
         Ok(SelectorCatalog {
+            spells: Arc::new(spells),
             specializations,
             packs: Some(packs),
             decisions,
@@ -253,7 +268,13 @@ impl SqliteIndexReader {
         })
     }
 
-    fn selector_catalog(&self) -> Result<&SelectorCatalog, IndexError> {
+    pub fn spell_selector(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Option<&atlas_record::progression::SpellSelector>, IndexError> {
+        Ok(self.selector_catalog()?.spells.get(key))
+    }
+    pub(super) fn selector_catalog(&self) -> Result<&SelectorCatalog, IndexError> {
         if let Some(base) = self.selectors.get() {
             return Ok(base);
         }
@@ -317,6 +338,7 @@ impl SqliteIndexReader {
             return Ok(BuildCatalog::default());
         };
         let mut catalog = BuildCatalog {
+            spells: Arc::clone(&base.spells),
             members: Arc::clone(&base.members),
             selector_order: Arc::clone(&base.order),
             ..Default::default()

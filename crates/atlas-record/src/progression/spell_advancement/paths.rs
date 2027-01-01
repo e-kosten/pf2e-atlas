@@ -52,7 +52,7 @@ impl Preparation {
         }
     }
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Path {
     pub entry: RecordKey,
@@ -86,7 +86,7 @@ pub(super) struct Path {
     #[serde(default)]
     extra_slots: bool,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DailyCantrips {
     count: u8,
@@ -121,6 +121,13 @@ impl DailyCantrips {
 }
 
 impl Path {
+    pub(super) fn mode(&self) -> CastingMode {
+        if self.track == Track::Repertoire {
+            CastingMode::Repertoire
+        } else {
+            CastingMode::Prepared
+        }
+    }
     pub(super) fn valid_cantrips(&self) -> bool {
         if self.cantrip_note.is_some() && self.cantrips == 0 {
             return false;
@@ -143,11 +150,14 @@ impl Path {
             Track::Repertoire => false,
         }
     }
-    pub(super) fn preparation_source(&'static self) -> Option<super::SpellDependency> {
+    pub(super) fn preparation_source(
+        &self,
+        state: &SpellAdvancementPreparation,
+    ) -> Option<super::SpellDependency> {
         let (pool, _) = self.preparation?.terms();
         let candidates = match pool {
-            Pool::DeitySpells => &self.entry,
-            Pool::BondedApparition => sources::attunements().first()?.0,
+            Pool::DeitySpells => self.entry.clone(),
+            Pool::BondedApparition => state.attunements().first()?.0.clone(),
             _ => return None,
         };
         Some(super::SpellDependency::Preparation { pool, candidates })
@@ -193,7 +203,7 @@ impl Path {
         self.selector == Some(atlas_domain::ClassTraditionSource::Bloodline)
             && self.track == Track::Repertoire
     }
-    fn granted_options(&self) -> Limit {
+    fn granted_options(&self, state: &SpellAdvancementPreparation) -> Limit {
         if self.grants_bloodline_options() {
             return Limit::BloodlineGiftPool;
         }
@@ -202,7 +212,7 @@ impl Path {
         let gifts = self
             .supplier
             .as_ref()
-            .and_then(sources::source)
+            .and_then(|k| state.source(k))
             .and_then(|r| r.path.as_ref())
             .and_then(|p| p.gifts);
         match gifts {
@@ -233,7 +243,8 @@ impl Path {
     pub(super) fn grants(
         &self,
         state: &SpellAdvancementPreparation,
-        record: &SourceBackedRecord,
+        key: &RecordKey,
+        links: &[crate::source_content::ContentReferenceOccurrence],
         level: u8,
         mode: CastingMode,
     ) -> (Vec<Grant>, Vec<SpellAdvancement>) {
@@ -246,14 +257,15 @@ impl Path {
         {
             let heading = format!("{name} Spellcasting Feat");
             if self.linked {
-                evidence = prepared(record, vec![], description(), &state.resolver)
-                    .and_then(|c| state.section(&c, &heading))
+                evidence = state
+                    .section(links, &heading)
                     .filter(|(_, p)| checked_schedule(base, p))
                     .map(|(e, _)| e);
                 if evidence.is_none() {
                     return (
                         vec![],
                         vec![SpellAdvancement {
+                            varies_by_tradition: self.traditions.len() > 1,
                             field: description().into(),
                             archetype: Some(self.entry.clone()),
                             level: None,
@@ -294,6 +306,7 @@ impl Path {
                     None => note,
                 };
                 let row = SpellAdvancement {
+                    varies_by_tradition: self.traditions.len() > 1,
                     field: description().into(),
                     archetype: Some(self.entry.clone()),
                     level: at,
@@ -404,7 +417,7 @@ impl Path {
                 );
             }
             if let Some((slots, ordinal)) = schedule {
-                if self.phase == Phase::Basic && self.supplier.as_ref() == Some(record.key()) {
+                if self.phase == Phase::Basic && self.supplier.as_ref() == Some(key) {
                     let count = match self.track {
                         Track::Repertoire => 1,
                         Track::Keepsake => 3,
@@ -429,7 +442,7 @@ impl Path {
                             } else if self.lower {
                                 Limit::AtMost
                             } else {
-                                self.granted_options()
+                                self.granted_options(state)
                             },
                             ..rule(origin, destination)
                         },
@@ -458,7 +471,7 @@ impl Path {
                     );
                 }
                 if level > 4 && self.phase == Phase::Basic {
-                    unresolved.push(SpellAdvancement{field:description().into(),archetype:Some(self.entry.clone()),level:None,tradition:Some(tradition),mode:Some(mode),effect:Effect::UnresolvedSchedule,journal:evidence.clone(),written:"The provider starts later than the standard Basic schedule. Confirm how earlier milestones apply on entry.".into()});
+                    unresolved.push(SpellAdvancement{varies_by_tradition:self.traditions.len()>1,field:description().into(),archetype:Some(self.entry.clone()),level:None,tradition:Some(tradition),mode:Some(mode),effect:Effect::UnresolvedSchedule,journal:evidence.clone(),written:"The provider starts later than the standard Basic schedule. Confirm how earlier milestones apply on entry.".into()});
                 }
             }
             if self.phase == Phase::Breadth || self.extra_slots {
@@ -542,6 +555,7 @@ impl Path {
                         ),
                     };
                     let row = SpellAdvancement {
+                        varies_by_tradition: self.traditions.len() > 1,
                         field: description().into(),
                         archetype: Some(self.entry.clone()),
                         level: None,
@@ -577,37 +591,171 @@ impl Path {
         (result, unresolved)
     }
 }
+#[derive(Clone)]
+pub(super) struct PreparedPath {
+    pub(super) grants: Vec<Grant>,
+    pub(super) unresolved: Vec<SpellAdvancement>,
+    learning: Option<SpellLearning>,
+}
+
+fn effects(grants: &[Grant]) -> impl Iterator<Item = (&atlas_domain::Step, &SpellAdvancement)> {
+    grants.iter().flat_map(|g| &g.steps).flat_map(|step| {
+        step.effects.iter().filter_map(move |effect| {
+            if let atlas_domain::Effect::Advancement(effect) = effect
+                && let Advancement::Spell(spell) = effect.as_ref()
+            {
+                Some((step, spell))
+            } else {
+                None
+            }
+        })
+    })
+}
+
 impl SpellAdvancementPreparation {
-    pub fn varies_by_tradition(key: &RecordKey) -> bool {
-        sources::source(key).is_some_and(|s| {
-            s.alternatives
-                || s.selector.is_some()
-                || s.path.as_ref().is_some_and(|p| p.traditions.len() > 1)
+    // Check actual generated steps, including earlier tiers that a focused
+    // query need not load itself. Never infer a new pick from capacity.
+    pub(super) fn prepare_paths(&mut self) -> Result<(), String> {
+        for (key, row) in &self.evidence.rows {
+            let Some(path) = &row.path else { continue };
+            let level = row
+                .threshold
+                .ok_or_else(|| format!("Missing spellcasting level for {key}"))?;
+            let links = self.path_links.remove(key).unwrap_or_default();
+            let (grants, unresolved) = path.grants(self, key, &links, level, path.mode());
+            self.paths.insert(
+                key.clone(),
+                PreparedPath {
+                    grants,
+                    unresolved,
+                    learning: None,
+                },
+            );
+        }
+        for (key, row) in &self.evidence.rows {
+            let Some(supplier) = row.path.as_ref().and_then(|p| p.supplier.as_ref()) else {
+                continue;
+            };
+            let learning = self.declared_learning(key);
+            let path = &self.paths[key];
+            let mut missing = None;
+            for (step, slot) in
+                effects(&path.grants).filter(|(_, s)| matches!(s.effect, Effect::SpellSlot { .. }))
+            {
+                let additions = self
+                    .paths
+                    .get(supplier)
+                    .map_or(&[][..], |p| p.grants.as_slice());
+                if !binding(step, slot, additions, learning.as_ref())
+                    .map_err(|why| format!("{key} with {supplier}: {why}"))?
+                {
+                    let mut note = slot.clone();
+                    note.effect = Effect::UnresolvedSchedule;
+                    note.written="The slots are verified. The spell learning rule could not be uniquely confirmed.".into();
+                    missing = Some(note);
+                    break;
+                }
+            }
+            let path = self.paths.get_mut(key).expect("prepared tier");
+            if let Some(note) = missing {
+                path.unresolved.push(note);
+            } else {
+                path.learning = learning;
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn learning(&self, key: &RecordKey) -> Option<SpellLearning> {
+        self.paths.get(key)?.learning.clone()
+    }
+    fn declared_learning(&self, key: &RecordKey) -> Option<SpellLearning> {
+        let path = self.source(key)?.path.as_ref()?;
+        let supplier = path.supplier.clone()?;
+        let rule = self.source(&supplier)?.path.as_ref()?;
+        Some(SpellLearning {
+            supplier,
+            note: rule.rank_note.clone(),
+            keepsake: match path.phase {
+                Phase::Basic => Some(1),
+                Phase::Expert => Some(2),
+                Phase::Master => Some(3),
+                _ => None,
+            },
+            fey: rule
+                .uses_eidolon()
+                .then(|| rule.initial_ability.clone())
+                .flatten(),
         })
     }
+}
+
+fn binding(
+    step: &atlas_domain::Step,
+    slot: &SpellAdvancement,
+    grants: &[Grant],
+    terms: Option<&SpellLearning>,
+) -> Result<bool, &'static str> {
+    let Some(terms) = terms else { return Ok(false) };
+    let mut matches = effects(grants)
+        .filter(|(_, s)| matches!(s.effect, Effect::RankAdditions { .. }))
+        .peekable();
+    if matches.peek().is_none() {
+        return Ok(false);
+    }
+    let mut matches = matches.filter(|(candidate, s)| {
+        s.archetype == slot.archetype
+            && s.mode == slot.mode
+            && s.tradition == slot.tradition
+            && candidate.condition == step.condition
+    });
+    let Some((candidate, s)) = matches.next() else {
+        return Err("Conflicting learning source or guard");
+    };
+    if matches.next().is_some() {
+        return Ok(false);
+    }
+    if candidate.timing.earliest_level.is_none()
+        || candidate.timing.earliest_level > step.timing.earliest_level
+        || terms.triggered_learning(slot, s).is_none()
+    {
+        return Err("Conflicting spell learning trigger or timing");
+    }
+    Ok(true)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SpellLearning {
+    pub supplier: RecordKey,
+    note: Option<String>,
+    keepsake: Option<u8>,
+    fey: Option<RecordKey>,
+}
+impl SpellLearning {
     /// Bind a verified ongoing addition to its actual triggering slot.
     /// Storage, candidate ranks and casting capacity need not coincide.
     pub fn triggered_learning(
-        provider: &RecordKey,
+        &self,
         slot: &SpellAdvancement,
         addition: &SpellAdvancement,
     ) -> Option<SpellAdvancement> {
-        let path = sources::source(provider)?.path.as_ref()?;
         let Effect::SpellSlot { rank, .. } = slot.effect else {
             return None;
         };
         let Effect::RankAdditions { rule: mut terms } = addition.effect else {
             return None;
         };
+        if terms.trigger != Trigger::NewRank
+            || terms.slot_rank != Rank::EachAvailable
+            || terms.learned_rank != Rank::EachAvailable
+            || terms.tradition() != slot.tradition
+            || addition.level.is_some()
+        {
+            return None;
+        }
         let count = terms.picks()?;
         let learned_rank = if terms.limit == Limit::Keepsake {
             Rank::Through {
-                maximum: match path.phase {
-                    Phase::Basic => 1,
-                    Phase::Expert => 2,
-                    Phase::Master => 3,
-                    _ => return None,
-                },
+                maximum: self.keepsake?,
             }
         } else if terms.limit == Limit::AtMost {
             Rank::Through { maximum: rank }
@@ -640,11 +788,7 @@ impl SpellAdvancementPreparation {
         row.written = format!("Add {count} {rarity}{tradition} {noun} {range} to your {store}.");
         if terms.change != Change::Familiar
             && !terms.limit.includes_repertoire_gifts()
-            && let Some(text) = sources::source(path.supplier.as_ref()?)?
-                .path
-                .as_ref()?
-                .rank_note
-                .as_deref()
+            && let Some(text) = self.note.as_deref()
         {
             row.written.push(' ');
             row.written.push_str(text);
@@ -655,14 +799,10 @@ impl SpellAdvancementPreparation {
     /// A summoner dedication omits the initial eidolon ability. Acquiring
     /// it later can widen the same selection, never the slot or pick count.
     pub fn fey_archetype_option(
-        provider: &RecordKey,
+        &self,
         advancement: &Advancement,
         condition: Option<&atlas_domain::ActivationCondition>,
-    ) -> Option<(
-        &'static RecordKey,
-        Advancement,
-        atlas_domain::ActivationCondition,
-    )> {
+    ) -> Option<(&RecordKey, Advancement, atlas_domain::ActivationCondition)> {
         use atlas_domain::{ActivationCondition as When, GrantOption};
         let Advancement::Spell(spell) = advancement else {
             return None;
@@ -677,11 +817,7 @@ impl SpellAdvancementPreparation {
         {
             return None;
         }
-        let path = sources::source(Self::supplier(provider)?)?.path.as_ref()?;
-        if !path.uses_eidolon() {
-            return None;
-        }
-        let ability = path.initial_ability.as_ref()?;
+        let ability = self.fey.as_ref()?;
         let branch = When::All(vec![
             condition?.clone(),
             sources::guard(GrantOption::Feature, "fey-eidolon"),
@@ -692,7 +828,45 @@ impl SpellAdvancementPreparation {
         extended.effect = Effect::Rule { rule };
         Some((ability, Advancement::Spell(extended), branch))
     }
-    pub fn supplier(key: &RecordKey) -> Option<&'static RecordKey> {
-        sources::source(key)?.path.as_ref()?.supplier.as_ref()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn only_a_unique_compatible_and_timely_supplier_can_teach_the_spell() {
+        let prep = super::super::pinned();
+        let tier = &prep.paths[&RecordKey::parse("feats-srd:PMckhnGYMyiwUNiL").unwrap()];
+        let terms = tier.learning.as_ref().unwrap();
+        let (step, slot) = effects(&tier.grants)
+            .find(|(_, s)| matches!(s.effect, Effect::SpellSlot { .. }))
+            .unwrap();
+        let check = |grants: &[Grant]| binding(step, slot, grants, Some(terms));
+        let mut grants = prep.paths[&terms.supplier].grants.clone();
+        assert_eq!(check(&grants), Ok(true));
+        assert_eq!(check(&[]), Ok(false));
+        assert_eq!(check(&[grants.clone(), grants.clone()].concat()), Ok(false));
+        for stage in grants.iter_mut().flat_map(|g| &mut g.steps) {
+            stage.timing.earliest_level = Some(20);
+        }
+        assert!(check(&grants).is_err());
+        let mut other = step.clone();
+        other.condition = Some(atlas_domain::ActivationCondition::Test(
+            atlas_domain::GuardTest::Capability {
+                test: Guard::Restriction {
+                    text: "Different prerequisite".into(),
+                },
+            },
+        ));
+        assert!(
+            binding(
+                &other,
+                slot,
+                &prep.paths[&terms.supplier].grants,
+                Some(terms)
+            )
+            .is_err()
+        );
     }
 }

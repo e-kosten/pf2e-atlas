@@ -40,6 +40,11 @@ pub fn qualify_spell_pool(children: &mut Vec<QueryPredicate>, limit: atlas_domai
         })
     };
     match limit {
+        AtWillDamage { deals_damage } => children.push(QueryPredicate::new(QueryExpression::Compare {
+            field: "spell.deals_damage".into(),
+            op: QueryCompare::Eq,
+            value: QueryLiteral::Boolean(deals_damage),
+        })),
         Cold => children.push(traits(&["cold"])),
         SpellAttack => children.push(traits(&["attack"])),
         IllusionOrMental => children.push(traits(&["illusion", "mental"])),

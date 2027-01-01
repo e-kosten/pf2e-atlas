@@ -706,6 +706,34 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                         })
             }));
         }
+        // Independent examples from the two source passages. A consistency
+        // check over only emitted offers cannot detect an omitted choice.
+        for (expected, provider, yes, no, conditional) in [
+            (
+                atlas_domain::SpellTradition::Primal,
+                "feats-srd:tY9OothqtV3vMQUe",
+                "spells-srd:kBhaPuzLUSwS6vVf",
+                "spells-srd:izcxFQFwf3woCnFs",
+                false,
+            ),
+            (
+                atlas_domain::SpellTradition::Divine,
+                "heritages:By1y7HCfVPgX2GmI",
+                "spells-srd:izcxFQFwf3woCnFs",
+                "spells-srd:4gBIw4IDrSfFHik4",
+                true,
+            ),
+        ] {
+            if tradition != expected {
+                continue;
+            }
+            let mut choices = pool.offers.iter().filter(|o| o.provider == id(provider));
+            let choice = choices.next().unwrap();
+            assert!(choices.next().is_none());
+            assert!(choice.members.contains(&id(yes)));
+            assert!(!choice.members.contains(&id(no)));
+            assert_eq!(choice.conditional_members.contains(&id(yes)), conditional);
+        }
         let cantrips = list(Some(false));
         for offer in &pool.offers {
             let spelling = offer.spell.as_ref().unwrap();
@@ -725,7 +753,7 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                     _ => panic!("unclassified pick {rule:?}"),
                 },
                 _ if spelling.trigger.is_some() => panic!("untyped slot addition"),
-                _ => "cantrip picks",
+                _ => panic!("untyped spell selection"),
             };
             let cohort = cohorts.entry(origin).or_default();
             cohort.0 += 1;
@@ -761,6 +789,7 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                 }
                 assert_eq!(spelling.is_immediate(), trigger.level.is_none());
                 let via = spelling.via.as_ref().unwrap_or(&offer.provider);
+                assert_eq!(&spelling.supplier.as_ref().unwrap().0, via);
                 ranks
                     .entry(via.clone())
                     .or_default()
@@ -811,10 +840,6 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                 if rule.pool == SpellPool::Common {
                     assert!(offer.conditional_members.is_empty());
                 }
-            } else if spelling.trigger.is_none() {
-                assert!(spelling.is_immediate());
-                assert!(matches!(benefit.effect, Benefit::RepertoireCantrips { .. }));
-                assert_eq!(offer.members, cantrips);
             }
         }
     }
@@ -823,13 +848,12 @@ fn spell_list_search_parity_and_trigger_witnesses() {
     assert_eq!(
         cohorts,
         BTreeMap::from([
-            ("class", (393, 56)),
+            ("class", (394, 57)),
             ("tier", (344, 129)),
             ("archetype", (42, 42)),
             ("previous casting", (12, 12)),
-            ("innate", (70, 50)),
+            ("innate", (94, 74)),
             ("granted", (11, 11)),
-            ("cantrip picks", (1, 1)),
         ])
     );
     for (source, expected) in [

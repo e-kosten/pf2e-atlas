@@ -148,13 +148,27 @@
 .progression-graph__rank-search {
   flex: none;
 }
-.progression-graph__rank-search a.ant-typography {
+.progression-graph__rank-search > a.ant-typography {
   display: inline-block;
   padding: var(--space-control);
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
+/* Off-list qualifications belong below the whole rank, so the action
+   column only has to fit the Search link. */
+.progression-graph__quick-row:has(.spell-exception) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto var(--quick-icon-width);
+}
+.progression-graph__quick-row:has(.spell-exception) .progression-graph__rank-search {
+  display: contents;
+}
+.progression-graph__quick-row .spell-exception {
+  grid-column: 1 / -1;
+  padding-inline: var(--space-control);
+}
 .progression-graph__quick-row > [data-quick-read] {
+  grid-area: 1 / 3;
   display: grid;
   place-items: center;
   flex: 0 0 var(--quick-icon-width);

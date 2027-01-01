@@ -4,7 +4,7 @@ use super::super::{display_level, navigation, record_identity, record_summaries}
 use crate::AppServiceResult;
 use atlas_app_model::{
     ProgressionPathAccessKind, ProgressionPathAccessView, ProgressionPathDirection,
-    ProgressionRecordView, ProgressionResult, SpellPlacement as Place,
+    ProgressionRecordView, ProgressionResult, SpellDisplay, SpellPlacement as Place,
 };
 use atlas_domain::{
     Advancement, CastingMode, Effect, RecordKey, SpellAdvancement,
@@ -46,36 +46,22 @@ pub(in crate::progression) fn place(
         let Some(spell) = spell_effect(&outcome.effect) else {
             continue;
         };
-        let branch = match &outcome.condition {
-            Some(atlas_domain::Condition::Test(atlas_domain::GuardTest::Capability {
-                test: atlas_domain::CapabilityGuard::ClassTradition { tradition, source },
-            })) if spell.archetype.is_some() && spell.tradition == Some(*tradition) => {
-                Some(super::tradition_source(*source))
-            }
-            _ => None,
-        };
         let mut placement = if graph {
             classify(spell)
         } else {
-            capacity_row(provider_level, route.level, spell, branch)
-                .unwrap_or_else(|| classify(spell))
+            capacity_row(provider_level, route.level, spell).unwrap_or_else(|| classify(spell))
         };
         // The first Graph page carries all of the rank choices. Later effect
         // pages must not reintroduce individual acquisition occurrences.
         if graph
-            && match spell.effect {
-                Benefit::Rule { rule } => rule.is_list_pick(),
-                Benefit::RepertoireCantrips { .. } => true,
-                _ => false,
-            }
+            && (matches!(spell.effect, Benefit::Rule { rule } if rule.is_list_pick())
+                || placement == Place::SelectionTerm)
         {
             placement = Place::ReferenceOnly;
         }
         if let Place::IndependentLearning { activity, text } = &mut placement {
             if spell.tradition == Some(atlas_domain::SpellTradition::Arcane)
-                && !atlas_record::progression::SpellAdvancementPreparation::varies_by_tradition(
-                    provider,
-                )
+                && !spell.varies_by_tradition
             {
                 *text = "On a successful check, you can add an arcane spell to your spellbook without gaining a level.".into();
             }
@@ -85,10 +71,107 @@ pub(in crate::progression) fn place(
             };
             activity.clone_from(reference);
         }
-        outcome.presentation.spell_branch = branch.map(str::to_owned);
+        // Client pages can finish independently. Only stable identities can be
+        // compared across them; a page-local row number never identifies a group.
+        if placement != Place::ReferenceOnly
+            && let Some(evidence) = &route.evidence
+        {
+            use super::super::steps::key;
+            let source = (
+                evidence,
+                &route.evidence_location,
+                &spell.field,
+                &spell.journal,
+                &spell.archetype,
+                spell.mode,
+                &link.neighbor.visit_scope,
+                &outcome.spell_input,
+                &link.contribution,
+            );
+            let context = key((&source, &link.neighbor.subject, &outcome.condition))?;
+            let schedule = match &placement {
+                Place::SlotSchedule { column, terms, .. } => Some(key((&context, column, terms))?),
+                _ => None,
+            };
+            let alternative = if let Some(branch) =
+                tradition_guard(spell, outcome.condition.as_ref())
+                && outcome.spell_search.is_none()
+                && outcome.spell_input.is_none()
+            {
+                // The guard explicitly selects this tradition. All other rule
+                // terms, evidence, timing and visible qualifications must agree.
+                let mut effect = spell.effect.clone();
+                if let Benefit::Rule { rule } | Benefit::RankAdditions { rule } = &mut effect {
+                    rule.origin = match rule.origin {
+                        SpellOrigin::Archetype { tradition }
+                            if spell.archetype.is_some() && Some(tradition) == spell.tradition =>
+                        {
+                            SpellOrigin::SelectedTradition
+                        }
+                        SpellOrigin::Class { tradition }
+                            if spell.archetype.is_none() && Some(tradition) == spell.tradition =>
+                        {
+                            SpellOrigin::SelectedTradition
+                        }
+                        other => other,
+                    };
+                }
+                Some(key((
+                    &source,
+                    branch,
+                    effect,
+                    &outcome.timing,
+                    outcome.selection,
+                    spell.level,
+                    &placement,
+                    route.level,
+                    &route.notes,
+                    &spell.written,
+                ))?)
+            } else {
+                None
+            };
+            outcome.presentation.spell_display = Some(SpellDisplay {
+                context,
+                schedule,
+                alternative,
+                search: outcome
+                    .spell_search
+                    .as_ref()
+                    .map(|action| key((&source, action, &outcome.condition)))
+                    .transpose()?,
+            });
+        }
         outcome.presentation.spell_placement = Some(placement);
     }
     Ok(())
+}
+
+// A class may supply the same terms under several mutually exclusive
+// traditions. Keep every additional guard exactly as issued, including
+// an earlier class decision. Never infer alternatives from restrictions.
+fn tradition_guard<'a>(
+    spell: &SpellAdvancement,
+    condition: Option<&'a atlas_domain::ActivationCondition>,
+) -> Option<(
+    atlas_domain::ClassTraditionSource,
+    &'a [atlas_domain::ActivationCondition],
+)> {
+    use atlas_domain::{ActivationCondition as When, CapabilityGuard, GuardTest};
+    if !spell.varies_by_tradition {
+        return None;
+    }
+    let (guard, other) = match condition? {
+        When::All(tests) => tests.split_last()?,
+        single => (single, [].as_slice()),
+    };
+    let When::Test(GuardTest::Capability {
+        test: CapabilityGuard::ClassTradition { tradition, source },
+    }) = guard
+    else {
+        return None;
+    };
+    (spell.tradition == Some(*tradition)).then_some((*source, other))
 }
 
 fn spell_effect(effect: &Effect) -> Option<&SpellAdvancement> {
@@ -105,25 +188,15 @@ fn capacity_row(
     provider_level: Option<u8>,
     scheduled_level: Option<u8>,
     spell: &SpellAdvancement,
-    branch: Option<&str>,
 ) -> Option<Place> {
     let (column, value, terms, level) = match spell.effect {
         Benefit::SpellSlot { rank, count } => {
             let noun = if count == 1 { "slot" } else { "slots" };
-            // The prepared slot text can carry an extra restriction. Elide
-            // only the exact generated lead already rendered by the row.
-            // Older journal-backed rows contain the whole reference passage.
-            let lead = format!("Gain one rank-{rank} slot.");
-            let limit = spell
-                .written
-                .strip_prefix(&lead)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .filter(|_| branch != Some("patron"));
+            // The slot and any restricted capacity are independent effects.
             (
                 "Slots gained",
                 format!("{count} rank-{rank} {noun}"),
-                limit.into_iter().map(str::to_owned).collect(),
+                vec![],
                 scheduled_level,
             )
         }
@@ -186,10 +259,11 @@ fn capacity_row(
 
 fn classify(spell: &SpellAdvancement) -> Place {
     match spell.effect {
+        // An open choice can grant a preparation allowance. The selector
+        // already explains that consequence, including the casting branch.
+        Benefit::Rule { rule } if rule.is_list_pick() => Place::Acquisition,
         Benefit::Rule { rule } => classify_rule(spell, rule),
-        Benefit::RepertoireCantrips { .. }
-        | Benefit::RankAdditions { .. }
-        | Benefit::SignatureSpell { .. } => Place::Acquisition,
+        Benefit::RankAdditions { .. } | Benefit::SignatureSpell { .. } => Place::Acquisition,
         Benefit::SpellSlot { .. }
         | Benefit::SlotCapacity { .. }
         | Benefit::PrepareCantrips { .. } => Place::Capacity,
@@ -257,6 +331,7 @@ fn classify_rule(spell: &SpellAdvancement, rule: SpellRule) -> Place {
     match rule.change {
         Change::Heighten if rule.limit == Limit::SignatureVersions => Place::SelectionTerm,
         Change::Swap | Change::Substitution => Place::Replacement,
+        Change::FocusPool if rule.trigger == Trigger::Recovery => Place::Change,
         Change::Capacity | Change::FocusPool | Change::Exchange => Place::Capacity,
         Change::LearnPermission
         | Change::Learned

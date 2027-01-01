@@ -147,7 +147,8 @@ function FilterChoicePicker({
   const isActions = field.definition.id === "actions";
   const isCastingSpell = field.definition.id === CASTING_PREREQUISITES + "[].spell";
   const isEffectTarget = field.definition.id === PROGRESSION_EFFECTS + "[].target";
-  const namedValues = isCastingSpell || isEffectTarget;
+  const isRecord = field.definition.id === "record.key";
+  const namedValues = isCastingSpell || isEffectTarget || isRecord;
   const recordLabels = isActions || namedValues;
   const labelGeneration = namedValues
     ? countContext?.expected_artifact_generation
@@ -163,11 +164,12 @@ function FilterChoicePicker({
   const unresolvedRecords = recordLabels
     ? selected.filter((value) => !retainedLabels?.has(value))
     : [];
-  // Contextual suggestions can omit a selected record.
+  // Contextual suggestions can omit a selected record. Narrow the Record
+  // lookup to a selected key instead of hydrating the first page on restore.
   const labelLookup = useFilterVocabulary(
     scope,
     field.definition.id,
-    "",
+    isRecord ? (unresolvedRecords[0] ?? "") : "",
     0,
     unresolvedRecords,
     unresolvedRecords.length > 0,
@@ -343,6 +345,7 @@ function FilterChoicePicker({
     if (!recordLabels)
       return displayLabel(sentenceCase(filterValueLabel(field, value)));
     const loading = labelLookup.isPending || labelLookup.isFetching;
+    if (isRecord) return loading ? "Loading record…" : "Record unavailable";
     if (isEffectTarget) return loading ? "Loading target…" : "Target unavailable";
     if (isCastingSpell) return loading ? "Loading spell…" : "Spell unavailable";
     return loading ? "Loading action…" : "Unavailable action";
@@ -462,7 +465,9 @@ function FilterChoicePicker({
   const displayedChoices = offSearch.length
     ? choices.filter((choice) => !offSearch.includes(choice))
     : choices;
-  const displayedTotal = query.data?.contextual ? total - offSearch.length : total;
+  // Record pages count matching roots independently of off-page selections.
+  const displayedTotal =
+    query.data?.contextual && !isRecord ? total - offSearch.length : total;
   // A retained independent catalog page still describes the rows on screen
   // during pagination. Contextual or invalidated pages have no current totals.
   const showPageTotal =

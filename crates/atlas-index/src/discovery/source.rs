@@ -857,6 +857,49 @@ fn matches_value_text(
     }
 }
 
+// Every eligible root is a potential Record choice. Apply both name and
+// key search in SQLite and pass only this page to label resolution.
+fn record_page(
+    connection: &Connection,
+    mut eligible: CompiledPredicate,
+    text: Option<&str>,
+    offset: usize,
+    limit: usize,
+) -> Result<(Vec<QueryLiteral>, u64), IndexError> {
+    if let Some(text) = text {
+        let slot = eligible.parameters.len() + 1;
+        eligible
+            .parameters
+            .push(Value::Text(atlas_domain::normalize_record_name(text)));
+        eligible.expression.push_str(&format!(
+            " AND (instr(r.name_lookup_key, ?{slot}) OR instr(lower(r.key), ?{slot}))"
+        ));
+    }
+    let sql = format!(
+        "WITH matches AS (
+             SELECT r.key, coalesce(r.name_lookup_key, lower(r.key)) AS title
+             FROM records r WHERE {}
+         ), page AS (SELECT * FROM matches ORDER BY title, key LIMIT ? OFFSET ?)
+         SELECT total, page.key FROM (SELECT count(*) AS total FROM matches)
+         LEFT JOIN page ON true ORDER BY page.title, page.key",
+        eligible.expression
+    );
+    eligible
+        .parameters
+        .extend([Value::Integer(limit as i64), Value::Integer(offset as i64)]);
+    let mut statement = connection.prepare(&sql)?;
+    let mut rows = statement.query(params_from_iter(&eligible.parameters))?;
+    let mut page = Vec::new();
+    let mut total = 0;
+    while let Some(row) = rows.next()? {
+        total = row.get(0)?;
+        if let Some(key) = row.get::<_, Option<String>>(1)? {
+            page.push(QueryLiteral::String(key));
+        }
+    }
+    Ok((page, total))
+}
+
 // Search titles before paging, but leave literal identity and case intact.
 // Effect targets also include capability tokens with no associated record.
 fn record_choice_values(
@@ -942,77 +985,88 @@ pub(crate) fn field_values(
             )
         })
         .transpose()?;
-    let mut values = match kind_counts.as_ref().or(member_counts.as_ref()) {
-        Some(counts) => counts.keys().cloned().map(QueryLiteral::String).collect(),
-        None => enumerate_values(
+    let selected = selected(target.as_ref());
+    let (mut page, total_values) = if request.field == atlas_domain::query::RECORD_KEY {
+        record_page(
             connection,
-            reader,
-            d,
-            &base,
-            &request.context,
-            member.as_ref(),
-        )?,
-    };
-    if kind_counts.is_some() && !request.only_matching {
-        for id in crate::query::root_kind::pack_choices(connection)?.into_keys() {
-            let value = QueryLiteral::String(id);
+            compile_eligibility(reader, &base, &request.context)?,
+            request.text.as_deref(),
+            request.offset,
+            request.limit,
+        )?
+    } else {
+        let mut values = match kind_counts.as_ref().or(member_counts.as_ref()) {
+            Some(counts) => counts.keys().cloned().map(QueryLiteral::String).collect(),
+            None => enumerate_values(
+                connection,
+                reader,
+                d,
+                &base,
+                &request.context,
+                member.as_ref(),
+            )?,
+        };
+        if kind_counts.is_some() && !request.only_matching {
+            for id in crate::query::root_kind::pack_choices(connection)?.into_keys() {
+                let value = QueryLiteral::String(id);
+                if !values.contains(&value) {
+                    values.push(value);
+                }
+            }
+        }
+        // Closed choices absent from this artifact and selected absent open values
+        // remain discoverable rather than being silently erased by row enumeration.
+        for value in d
+            .definition
+            .choices
+            .iter()
+            .filter(|_| !request.only_matching)
+            .cloned()
+            .map(QueryLiteral::String)
+            .chain(
+                if d.definition.field_type == QueryFieldType::Boolean && !request.only_matching {
+                    vec![QueryLiteral::Boolean(false), QueryLiteral::Boolean(true)]
+                } else {
+                    vec![]
+                },
+            )
+            .chain(selected.iter().cloned())
+        {
             if !values.contains(&value) {
                 values.push(value);
             }
         }
-    }
-    // Closed choices absent from this artifact and selected absent open values
-    // remain discoverable rather than being silently erased by row enumeration.
-    for value in d
-        .definition
-        .choices
-        .iter()
-        .filter(|_| !request.only_matching)
-        .cloned()
-        .map(QueryLiteral::String)
-        .chain(
-            if d.definition.field_type == QueryFieldType::Boolean && !request.only_matching {
-                vec![QueryLiteral::Boolean(false), QueryLiteral::Boolean(true)]
-            } else {
-                vec![]
-            },
-        )
-        .chain(selected(target.as_ref()))
-    {
-        if !values.contains(&value) {
-            values.push(value);
+        if matches!(
+            request.field.as_str(),
+            CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
+        ) {
+            record_choice_values(
+                connection,
+                &request.field,
+                &mut values,
+                &selected,
+                request.text.as_deref(),
+            )?;
+        } else {
+            super::value_order::sort_values(&d.definition.path, &mut values);
+            if let Some(text) = &request.text {
+                let text = text.to_lowercase();
+                let display_names = matching_display_names(connection, d, &text)?;
+                values.retain(|value| {
+                    selected.contains(value)
+                        || (matches!(value, QueryLiteral::String(_))
+                            && matches_value_text(&d.definition.path, value, &text, &display_names))
+                });
+            }
         }
-    }
-    let selected = selected(target.as_ref());
-    if matches!(
-        request.field.as_str(),
-        CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
-    ) {
-        record_choice_values(
-            connection,
-            &request.field,
-            &mut values,
-            &selected,
-            request.text.as_deref(),
-        )?;
-    } else {
-        super::value_order::sort_values(&d.definition.path, &mut values);
-        if let Some(text) = &request.text {
-            let text = text.to_lowercase();
-            let display_names = matching_display_names(connection, d, &text)?;
-            values.retain(|value| {
-                selected.contains(value)
-                    || (matches!(value, QueryLiteral::String(_))
-                        && matches_value_text(&d.definition.path, value, &text, &display_names))
-            });
-        }
-    }
-    let total_values = values.len() as u64;
-    let mut page = values
-        .into_iter()
-        .skip(request.offset)
-        .take(request.limit)
-        .collect::<Vec<_>>();
+        let total_values = values.len() as u64;
+        let page = values
+            .into_iter()
+            .skip(request.offset)
+            .take(request.limit)
+            .collect::<Vec<_>>();
+        (page, total_values)
+    };
     // Selected options are state, not merely a page of suggestions. Retain them
     // even when text search or pagination would otherwise hide them.
     for value in &selected {
@@ -1181,33 +1235,47 @@ pub(crate) fn field_vocabulary(
     let context = QueryFacetContext {
         eligible_keys: request.eligible_keys.clone(),
     };
-    let mut values = enumerate_values(connection, None, d, &base, &context, None)?;
-    if matches!(
-        request.field.as_str(),
-        CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
-    ) {
-        record_choice_values(
+    let (page, total_values) = if request.field == atlas_domain::query::RECORD_KEY {
+        record_page(
             connection,
-            &request.field,
-            &mut values,
-            &[],
+            compile_eligibility(None, &base, &context)?,
             request.text.as_deref(),
-        )?;
+            request.offset,
+            request.limit,
+        )?
     } else {
-        if let Some(text) = &request.text {
-            let text = text.to_lowercase();
-            let display_names = matching_display_names(connection, d, &text)?;
-            values.retain(|value| {
-                matches_value_text(&d.definition.path, value, &text, &display_names)
-            });
+        let mut values = enumerate_values(connection, None, d, &base, &context, None)?;
+        if matches!(
+            request.field.as_str(),
+            CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
+        ) {
+            record_choice_values(
+                connection,
+                &request.field,
+                &mut values,
+                &[],
+                request.text.as_deref(),
+            )?;
+        } else {
+            if let Some(text) = &request.text {
+                let text = text.to_lowercase();
+                let display_names = matching_display_names(connection, d, &text)?;
+                values.retain(|value| {
+                    matches_value_text(&d.definition.path, value, &text, &display_names)
+                });
+            }
+            super::value_order::sort_values(&d.definition.path, &mut values);
         }
-        super::value_order::sort_values(&d.definition.path, &mut values);
-    }
-    let total_values = values.len() as u64;
-    let options = values
+        let total_values = values.len() as u64;
+        let page = values
+            .into_iter()
+            .skip(request.offset)
+            .take(request.limit)
+            .collect();
+        (page, total_values)
+    };
+    let options = page
         .into_iter()
-        .skip(request.offset)
-        .take(request.limit)
         .map(|value| QueryVocabularyOption { value })
         .collect();
     let mut selected_values = Vec::new();

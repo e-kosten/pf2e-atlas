@@ -1,7 +1,7 @@
 //! Earlier spell choices use the same checked, disposable path inputs as
 //! other local decisions. Never treat a deity answer here as worship.
 use super::*;
-use atlas_record::progression::{SpellAdvancementPreparation as Preparation, SpellDependency};
+use atlas_record::progression::SpellDependency;
 
 const PREPARATION: &str = "preparation-source";
 const DEITY: &str = "domain-deity";
@@ -12,7 +12,7 @@ pub(super) const ATTUNED: &str = "attuned";
 const PRIMARY_LIMIT: &str = "primary-limit";
 const PRIMARY: &str = "primary-apparition";
 
-fn selected_limit(answers: &Answers, input: &str, options: &[(&RecordKey, u8, u8)]) -> Option<u8> {
+fn selected_limit(answers: &Answers, input: &str, options: &[(RecordKey, u8, u8)]) -> Option<u8> {
     let selected = answers.get(input)?.first()?;
     options
         .iter()
@@ -27,16 +27,16 @@ pub(in crate::progression) fn attunement_instruction(
     let SpellDependency::Attunement {
         stages,
         primary_limits,
-    } = Preparation::dependency(owner)?
+    } = reader.catalog.spell_dependency(owner)?
     else {
         return None;
     };
-    let (first, _, initial) = *stages.first()?;
+    let (first, _, initial) = stages.first()?;
     if first != owner {
         return None;
     }
-    let count = selected_limit(&reader.answers, STAGE, &stages).unwrap_or(initial);
-    let primary = selected_limit(&reader.answers, PRIMARY_LIMIT, &primary_limits).unwrap_or(1);
+    let count = selected_limit(&reader.answers, STAGE, stages).unwrap_or(*initial);
+    let primary = selected_limit(&reader.answers, PRIMARY_LIMIT, primary_limits).unwrap_or(1);
     let choice = if primary == 1 {
         "Choose one as primary.".to_owned()
     } else {
@@ -51,7 +51,17 @@ pub(super) fn questions(
     answers: &Answers,
     out: &mut Vec<Question>,
 ) -> AppServiceResult<()> {
-    match Preparation::dependency(owner) {
+    match reader.catalog.spell_dependency(owner) {
+        Some(SpellDependency::PriorSelection { flag, members }) => {
+            let mut choice = Question::new(flag, "Your speaker tradition", 1);
+            for answer in members.values() {
+                choice
+                    .values
+                    .entry(answer.clone())
+                    .or_insert_with(|| crate::progression::qualification::option_label(answer));
+            }
+            out.push(choice);
+        }
         Some(SpellDependency::Preparation { pool, candidates }) => {
             let (label, mode) = match pool {
                 atlas_domain::SpellPool::DeitySpells => {
@@ -78,7 +88,7 @@ pub(super) fn questions(
                 .iter()
                 .filter(|(_, m)| {
                     m.faith.is_some()
-                        && if alternate {
+                        && if *alternate {
                             !m.alternate_spell_domains.is_empty()
                         } else {
                             !m.spell_domains.is_empty()
@@ -105,7 +115,7 @@ pub(super) fn questions(
                 .and_then(|set| set.first())
                 .and_then(|s| RecordKey::parse(s).ok())
                 .and_then(|key| domains.get(&key));
-            if advanced {
+            if *advanced {
                 let mut initial = Question::new(INITIAL, "Initial domain spell", 1);
                 initial.records(
                     reader,
@@ -127,7 +137,7 @@ pub(super) fn questions(
             stages,
             primary_limits,
         }) => {
-            let Some(&(first, _, _)) = stages.first() else {
+            let Some((first, _, _)) = stages.first() else {
                 return Err(invalid());
             };
             if first != owner {
@@ -141,7 +151,7 @@ pub(super) fn questions(
                 return Ok(());
             };
             let mut stage = Question::new(STAGE, "Attunement capacity", 1);
-            let limit = selected_limit(answers, STAGE, &stages).unwrap_or(route.decision.picks);
+            let limit = selected_limit(answers, STAGE, stages).unwrap_or(route.decision.picks);
             for (key, level, count) in stages {
                 stage.values.insert(
                     key.to_string(),
@@ -164,7 +174,7 @@ pub(super) fn questions(
                             .collect(),
                     )?;
                     limit = usize::from(
-                        selected_limit(answers, PRIMARY_LIMIT, &primary_limits).unwrap_or(1),
+                        selected_limit(answers, PRIMARY_LIMIT, primary_limits).unwrap_or(1),
                     );
                     for (key, level, count) in primary_limits {
                         let id = key.to_string();
@@ -209,7 +219,16 @@ pub(in crate::progression::paths) fn restrict(
         result.excluded.insert(key.clone());
         result.contributions.exclude_spell(key.clone());
     };
-    match Preparation::dependency(owner) {
+    match reader.catalog.spell_dependency(owner) {
+        Some(SpellDependency::PriorSelection { flag, members }) => {
+            if let Some(selected) = answers.get(flag) {
+                for (spell, branch) in members {
+                    if !selected.contains(branch) {
+                        exclude(spell);
+                    }
+                }
+            }
+        }
         Some(SpellDependency::Preparation { pool, .. }) => {
             if let Some(source) = answers
                 .get(PREPARATION)
@@ -217,7 +236,10 @@ pub(in crate::progression::paths) fn restrict(
                 .and_then(|s| RecordKey::parse(s).ok())
             {
                 result.contributions.spell_input =
-                    Some(ProgressionSpellInputView::PreparationSource { source, pool });
+                    Some(ProgressionSpellInputView::PreparationSource {
+                        source,
+                        pool: *pool,
+                    });
             }
         }
         Some(SpellDependency::InitialDomain { rows, alternate }) => {
@@ -229,7 +251,7 @@ pub(in crate::progression::paths) fn restrict(
             else {
                 return;
             };
-            let eligible = if alternate {
+            let eligible = if *alternate {
                 &deity.alternate_spell_domains
             } else {
                 &deity.spell_domains
@@ -252,12 +274,12 @@ pub(in crate::progression::paths) fn restrict(
                 .and_then(|key| domains.get(&key));
             for row in rows {
                 if current.is_some_and(|ss| !ss.contains(&row.slug))
-                    || (advanced
+                    || (*advanced
                         && answers
                             .get(INITIAL)
                             .is_some_and(|v| !v.contains(&row.initial.to_string())))
                 {
-                    exclude(if advanced {
+                    exclude(if *advanced {
                         &row.advanced
                     } else {
                         &row.initial
@@ -300,7 +322,7 @@ pub(in crate::progression) fn attuned_actions(
         return Ok(());
     };
     if !matches!(
-        Preparation::dependency(owner),
+        reader.catalog.spell_dependency(owner),
         Some(SpellDependency::Attunement { .. })
     ) {
         return Err(invalid());
@@ -359,7 +381,7 @@ pub(in crate::progression::paths) fn restore(
         .find(|route| {
             route.candidates.contains(&key)
                 && matches!(
-                    Preparation::dependency(&route.provider),
+                    reader.catalog.spell_dependency(&route.provider),
                     Some(SpellDependency::Attunement { .. })
                 )
         })

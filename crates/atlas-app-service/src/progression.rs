@@ -1,9 +1,9 @@
 use atlas_record::progression::{CastingEvidence, EntryConditionExt, EntryTest};
 mod access;
 pub(crate) mod choices;
+mod cli;
 mod collections;
 pub(crate) use collections::slots::scheduled_link;
-pub(crate) use collections::spell_search;
 mod directions;
 mod directory;
 mod facts;
@@ -279,6 +279,7 @@ impl<'a> ResolvedVisit<'a> {
             browse_selections: options.browse_selections,
             native_pools: options.native_pools,
             witnesses_only: options.witnesses_only,
+            skip_casting: options.skip_casting,
         }
     }
     fn choices<'b>(
@@ -346,6 +347,7 @@ fn record_page(
             read,
             ProgressionRead::Graph { .. } | ProgressionRead::GraphRoot {}
         );
+    access.graph.skip_casting = ranked;
     let choices = visit.choices(&key, options.include_option_counts, ranked);
     let ancestry_only = access.graph.ancestry_only;
     let mut result = match read {

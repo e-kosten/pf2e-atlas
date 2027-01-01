@@ -38,7 +38,9 @@ pub use outcomes::{
     StartingGroup, StartingOption, SubstitutionDecision, proficiency_evidence, restricted_lore,
 };
 mod spell_advancement;
-pub use spell_advancement::{SpellAdvancementPreparation, SpellDependency};
+pub use spell_advancement::{
+    SpellAdvancementPreparation, SpellDependency, SpellLearning, SpellSelector,
+};
 mod subjects;
 use subjects::Declaration;
 use subjects::declared_grant_condition;
@@ -90,7 +92,7 @@ static MAPPINGS: std::sync::LazyLock<Result<PrerequisiteMappings, String>> =
 
 /// Canonical inputs in reference fingerprint order. Preparation reads the
 /// same bytes lazily, without hashing TOML formatting or filesystem order.
-pub const REFERENCE_INPUTS: [&str; 8] = [
+pub const REFERENCE_INPUTS: [&str; 7] = [
     companions::CATALOG,
     MAPPING_INPUT,
     GRANT_EVIDENCE,
@@ -98,7 +100,6 @@ pub const REFERENCE_INPUTS: [&str; 8] = [
     decisions::DECLARATIONS,
     feat_slots::DECLARATIONS,
     spell_advancement::DECLARATIONS,
-    spell_advancement::DOMAINS,
 ];
 
 /// Identifies a reviewed mind for labeling an existing grant pool. Membership

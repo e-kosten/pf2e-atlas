@@ -915,6 +915,37 @@ pub(super) fn list_instruction(source: atlas_domain::ClassTraditionSource) -> St
     )
 }
 
+fn spell_change_label(rule: atlas_domain::SpellRule) -> &'static str {
+    use atlas_domain::{
+        SpellAmount as Amount, SpellChange as Change, SpellDuration as Duration,
+        SpellLimit as Limit, SpellTrigger as Trigger,
+    };
+
+    match rule.change {
+        Change::FocusPool if rule.trigger == Trigger::Recovery => match (rule.amount, rule.limit) {
+            (Amount::Temporary { .. }, _) => "Temporary Focus Point",
+            (Amount::Refill, Limit::RefocusWithBond) => "Refocus with your bonded item",
+            (Amount::Refill, Limit::Refocus) => "Refocus to refill your pool",
+            (Amount::Refill, Limit::DailyRefill) => "Refill during daily preparations",
+            (Amount::Refill, _) => "Refill your focus pool",
+            (_, Limit::RefocusAfterSpending) => "Recover spent Focus Points when you Refocus",
+            (Amount::Permission, Limit::Refocus) => "Refocus",
+            _ => "Focus Point recovery",
+        },
+        Change::FocusPool => match (rule.amount, rule.limit) {
+            (_, Limit::FocusBySpells { .. }) => "Focus pool maximum",
+            (Amount::Minimum { .. }, _) => "Start a focus pool",
+            (Amount::Add { .. }, _) => "Increase your focus pool",
+            _ => "Focus pool",
+        },
+        Change::Casting if rule.duration == Duration::UntilEndOfNextTurn => {
+            "Cast before your next turn ends"
+        }
+        Change::Casting if rule.duration == Duration::UntilRestored => "Cast until restored",
+        _ => "Spellcasting benefit",
+    }
+}
+
 pub(super) fn change_notes(
     effect: &Advancement,
     condition: Option<&atlas_domain::ActivationCondition>,
@@ -1035,7 +1066,6 @@ pub(super) fn change_notes(
                     "Gain one additional slot at each archetype rank except the two highest.".into()
                 }
                 Spell::RankAdditions { .. }
-                | Spell::RepertoireCantrips { .. }
                 | Spell::SlotCapacity { .. }
                 | Spell::UnresolvedSchedule => s.written.clone(),
                 Spell::SpellSlot { rank, count } => format!("{count} rank-{rank} spell slot."),
@@ -1046,23 +1076,14 @@ pub(super) fn change_notes(
                     _ => s.written.clone(),
                 },
             };
-            if let Some(atlas_domain::Condition::Test(atlas_domain::GuardTest::Option {
-                family: atlas_domain::GrantOption::Class,
-                value,
-                ..
-            })) = condition
-                && value == "psychic"
-                && matches!(s.effect, Spell::RepertoireCantrips { count: 2 })
-                && s.tradition == Some(atlas_domain::SpellTradition::Occult)
-            {
-                notes.push("As a psychic, add two occult cantrips to your repertoire.".into());
-            } else {
-                notes.push(note);
-            }
+            notes.push(note);
             if let Some(source) = &s.journal {
                 notes.push(source.heading.clone());
             }
-            "Spellcasting benefit"
+            match s.effect {
+                Spell::Rule { rule } => spell_change_label(rule),
+                _ => "Spellcasting benefit",
+            }
         }
     };
     (verb, notes)

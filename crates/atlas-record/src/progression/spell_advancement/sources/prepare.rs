@@ -1,0 +1,515 @@
+//! Resolve reviewed reference positions during preparation. Target facts and
+//! indirect suppliers arrive independently, in arbitrary source order.
+use super::*;
+use crate::progression::{
+    RuleInputs, access,
+    awards::spells::SpellTarget,
+    class_sources::{self, SpellLists},
+};
+use crate::source_content::ContentReferenceOccurrence;
+use crate::source_record::SourceNodeView;
+
+#[derive(Default, Clone)]
+pub(in crate::progression) struct Evidence {
+    pub(in crate::progression) rows: BTreeMap<RecordKey, SourceRule>,
+    ranks: BTreeMap<RecordKey, u8>,
+    pub(in crate::progression) domains: Vec<atlas_domain::SpellDomain>,
+    errors: Vec<String>,
+    prompts: BTreeMap<RecordKey, branches::Prompt>,
+}
+
+fn school(rules: &RuleInputs<'_>) -> bool {
+    let Some(feat) = access::feat_source(rules.record()) else {
+        return false;
+    };
+    feat.system
+        .as_value()
+        .and_then(|s| s.traits.as_value())
+        .and_then(|t| t.other_tags.as_value())
+        .is_some_and(|tags| tags.iter().any(|t| t == "wizard-arcane-school"))
+}
+
+impl SpellAdvancementPreparation {
+    pub fn needs_links(&self, key: &RecordKey) -> bool {
+        self.evidence.rows.get(key).is_some_and(|r| {
+            r.path.is_some() || r.references.is_some() || !r.positions.is_empty() || r.school()
+        }) || key.to_string() == domains::JOURNAL
+    }
+
+    pub fn observe_references(
+        &mut self,
+        record: &SourceBackedRecord,
+        locator: &SourceContentLocator,
+        references: &[ContentReferenceOccurrence],
+    ) {
+        if locator.record != *record.key() {
+            return;
+        }
+        if locator.field == description()
+            && locator.owners.is_empty()
+            && self.source(record.key()).is_some_and(|r| r.path.is_some())
+        {
+            self.path_links
+                .entry(record.key().clone())
+                .or_default()
+                .extend_from_slice(references);
+        }
+        let spells = references
+            .iter()
+            .filter_map(|reference| {
+                if reference.kind == ContentReferenceKind::Uuid
+                    && let ContentReferenceResolution::Resolved(ContentReferenceTarget::Record {
+                        key,
+                    }) = &reference.resolution
+                    && key.pack().as_str() == "spells-srd"
+                {
+                    Some(key.clone())
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>();
+        if locator.field == JOURNAL_TEXT && record.key().to_string() == domains::JOURNAL {
+            match domains::page(record, locator, &spells) {
+                Ok(page) => self.evidence.domains.push(page),
+                Err(reason) => self.evidence.errors.push(reason),
+            }
+        } else if locator.field == description()
+            && locator.owners.is_empty()
+            && let Some(row) = self.evidence.rows.get_mut(record.key())
+            && let Err(reason) = row.resolve(&spells)
+        {
+            self.evidence
+                .errors
+                .push(format!("{}: {reason}", record.key()));
+        }
+    }
+
+    pub fn finish(&mut self) -> Result<(), String> {
+        if let Some(reason) = self.evidence.errors.first() {
+            return Err(reason.clone());
+        }
+        if let Err(reason) = REVIEWS.as_ref() {
+            return Err(reason.clone());
+        }
+        self.evidence.finish()?;
+        self.prepare_paths()
+    }
+
+    pub(in crate::progression) fn source(&self, key: &RecordKey) -> Option<&SourceRule> {
+        self.evidence.rows.get(key)
+    }
+}
+
+impl Evidence {
+    pub(in crate::progression) fn observe(&mut self, rules: &RuleInputs<'_>, hash: &str) {
+        let record = rules.record();
+        let key = record.key();
+        if key.pack().as_str() == "spells-srd" {
+            if let Some(target) = SpellTarget::read(record) {
+                self.ranks.insert(key.clone(), target.printed_rank());
+            }
+            return;
+        }
+        let derived = if key.pack().as_str() == "classfeatures" {
+            match families::read(rules, hash) {
+                Ok(row) => row,
+                Err(reason) => {
+                    self.errors.push(reason);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        let mut row = if let Some(row) = derived {
+            row
+        } else if let Some(row) = review(key) {
+            row.clone()
+        } else if key.pack().as_str() == "classfeatures" && school(rules) {
+            SourceRule {
+                kind: Kind::School,
+                source_hash: hash.into(),
+                class_name: Some("Wizard".into()),
+                mode: Some(CastingMode::Prepared),
+                tradition: Some(SpellTradition::Arcane),
+                ..Default::default()
+            }
+        } else {
+            return;
+        };
+        if row.source_hash != hash {
+            self.errors.push(format!("Spell source changed for {key}"));
+            return;
+        }
+        if let Some(flag) = row.branch.as_deref() {
+            if let Some(prompt) = branches::prompt(rules, flag) {
+                self.prompts.insert(key.clone(), prompt);
+            }
+            if !row.branch_providers.is_empty() {
+                let Some(text) = access::description_text(record) else {
+                    self.errors
+                        .push(format!("Missing conditional spells on {key}"));
+                    return;
+                };
+                row.branches = branches::clauses(text);
+            }
+        }
+        row.name = SourceNodeView::from(record.source())
+            .name()
+            .value()
+            .cloned()
+            .unwrap_or_default();
+        if row.at_provider_level {
+            let Some(level) = crate::progression::timing::provider_level(record) else {
+                self.errors.push(format!("Missing provider level on {key}"));
+                return;
+            };
+            row.threshold = Some(level);
+        }
+        if row.school() {
+            match curriculum(rules, row.kind) {
+                Ok(lengths) => row.lengths = lengths,
+                Err(reason) => self.errors.push(format!("{key}: {reason}")),
+            }
+        }
+        if self.rows.insert(key.clone(), row).is_some() {
+            self.errors.push(format!("Duplicate spell source {key}"))
+        }
+    }
+    fn finish(&mut self) -> Result<(), String> {
+        let mut names = BTreeMap::new();
+        for (key, row) in &mut self.rows {
+            names.insert(key.clone(), row.name.clone());
+            for mention in row.unlinked.drain(..) {
+                if let Some(name) = mention.name {
+                    row.written_names.insert(mention.target.clone(), name);
+                }
+                row.spells.push(mention.target);
+            }
+            if row.references.is_some() && row.spells.is_empty()
+                || row.spells.len() < row.positions.len()
+                || row.school() && row.curriculum.len() != 10
+            {
+                return Err(format!("Missing spell references on {key}"));
+            }
+            if !row.branch_providers.is_empty() && !branches::bind(row, &self.prompts) {
+                return Err(format!("Unverified spell branches on {key}"));
+            }
+            for terms in row.overrides.drain(..) {
+                let target = row
+                    .spells
+                    .get(terms.position.wrapping_sub(1))
+                    .ok_or_else(|| format!("Invalid spell position on {key}"))?;
+                if row.members.insert(target.clone(), terms).is_some() {
+                    return Err(format!("Duplicate spell terms on {key}"));
+                }
+            }
+            row.printed_ranks = row
+                .spells
+                .iter()
+                .map(|t| {
+                    self.ranks
+                        .get(t)
+                        .copied()
+                        .ok_or_else(|| format!("Missing spell {t} on {key}"))
+                })
+                .collect::<Result<_, _>>()?;
+            if let Some(role) = row.role {
+                row.roles = vec![role; row.spells.len()];
+            }
+            if let Some(rank) = row.cast_rank {
+                row.ranks = vec![rank; row.spells.len()];
+            }
+            for (role, (printed, given)) in row
+                .roles
+                .iter()
+                .zip(row.printed_ranks.iter().zip(&row.ranks))
+            {
+                if matches!(
+                    role,
+                    Limit::Gift | Limit::MysteryGift | Limit::AttunedSignature
+                ) && (printed > given || (*printed == 0) != (*given == 0))
+                {
+                    return Err(format!("Invalid learned rank on {key}"));
+                }
+            }
+            for spell in row.curriculum.iter().flatten() {
+                if !self.ranks.contains_key(spell) {
+                    return Err(format!("Missing curriculum target {spell} on {key}"));
+                }
+            }
+        }
+        domains::expand(&mut self.domains, &mut self.rows, &self.ranks)?;
+        rosters::expand(&mut self.rows)?;
+        for (key, row) in &mut self.rows {
+            for owner in row.parent.iter().chain(row.indirect.values().flatten()) {
+                row.names.insert(
+                    owner.clone(),
+                    names
+                        .get(owner)
+                        .ok_or_else(|| format!("Missing supplier {owner} on {key}"))?
+                        .clone(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
+impl SourceRule {
+    fn school(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::School | Kind::Trunk | Kind::Branch | Kind::Sin | Kind::Runelord
+        )
+    }
+    fn resolve(&mut self, links: &[RecordKey]) -> Result<(), String> {
+        if !self.spells.is_empty() || !self.curriculum.is_empty() {
+            return Err("Repeated source description".into());
+        }
+        if self.school() {
+            let mut tail = links;
+            for &n in &self.lengths {
+                let Some((group, rest)) = tail.split_at_checked(n) else {
+                    return Err("Truncated curriculum".into());
+                };
+                self.curriculum.push(group.to_vec());
+                tail = rest;
+            }
+            let expected = match self.kind {
+                Kind::Branch => 0,
+                Kind::Sin | Kind::Runelord => 1,
+                _ => 2,
+            };
+            if tail.len() != expected {
+                return Err("School spells changed".into());
+            }
+            let distinct = links.iter().collect::<std::collections::BTreeSet<_>>();
+            if distinct.len() != links.len() {
+                return Err("Ambiguous curriculum member".into());
+            }
+            self.spells = tail.to_vec();
+        } else if matches!(self.kind, Kind::Mystery | Kind::Apparition)
+            || self.kind == Kind::Roster && self.roles.contains(&Limit::Gift)
+        {
+            families::resolve(self, links)?;
+        } else if self.references.is_some() {
+            self.spells = links.to_vec();
+        } else if !self.positions.is_empty() {
+            for &position in &self.positions {
+                let key = links
+                    .get(position.wrapping_sub(1))
+                    .ok_or("Invalid spell reference position")?;
+                self.spells.push(key.clone());
+                self.mentions
+                    .push(links.iter().filter(|k| *k == key).count());
+            }
+        }
+        Ok(())
+    }
+}
+
+// The rank heading supplies the list rank. Keep empty ranks and trailing
+// focus spells distinct from book choices.
+fn curriculum(rules: &RuleInputs<'_>, kind: Kind) -> Result<Vec<usize>, String> {
+    let (_, html) = rules.declaration_text().ok_or("Missing curriculum")?;
+    curriculum_rows(html.root_element().text(), kind)
+}
+
+fn curriculum_rows<'a>(
+    nodes: impl Iterator<Item = &'a str>,
+    kind: Kind,
+) -> Result<Vec<usize>, String> {
+    const SPELL: &str = "@UUID[Compendium.pf2e.spells-srd.";
+    let heading = match kind {
+        Kind::Sin => "Sin Spells",
+        Kind::Branch => "Additional Curriculum",
+        _ => "Curriculum",
+    };
+    let end = match kind {
+        Kind::Branch => None,
+        Kind::Sin => Some("Initial School Spell"),
+        Kind::Runelord => Some("Advanced School Spell"),
+        _ => Some("School Spells"),
+    };
+    let labels = [
+        "cantrips", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th",
+    ];
+    let mut rows = vec![];
+    let mut started = false;
+    let mut closed = false;
+    let mut focus = String::new();
+    for node in nodes {
+        let text = node.trim().trim_end_matches(':');
+        if text == heading {
+            if started {
+                return Err("Duplicate curriculum".into());
+            }
+            started = true;
+        } else if started && Some(text) == end {
+            if closed {
+                return Err("Duplicate school spells section".into());
+            }
+            closed = true;
+        } else if closed {
+            focus.push_str(node);
+        } else if started {
+            if let Some(i) = labels.iter().position(|l| text.eq_ignore_ascii_case(l)) {
+                if i != rows.len() {
+                    return Err("Unexpected rank order".into());
+                }
+                rows.push(0);
+            } else if let Some(count) = rows.last_mut() {
+                *count += text.matches(SPELL).count();
+            } else if text.contains(SPELL) {
+                return Err("Spell outside a curriculum rank".into());
+            }
+        } else if text.contains(SPELL) {
+            return Err("Spell before the curriculum".into());
+        }
+    }
+    if matches!(kind, Kind::School | Kind::Trunk) {
+        let roles = focus.to_ascii_lowercase();
+        let (initial, advanced) = roles
+            .split_once("advanced:")
+            .ok_or("Missing advanced school spell")?;
+        if !initial.trim().starts_with("initial:")
+            || [initial, advanced]
+                .iter()
+                .any(|s| s.matches("@uuid[compendium.pf2e.spells-srd.").count() != 1)
+        {
+            return Err("Ambiguous school spell roles".into());
+        }
+    }
+    if rows.len() != 10 || end.is_some() != closed {
+        return Err("Incomplete curriculum or school spells section".into());
+    }
+    Ok(rows)
+}
+pub(super) fn reviews() -> Result<BTreeMap<RecordKey, SourceRule>, String> {
+    let mut rows: BTreeMap<RecordKey, SourceRule> =
+        serde_json::from_str(DECLARATIONS).map_err(|e| e.to_string())?;
+    for row in rows.values_mut() {
+        use SpellTradition::*;
+        let (class, tradition, mode) = match row.kind {
+            Kind::Muse => ("Bard", Occult, CastingMode::Repertoire),
+            _ if row.school() => ("Wizard", Arcane, CastingMode::Prepared),
+            _ => {
+                if let Some(path) = &row.path {
+                    if !path.valid_cantrips() {
+                        return Err("Invalid archetype cantrip terms".into());
+                    }
+                    row.mode = Some(path.mode());
+                }
+                continue;
+            }
+        };
+        row.class_name = Some(class.into());
+        row.tradition = Some(tradition);
+        row.mode = Some(mode);
+    }
+    for (key, class, hash, lists) in class_sources::casting_sources() {
+        let mut name = class.to_owned();
+        name[..1].make_ascii_uppercase();
+        let (tradition, selector) = match lists {
+            SpellLists::Fixed(t) => (Some(t.into()), None),
+            SpellLists::Choice(source) => (None, Some(source)),
+        };
+        let mut row = SourceRule {
+            kind: Kind::Casting,
+            source_hash: hash.into(),
+            class_name: Some(name),
+            selector,
+            tradition,
+            mode: Some(
+                if matches!(
+                    class,
+                    "bard" | "oracle" | "psychic" | "sorcerer" | "summoner"
+                ) {
+                    CastingMode::Repertoire
+                } else {
+                    CastingMode::Prepared
+                },
+            ),
+            ..Default::default()
+        };
+        if class == "necromancer" {
+            row.references = Some(References::All);
+            row.role = Some(Limit::Dirge);
+        }
+        if rows
+            .insert(RecordKey::parse(key).map_err(|e| format!("{e:?}"))?, row)
+            .is_some()
+        {
+            return Err(format!("Duplicate casting feature {key}"));
+        }
+    }
+    Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn curriculum_needs_ordered_headings_and_both_named_roles() {
+        let source = [
+            "Curriculum",
+            "Cantrips:",
+            "@UUID[Compendium.pf2e.spells-srd.Item.A]",
+            "1st:",
+            "@UUID[Compendium.pf2e.spells-srd.Item.B]",
+            "2nd:",
+            "3rd:",
+            "4th:",
+            "5th:",
+            "6th:",
+            "7th:",
+            "8th:",
+            "9th:",
+            "School Spells",
+            "initial: @UUID[Compendium.pf2e.spells-srd.Item.C]",
+            "advanced: @UUID[Compendium.pf2e.spells-srd.Item.D]",
+        ];
+        assert_eq!(
+            curriculum_rows(source.into_iter(), Kind::School).unwrap(),
+            [1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
+        for (index, replacement) in [
+            (0, "Other"),
+            (3, "2nd:"),
+            (5, "1st:"),
+            (13, "Other"),
+            (14, source[15]),
+        ] {
+            let mut changed = source;
+            changed[index] = replacement;
+            assert!(curriculum_rows(changed.into_iter(), Kind::School).is_err());
+        }
+        assert!(curriculum_rows(std::iter::once(source[2]).chain(source), Kind::School).is_err());
+    }
+
+    #[test]
+    fn reviewed_positions_keep_role_order_and_repeated_mentions() {
+        let a = RecordKey::parse("spells-srd:0000000000000001").unwrap();
+        let b = RecordKey::parse("spells-srd:0000000000000002").unwrap();
+        let links = [a.clone(), b.clone(), a.clone()];
+        let mut row = SourceRule {
+            kind: Kind::Benefit,
+            positions: vec![2, 1],
+            ..Default::default()
+        };
+        row.resolve(&links).unwrap();
+        assert_eq!(row.spells, [b, a]);
+        assert_eq!(row.mentions, [1, 2]);
+        assert!(row.resolve(&links).is_err());
+        for missing in [0, 4] {
+            let mut bad = SourceRule {
+                positions: vec![missing],
+                ..Default::default()
+            };
+            assert!(bad.resolve(&links).is_err());
+        }
+    }
+}

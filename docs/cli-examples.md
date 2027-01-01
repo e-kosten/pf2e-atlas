@@ -490,6 +490,13 @@ atlas record progression 'Wizard Spellcasting' --json
 atlas search --detail full --where 'progression_effects.exists(e, e.spell_benefit == "book" && e.target == "spells-srd:sxQZ6yqTn0czJxVd")'
 ```
 
+For an exact record, use its case-sensitive key. This also distinguishes
+records with the same title.
+
+```sh
+atlas search --where 'record.key in ["spells-srd:b515AZlB0sridKSq"]'
+```
+
 For an open spell choice, run its `open_args` command. Insert
 `--spell-name=fire`, `--spell-rank=1`, `--spell-trait=fire` or
 `--spell-rarity=common` before the final `--`. Continue with `next_args`.

@@ -755,14 +755,15 @@ an earlier selection, temporary effect or daily spell preparation adds no
 new decision. A conditional bloodline tradition needs evidence from its
 exemplar selection and retains that condition in either direction.
 
-A broad spell offer has two consumers. Search and CLI enumerate the
-checked domain. The browser carries a generation, requirement key and
-source visit in `spell_offer`. App-service resolves the visit before query
-inference and again in the consuming snapshot. It intersects membership
-with other key restrictions before retrieval and paging. An empty offer
-stays empty. Editable predicates describe supported filters independently
-of this restriction. Each result carries the checked return visit and any
-member qualification.
+Progression and Search use the same candidate criteria. For an archetype
+that offers spells from a selected bloodline, resolve the qualifying
+repertoire receipts at the learned rank. Combine the ordinary list and
+rank predicate with exact record keys for exceptions using OR. A listed
+gift can have a different printed rank. Apply common restrictions and user
+filters to the union. Show each qualifying source beside the opportunity
+in Progression. Search receives an editable predicate and uses the normal
+query compiler. CLI Progression can also page a checked choice directly,
+retaining the provider, earlier answers and pick budget.
 
 Progression reads the same domain through `spell_paths` and tests named
 prerequisites on indexed dependent records. A repertoire requirement can

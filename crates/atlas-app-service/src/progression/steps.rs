@@ -81,6 +81,7 @@ fn project(
         domain.is_empty().then_some(&offer),
     ))?;
     Ok(Box::new(ProgressionStepView {
+        spell_source: false,
         member_routes: vec![],
         scheduled: None,
         spell: None,
@@ -101,7 +102,7 @@ pub(super) fn decision(
     domain: &BTreeSet<RecordKey>,
 ) -> AppServiceResult<Box<ProgressionStepView>> {
     let d = &route.decision;
-    project(
+    let mut step = project(
         &route.provider,
         key((
             scope.choice,
@@ -111,7 +112,9 @@ pub(super) fn decision(
         (d.level, d.mode == Terms::Patron, &scope.fact),
         domain,
         (d, &scope.prior, &scope.fact, answers),
-    )
+    )?;
+    step.spell_source = d.mode == Terms::SpellSource;
+    Ok(step)
 }
 
 pub(super) fn book_cadence(picks: u8) -> String {
@@ -366,7 +369,7 @@ pub(super) fn collection(
                 Some(atlas_domain::ActivationCondition::All(_))
             );
         let tradition_branch = source.tradition
-            .filter(|_| conditioned_list || atlas_record::progression::SpellAdvancementPreparation::varies_by_tradition(provider))
+            .filter(|_| conditioned_list || source.varies_by_tradition)
             .map(|t| {
                 if matches!(source.effect, SpellAdvancementEffect::Rule { rule } if rule.limit == atlas_domain::SpellLimit::FeyGift) {
                     "Primal · Fey".to_owned()
@@ -384,7 +387,14 @@ pub(super) fn collection(
             ) || rule.limit.includes_repertoire_gifts()
                 || rule.limit == atlas_domain::SpellLimit::FeyGift)
         {
-            let mut clause = if let Some(source) = gift_source(rule.limit) {
+            let mut clause = if matches!(
+                rule.limit,
+                atlas_domain::SpellLimit::AtWillDamage {
+                    deals_damage: false
+                }
+            ) {
+                "Check for other direct harm. Non-common spells also require access.".to_owned()
+            } else if let Some(source) = gift_source(rule.limit) {
                 format!(
                     "Choose common spells, spells granted by your {source}, or others you’ve learned or discovered."
                 )
@@ -414,6 +424,31 @@ pub(super) fn collection(
             None
         };
         step.spell = Some(Box::new(atlas_app_model::SpellOfferView {
+            exceptions: spell
+                .gifts
+                .iter()
+                .filter_map(|(key, gifts)| {
+                    if !domain.contains(key) || !offer.conditional_members.contains(key) {
+                        return None;
+                    }
+                    let gift = gifts.first()?;
+                    let mut title = gift.spell_name.clone();
+                    if let atlas_domain::SpellAdvancementEffect::Rule { rule } = source.effect
+                        && let atlas_domain::SpellRank::Exact { rank } = rule.learned_rank
+                        && rank != gift.printed_rank
+                    {
+                        title = format!(
+                            "{title} (printed rank {}, granted at rank {rank})",
+                            gift.printed_rank
+                        );
+                    }
+                    Some(atlas_app_model::SpellAlternativeView {
+                        record_key: key.clone(),
+                        title,
+                        qualification: super::collections::spells::restriction(offer, key),
+                    })
+                })
+                .collect(),
             scheduled_level: spell.scheduled_level,
             class_branch,
             casting_branch,
@@ -423,6 +458,10 @@ pub(super) fn collection(
             schedule_track,
             picks: quantity,
             rank_label,
+            supplier_address: spell
+                .supplier
+                .as_ref()
+                .map(|(owner, part, step, effect)| format!("{owner}/{part}/{step}/{effect}")),
             address: format!("{provider}/{part}/{index}/{effect}"),
             series,
             summary,

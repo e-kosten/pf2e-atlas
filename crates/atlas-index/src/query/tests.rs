@@ -396,9 +396,9 @@ fn every_catalog_binding_executes_against_actual_schema() {
                         .first()
                         .map(String::as_str)
                         .unwrap_or(match d.id.as_str() {
-                            CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_CONTRIBUTOR => {
-                                "test:0000000000000001"
-                            }
+                            RECORD_KEY
+                            | CASTING_PREREQUISITE_SPELL
+                            | PROGRESSION_EFFECT_CONTRIBUTOR => "test:0000000000000001",
                             _ => "x",
                         })
                         .to_owned(),
@@ -2220,7 +2220,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 28);
+    assert_eq!(catalog.version, 29);
     let kind = catalog
         .fields
         .iter()
@@ -3675,4 +3675,117 @@ fn progression_target_discovery_searches_titles_and_returns_exact_operands() {
         [feature, "darkvision", action].map(|value| QueryLiteral::String(value.into()))
     );
     assert!(page.options.iter().all(|o| o.distinct_roots == 1));
+}
+
+#[test]
+fn exact_record_filter_composes_with_other_candidates() {
+    let db = database();
+    root(&db, 1, "spell", "common");
+    root(&db, 2, "spell", "rare");
+    root(&db, 3, "spell", "rare");
+    assert_eq!(
+        result(
+            &db,
+            "rarity == 'common' || record.key in ['test:0000000000000002']"
+        ),
+        vec![1, 2]
+    );
+    assert_eq!(
+        result(&db, "record.key != 'test:0000000000000002'"),
+        vec![1, 3]
+    );
+    assert_eq!(
+        result(&db, "record.key == 'test:0000000000000002'"),
+        vec![2]
+    );
+    assert!(result(&db, "record.key == 'TEST:0000000000000002'").is_empty());
+    assert!(result(&db, "record.key == 'test:00000'").is_empty());
+    assert!(parse_where("record.key in ['not a key']").is_err());
+    assert!(parse_where("embedded.spells.exists(s, s.record.key == 'test:item')").is_err());
+    for (n, size, failure) in [
+        (128, 16, None),
+        (129, 16, Some("literal_list")),
+        (128, 130, Some("query_limit")),
+    ] {
+        let values = (0..n)
+            .map(|i| format!("test:{i:0size$}"))
+            .collect::<Vec<_>>();
+        let predicate = serde_json::from_value(json!({
+            "kind":"not", "predicate":{"kind":"in","field":RECORD_KEY,"values":values}
+        }))
+        .unwrap();
+        let error = validate_query(&predicate).err().map(|e| e.code);
+        assert_eq!(error.as_deref(), failure);
+    }
+}
+
+#[test]
+fn exact_record_discovery_pages_by_title_and_key_inside_the_eligible_roots() {
+    use crate::discovery::{
+        QueryValuesRequest, QueryVocabularyRequest, field_values, field_vocabulary,
+    };
+    let db = database();
+    for (id, name, family) in [
+        (1, "Zebra", "npc"),
+        (2, "Éclair", "spell"),
+        (3, "Éclair", "feat"),
+    ] {
+        root(&db, id, family, "common");
+        db.execute(
+            "UPDATE records SET name_state='value', name=?1, name_lookup_key=?2 WHERE record_id=?3",
+            rusqlite::params![name, atlas_domain::normalize_record_name(name), id],
+        )
+        .unwrap();
+    }
+    let key = |id| QueryLiteral::String(format!("test:{id:016}"));
+    let mut request = QueryVocabularyRequest {
+        field: RECORD_KEY.into(),
+        eligible_keys: None,
+        text: Some("ÉCL".into()),
+        offset: 1,
+        limit: 1,
+        selected_values: vec![key(999)],
+    };
+    let page = field_vocabulary(&db, &request).unwrap();
+    assert_eq!(page.total_values, 2);
+    assert_eq!(page.options[0].value, key(3));
+    assert_eq!(page.selected_values, request.selected_values);
+    request.eligible_keys = Some(vec!["test:0000000000000002".parse().unwrap()]);
+    let empty = field_vocabulary(&db, &request).unwrap();
+    assert_eq!(empty.total_values, 1);
+    assert!(empty.options.is_empty());
+    request.offset = 0;
+    request.text = Some("TEST:0000000000000002".into());
+    assert_eq!(
+        field_vocabulary(&db, &request).unwrap().options[0].value,
+        key(2)
+    );
+    let predicate = serde_json::from_value(json!({"kind":"all_of","children":[
+        {"kind":"compare","op":"eq","field":"source.type","value":"spell"},
+        {"kind":"in","field":RECORD_KEY,"values":[key(999)],"clause_id":"target"}
+    ]}))
+    .unwrap();
+    let page = available(
+        field_values(
+            &db,
+            None,
+            &QueryValuesRequest {
+                only_matching: true,
+                field: RECORD_KEY.into(),
+                query: validate_query(&predicate).unwrap(),
+                clause_id: Some("target".into()),
+                context: Default::default(),
+                text: Some("Éclair".into()),
+                offset: 0,
+                limit: 1,
+            },
+        )
+        .unwrap(),
+    );
+    assert_eq!(page.total_values, 1);
+    assert_eq!(page.options[0].value, key(2));
+    assert_eq!(page.options[0].distinct_roots, 1);
+    assert_eq!(page.options[1].value, key(999));
+    assert!(page.options[1].selected);
+    assert_eq!(page.options[1].distinct_roots, 0);
 }

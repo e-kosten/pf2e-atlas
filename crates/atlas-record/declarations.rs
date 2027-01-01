@@ -393,47 +393,36 @@ fn valid_operand(
 
 impl types::admission::Psychic {
     fn valid(&self, owner: &RecordKey) -> bool {
+        let valid_digest =
+            |digest: &str| digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_hexdigit());
         let (pack, digest) = match self {
-            Self::Dedication { description }
-            | Self::Development { description, .. }
-            | Self::ParallelBreakthrough { description } => ("feats-srd", description),
+            Self::Dedication { description } | Self::Development { description, .. } => {
+                ("feats-srd", description)
+            }
+            Self::ParallelBreakthrough {
+                description,
+                selector,
+            } if valid_digest(selector) => ("feats-srd", description),
             Self::ConsciousMind { description } => ("classfeatures", description),
             Self::Mind {
                 description,
-                roster,
-            } => {
-                let mut keys = BTreeSet::new();
-                let mut names = BTreeSet::new();
-                let cantrips = roster.standard.iter().chain([
-                    &roster.surface,
-                    &roster.deeper,
-                    &roster.deepest,
-                ]);
-                if cantrips.clone().any(|spell| spell.base_rank.is_some())
-                    || roster.repertoire.iter().enumerate().any(|(i, spell)| {
-                        spell
-                            .base_rank
-                            .is_some_and(|rank| rank == 0 || usize::from(rank) > i)
-                    })
-                {
-                    return false;
-                }
-                for spell in cantrips.chain(&roster.repertoire) {
-                    if spell.target.pack().as_str() != "spells-srd"
-                        || spell.name.is_empty()
-                        || spell.name.trim() != spell.name
-                        || !keys.insert(&spell.target)
-                        || !names.insert(&spell.name)
-                    {
-                        return false;
-                    }
-                }
+                identities,
+            } if [
+                &identities.granted,
+                &identities.standard[0],
+                &identities.standard[1],
+                &identities.surface,
+                &identities.deeper,
+                &identities.deepest,
+            ]
+            .into_iter()
+            .all(|identity| valid_digest(identity)) =>
+            {
                 ("classfeatures", description)
             }
+            _ => return false,
         };
-        owner.pack().as_str() == pack
-            && digest.len() == 64
-            && digest.bytes().all(|c| c.is_ascii_hexdigit())
+        owner.pack().as_str() == pack && valid_digest(digest)
     }
 }
 
@@ -516,9 +505,8 @@ impl types::admission::Spells {
         use types::admission::SpellRule::*;
         let (pack, count) = match self.kind {
             DevotionChoice => ("classfeatures", 3..=3),
-            PsychicExpansion => ("feats-srd", 0..=0),
             LearnRitual if self.ritual_rule.is_none() => ("feats-srd", 1..=2),
-            Devotion | ArcaneSense | LearnRitual => ("feats-srd", 1..=1),
+            Devotion | LearnRitual => ("feats-srd", 1..=1),
         };
         self.description.len() == 64
             && self.description.bytes().all(|b| b.is_ascii_hexdigit())

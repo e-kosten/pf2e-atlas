@@ -54,14 +54,6 @@ impl AtlasAppService {
                 Some(&request.expected_artifact_generation),
                 &artifact_generation,
             )?;
-            if let Some(offer) =
-                crate::progression::spell_search::resolve(retrieval, request.spell_offer.as_ref())?
-                && keys.iter().any(|k| !offer.contains(k))
-            {
-                return Err(AppServiceError::invalid_request(
-                    "This spell is outside the offer.",
-                ));
-            }
             let summaries = retrieval.get_records(GetRecordsRequest { record_keys: &keys })?;
             projection_execution.check()?;
             if !summaries.missing.is_empty() {

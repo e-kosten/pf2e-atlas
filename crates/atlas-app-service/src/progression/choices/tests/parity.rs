@@ -1375,7 +1375,8 @@ fn audit_lasting_spell_totals() {
     assert_eq!(picks.len(), 126);
     let keys = picks.keys().cloned().collect();
     let mut before = reader.build_options(&keys).unwrap();
-    let after = projection.build_options(&keys).unwrap();
+    let immediate = projection.immediate_spell_offers(&keys).unwrap();
+    let after = projection.options_with_spells(&keys, &immediate).unwrap();
     let mut changes = vec![];
     for (key, offers) in picks {
         let prior = before.remove(&key).unwrap_or_default();

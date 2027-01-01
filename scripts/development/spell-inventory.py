@@ -28,8 +28,9 @@ import tomllib
 
 
 CATALOG = Path(__file__).resolve().parents[2] / "crates/atlas-record/src/progression/records"
-SPELL_SOURCES = json.loads((CATALOG.parent / "spell_advancement/sources.json").read_text())
+TERMS = CATALOG.parent / "spell_terms.toml"
 DESCRIPTION = "/system/description/value"
+DOMAINS = "journals:EEZvDB1Z7ezwaxIr"
 DREAM = "classfeatures:8dAm3ULUqaK4N5a7"
 DEDICATION = "feats-srd:OW3W2vMARiojda7e"
 DEVELOPMENT = "feats-srd:HkbP5zbN2meRiP7w"
@@ -94,16 +95,79 @@ def admitted(db, root):
         if data["_id"] != key.split(":")[1]:
             raise ValueError(f"Wrong source identity for {key}")
         edition = {1: "remaster", 0: "legacy", None: "unspecified"}[remaster]
-        yield key, dict(name=name, path=path, kind=kind or "journal", book=book, edition=edition), data
+        yield key, dict(name=data.get("name", name), path=path, kind=kind or "journal",
+                        book=book, edition=edition, digest=digest), data
 
 
-def fields(data):
-    system = data.get("system") or {}
-    yield DESCRIPTION, system.get("description", {}).get("value", "")
-    for i, prerequisite in enumerate(system.get("prerequisites", {}).get("value", [])):
-        yield f"/system/prerequisites/value/{i}/value", prerequisite.get("value", "")
-    for page in data.get("pages", []):
-        yield f"/pages/{page['_id']}/text/content", page.get("text", {}).get("content", "")
+def scalars(value, pointer=""):
+    """Keep source pointers for rules, embedded items and localized fields."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            token = key.replace("~", "~0").replace("/", "~1")
+            yield from scalars(child, f"{pointer}/{token}")
+    elif isinstance(value, list):
+        for i, child in enumerate(value):
+            yield from scalars(child, f"{pointer}/{i}")
+    else:
+        yield pointer, value
+
+
+def localization(root):
+    strings = {}
+    for path in sorted((root / "static/lang").glob("*en.json")):
+        if not path.name.startswith("sf2e"):
+            strings.update((field[1:].replace("/", "."), value)
+                           for field, value in scalars(json.loads(path.read_bytes()))
+                           if isinstance(value, str))
+    return strings
+
+
+LOCALIZE = re.compile(r"@Localize\[([^\]]+)\]")
+SIGNAL = re.compile(r"spell|cantrip|ritual|repertoire|curriculum|focus[._ -]*(?:point|pool|max|value)|"
+                    r"refocus|innate|attun|grimoire|heighten|slot|apparition|domain spell|@Localize", re.I)
+CHANGE = re.compile(r"\b(?:exchange|replace|swap|substitute|attune|heighten|recover|refill|restore|"
+                    r"retrain|gain|increase|decrease|lose|change)\w*\b", re.I)
+RESOURCE = re.compile(r"\b(?:refocus\w*|focus[._ -]*(?:points?|pool|max|value)|"
+                      r"(?:spell|additional) slots?|attunement|innate (?:\w+ )?spells?)\b", re.I)
+
+
+def fields(data, strings, totals):
+    for field, value in scalars(data):
+        totals["scalars"] += 1
+        if not isinstance(value, str):
+            if "/slots/" in field or "/spells/" in field:
+                text = json.dumps(value)
+                yield field, text, text
+            continue
+        if field.endswith("/text/content") and field.startswith("/pages/"):
+            page = data["pages"][int(field.split("/")[2])]
+            field = f"/pages/{page['_id']}/text/content"
+        text = strings.get(value, value)
+        if "@Localize[" in text:
+            text = LOCALIZE.sub(lambda m: strings.get(m[1], m[0]), text)
+        if text != value:
+            totals["localized"] += 1
+        if "@Localize[" in text:
+            totals["unresolved_localization"] += 1
+        if SIGNAL.search(text) or SIGNAL.search(field) or "/rules/" in field or "/traits/" in field:
+            yield field, value, text
+
+
+def scan(data, strings, index, totals):
+    leads = []
+    structured = []
+    for field, raw, text in fields(data, strings, totals):
+        if text.startswith(PREFIX):
+            structured.append(dict(field=field, authored=text, target=resolve(text, index),
+                                   digest=sha256(raw.encode()).hexdigest()))
+        if "/rules/" in field and field.endswith("/key"):
+            totals[text] += 1
+        for row in discover(field, text, index):
+            if raw != text:
+                row["localized_digest"] = row["digest"]
+                row["digest"] = sha256(raw.encode()).hexdigest()
+            leads.append(row)
+    return leads, structured
 
 
 def resolve(uuid, index):
@@ -120,10 +184,24 @@ def discover(field, markup, index):
     for part, paragraph in enumerate(BREAK.split(markup or "")):
         text = " ".join(unescape(re.sub(r"<[^>]+>", " ", paragraph)).split())
         references = list(LINK.finditer(text))
-        candidate = SPELL.search(text) and LEAD.search(text)
+        spell = SPELL.search(text)
+        candidate = spell and LEAD.search(text)
+        resource = RESOURCE.search(text) or (spell and CHANGE.search(text))
+        structured = ("/rules/" in field or "/traits/" in field or "/slots/" in field
+                      or field.endswith("/system/spells") or "/system/spells/" in field)
+        if structured and not references and (SIGNAL.search(text) or SIGNAL.search(field)
+                or ("/choices/" in field and text.startswith(("item:slug:", "feat:")))):
+            yield dict(field=field, digest=digest, paragraph=part, occurrence=0, excerpt=text[:280],
+                       authored=text, target=resolve(text, index), proposed="structured", review="pending",
+                       signals=["structured"], conditions=None, disposition="structured")
+            continue
+        candidate = candidate or resource
         prerequisite = field.startswith("/system/prerequisites/")
         if not references and not candidate and not (prerequisite and SPELL.search(text)):
             continue
+        signals = [label for label, pattern in INTENTS.items() if pattern.search(text)]
+        if resource and not spell:
+            signals.append("resource")
         for n, match in enumerate(references or [None]):
             uuid = match[1] if match else None
             if match and match[0].startswith("@Embed["):
@@ -134,7 +212,7 @@ def discover(field, markup, index):
                 meaning = "unresolved"
             elif prerequisite:
                 meaning = "prerequisite"
-            elif EXAMPLE.search(text):
+            elif EXAMPLE.search(text) and not resource and not (candidate and match and LEAD.search(text[:match.start()])):
                 meaning = "example"
             elif not uuid and POOL.search(text):
                 meaning = "open_pool"
@@ -146,17 +224,46 @@ def discover(field, markup, index):
             qualifier = QUALIFIER.search(text)
             yield dict(field=field, digest=digest, paragraph=part, occurrence=n, excerpt=text[start:start + 280],
                        authored=uuid, target=target, proposed=meaning, review="pending",
-                       signals=[label for label, pattern in INTENTS.items() if pattern.search(text)],
+                       signals=signals,
                        conditions=qualifier[0] if qualifier else None,
                        disposition=meaning)
+
+
+def check_references(db, controls, index, totals, issues):
+    """Cross-check independently resolved UUIDs before consulting progression grants."""
+    observed = defaultdict(list)
+    for owner, owners, field, kind, ordinal, token, target in db.execute("""
+        SELECT a.key,t.owners_json,t.field_path,t.kind,t.ordinal,t.authored_target,b.key
+        FROM relationship_occurrences t JOIN records a ON a.record_id=t.record_id
+        LEFT JOIN records b ON b.record_id=t.target_record_id
+        WHERE t.authored_target LIKE 'Compendium.pf2e.spells-srd.%' OR b.source_type='spell'
+        ORDER BY a.key,t.owners_json,t.field_path,t.ordinal
+    """):
+        totals["reference_" + kind] += 1
+        if resolve(token, index) != target:
+            issues.append([owner, field, ordinal, "reference_resolution", token, target])
+        if owners == "[]" and field == DESCRIPTION:
+            observed[owner, field].append(target)
+        elif owner == DOMAINS and field == "/text/content":
+            page, = json.loads(owners)
+            observed[owner, f"/pages/{page['identity']['Stable']}/text/content"].append(target)
+    expected = defaultdict(list)
+    for owner, (leads, _) in controls.items():
+        for row in leads:
+            if row["target"] and (row["field"] == DESCRIPTION or
+                                  (owner == DOMAINS and row["field"].endswith("/text/content"))):
+                expected[owner, row["field"]].append(row["target"])
+    for key in sorted(expected.keys() | observed.keys()):
+        if expected[key] != observed[key]:
+            issues.append([*key, "reference_order", expected[key], observed[key]])
 
 
 def published(db):
     receipts = defaultdict(list)
     pools = defaultdict(list)
     lists = {}
-    for owner, raw, schedule in db.execute("""
-        SELECT r.key, p.grant_json, p.advancement_json FROM record_progression p
+    for owner, raw, schedule, part in db.execute("""
+        SELECT r.key, p.grant_json, p.advancement_json, p.part FROM record_progression p
         JOIN records r USING(record_id)
         WHERE p.grant_json LIKE '%spells-srd:%' OR p.grant_json LIKE '%"spell"%'
            OR p.grant_json LIKE '%"spell_list"%' OR p.advancement_json IS NOT NULL
@@ -170,18 +277,21 @@ def published(db):
                 lists[table["slug"]] = dict(access=table["spell_lists"], feature=feature)
         if not raw:
             continue
-        for step in json.loads(raw)["steps"]:
-            for effect in step["effects"]:
+        for i, step in enumerate(json.loads(raw)["steps"]):
+            for j, effect in enumerate(step["effects"]):
+                address = [part, i, j]
                 value = effect["value"]
                 if effect["kind"] == "receive" and value["target"].startswith("spells-srd:"):
                     contributor = value.get("contributor", {})
                     receipts[owner].append(dict(
                         target=value["target"], field=value["field"], role=value["role"],
                         lane=value["lane"], benefit=value.get("spell"), timing=step["timing"],
+                        address=address, occurrence=value.get("occurrence"),
                         condition=step.get("condition"), producer=contributor.get("producer"),
                         scope=contributor.get("scope")))
                 elif effect["kind"] == "advancement" and value["kind"] == "spell":
-                    pools[owner].append(dict(grant=value["value"], condition=step.get("condition")))
+                    pools[owner].append(dict(grant=value["value"], timing=step["timing"], address=address,
+                                             condition=step.get("condition")))
                 elif effect["kind"] == "advancement" and value["kind"] == "capability":
                     grant = value["value"]
                     if grant["target"]["kind"] == "spell_list":
@@ -192,7 +302,6 @@ def published(db):
 # The exclusions and symbolic access cases are reviewed separately because they
 # should never generate a personal receipt to an individual spell.
 BOUNDARIES = {
-    "feats-srd:JgM1DMPcceeHYhQ8": "Harrow Ritualist offers two choices, with Commune repeated. No fixed award.",
     "feats-srd:zAJY8rLvZjzOK0Mt": "Sin Reservoir grants a daily slot for a curriculum spell.",
 }
 OPEN = {
@@ -208,25 +317,26 @@ PROVIDERS = {
 }
 MEANINGS = {
     "devotion": "Learn Lay on Hands as a divine devotion spell.",
-    "arcane_sense": "At will, arcane innate. Rank 1, then 3 at master Arcana and 4 at legendary.",
 }
 
 
-def domain_events(owners, root, index, ranks, issues):
+def domain_events(owners, index, ranks, issues):
     """Resolve the two award columns independently from the admitted journal."""
-    book = json.loads((CATALOG.parent / "spell_advancement/domains.json").read_text())
-    journal = book["journal"]
+    journal = DOMAINS
     if journal not in owners:
         issues.append([journal, "missing_domain_journal"])
         return {}
-    meta, data = owners[journal]
-    if sha256((root / meta["path"]).read_bytes()).hexdigest() != book["digest"]:
-        issues.append([journal, "changed_domain_journal"])
+    _, data = owners[journal]
     rows = []
     events = defaultdict(list)
     for page in data["pages"]:
         content = page["text"]["content"].split("<hr", 1)[0]
-        keys = [resolve(link, index) for link in LINK.findall(content)]
+        fields = re.split(r"<strong>(?:Advanced )?Domain Spell</strong>", content)
+        columns = [LINK.findall(column) for column in fields]
+        if list(map(len, columns)) != [0, 1, 1]:
+            issues.append([journal, page["_id"], "wrong_domain_sections"])
+            continue
+        keys = [resolve(column[0], index) for column in columns[1:]]
         if [ranks.get(key) for key in keys] != [1, 4]:
             issues.append([journal, page["_id"], "invalid_domain_columns"])
             continue
@@ -237,7 +347,8 @@ def domain_events(owners, root, index, ranks, issues):
             events[limit].append(dict(field=f"/pages/{page['_id']}/text/content", target=key,
                                       proposed="domain", listed=rank, limit=limit, level=level,
                                       journal=journal, conditions=slug))
-    if sorted(rows, key=lambda r: r["slug"]) != book["domains"]:
+    if (len(rows) != 61 or len({r["slug"] for r in rows}) != 61
+            or len({r[col] for r in rows for col in ("initial", "advanced")}) != 122):
         issues.append([journal, "wrong_domain_pairs"])
     return events
 
@@ -275,28 +386,224 @@ def order_events(owners, index, issues):
                    conditions=branches[0] if len(branches) == 1 else dict(kind="any", value=branches))
 
 
-def expected(owner, review, minds, system, index):
-    if source := SPELL_SOURCES.get(owner):
+def curriculum(markup, index):
+    """Read independent rank rows, including empty rows. Never infer a row from spell rank."""
+    rows = []
+    for entry in re.split(r"</(?:li|p)>", markup, flags=re.I):
+        label = re.sub(r"<[^>]*>", "", entry).strip().lower()
+        if match := re.match(r"(cantrips|[1-9](?:st|nd|rd|th))\b", label):
+            rank = 0 if match[1] == "cantrips" else int(match[1][0])
+            if rank != len(rows):
+                raise ValueError(f"Unexpected curriculum row {match[1]}")
+            rows.append([resolve(link, index) for link in LINK.findall(entry)])
+    if len(rows) != 10:
+        raise ValueError(f"Expected ten curriculum rows, found {len(rows)}")
+    return rows
+
+
+def conscious_minds(owners, index, issues):
+    minds = {}
+    for key, (_, doc) in owners.items():
+        system = doc.get("system") or {}
+        if not key.startswith("classfeatures:") or "psychic-conscious-mind" not in system.get(
+                "traits", {}).get("otherTags", []):
+            continue
+        markup = system["description"]["value"]
+        sections = re.split(r"<strong>(?:Granted Spells|Standard Psi Cantrips|Unique Psi Cantrips)</strong>",
+                            markup)
+        groups = [[resolve(link, index) for link in LINK.findall(s)] for s in sections]
+        if list(map(len, groups)) != [0, 9, 2, 3] or any(
+                t is None for group in groups for t in group):
+            issues.append([key, "invalid_mind_sections"])
+            continue
+        def spells(group):
+            return [dict(target=t, name=owners[t][0]["name"]) for t in group]
+        _, grant, standard, special = groups
+        minds[key] = dict(repertoire=spells(grant), standard=spells(standard),
+                          **dict(zip(("surface", "deeper", "deepest"), spells(special))))
+    return minds
+
+
+def tagged_repertoire(markup, tags, index):
+    """Match each link to its own printed label, including variable gifts."""
+    text = unescape(re.sub(r"<[^>]*>", " ", markup))
+    rows = {}
+    for match in LINK.finditer(text):
+        label = re.search(r"(cantrip|[1-9](?:st|nd|rd|th)|initial|advanced|greater|vessel spell)\s*:?\s*$",
+                          text[:match.start()], re.I)
+        if not label:
+            raise ValueError("unlabelled repertoire entry")
+        token = label[1].lower()
+        value = int(token[0]) if token[0].isdigit() else 0 if token == "cantrip" else token
+        target = resolve(match[1], index)
+        if rows.setdefault(target, value) != value:
+            raise ValueError("conflicting entries on the same repertoire")
+    labels = list(rows.values())
+    if "sorcerer-bloodline" in tags:
+        names = {"initial": "bloodline", "advanced": "advanced_bloodline", "greater": "greater_bloodline"}
+        if [v for v in labels if isinstance(v, str)] != list(names):
+            raise ValueError("missing bloodline focus stage")
+        return dict(kind="roster", positions=[LINK.findall(markup).index(link)+1
+                    for link in dict.fromkeys(LINK.findall(markup))],
+                    roles=[dict(kind=names.get(v, "gift")) for v in labels], ranks=labels)
+    if "oracle-mystery" in tags:
+        domains = re.search(r"<strong>Related Domains</strong>([^<]+)", markup)
+        if not domains or labels[4:] != ["initial", "advanced", "greater"]:
+            raise ValueError("invalid mystery sections")
+        return dict(kind="mystery", references="all", printed_labels=labels,
+                    domains=[name.strip() for name in domains[1].split(",")])
+    if labels != [*range(10), "vessel spell"]:
+        raise ValueError("invalid apparition sections")
+    return dict(kind="apparition", references="all", printed_labels=labels)
+
+
+def source_terms(owners, terms, index, printed, issues):
+    """Only use reviewed terms for the meaning of independently observed passages."""
+    sources = {}
+    for key in sorted(terms.keys() - owners.keys()):
+        issues.append([key, "missing_spell_source"])
+    for key, (meta, doc) in owners.items():
+        system = doc.get("system") or {}
+        markup = system.get("description", {}).get("value", "")
+        review = terms.get(key)
+        tags = system.get("traits", {}).get("otherTags", [])
+        if key.startswith("classfeatures:") and {"animist-apparition", "sorcerer-bloodline", "oracle-mystery"}.intersection(tags) and "class-archetype" not in tags:
+            try:
+                review = {**(review or {}), **tagged_repertoire(markup, tags, index)}
+            except ValueError as exc:
+                issues.append([key, "tagged_repertoire", str(exc)])
+                continue
+        if key.startswith("classfeatures:") and "class-archetype" not in tags:
+            if "druid-order" in tags:
+                review = dict(kind="roster", references="all", role=dict(kind="order"))
+            elif "magus-hybrid-study" in tags:
+                start = markup.find("<strong>Conflux Spell</strong>")
+                if start < 0 or "<strong>Studious Spells</strong>" not in markup[start:]:
+                    issues.append([key, "hybrid_study_headings"])
+                    continue
+                first = len(LINK.findall(markup[:start])) + 1
+                review = dict(kind="roster", positions=list(range(first, first + 4)),
+                              roles=[dict(kind="conflux")] + [dict(kind="studious_spell")] * 3)
+            elif "witch-patron" in tags:
+                lesson = markup.partition("<strong>Lesson ")[2].partition("</p>")[0]
+                count = len(LINK.findall(lesson.partition("your familiar learns ")[2]))
+                if count not in (1, 2):
+                    issues.append([key, "patron_lesson"])
+                    continue
+                role = "familiar" if count == 1 else "familiar_choice"
+                review = dict(kind="roster", references="all", at_provider_level=True,
+                              roles=[dict(kind="hex")] + [dict(kind=role)] * count)
+        if not review:
+            if ("wizard-arcane-school" in tags and "<strong>Curriculum</strong>" in markup
+                    and key.startswith("classfeatures:")):
+                review = dict(kind="school")
+            elif key == "classfeatures:1qt9KS6pCqXK8NQd" and "dirge" in markup.lower():
+                review = dict(kind="casting", references="all", role=dict(kind="dirge"))
+            else:
+                continue
+        if review.get("source_hash", meta["digest"]) != meta["digest"]:
+            issues.append([key, "changed_spell_source"])
+            continue
+        row = dict(review)
+        kind = row["kind"]
+        if row.get("at_provider_level"):
+            row["threshold"] = system.get("level", {}).get("value")
+            if not row["threshold"]:
+                issues.append([key, "missing_provider_level"])
+                continue
+        links = [resolve(link, index) for link in LINK.findall(markup)]
+        if kind in ("school", "branch", "sin", "trunk", "runelord"):
+            try:
+                row["curriculum"] = curriculum(markup, index)
+            except ValueError as exc:
+                issues.append([key, "curriculum", str(exc)])
+                continue
+            section = re.split(r"<strong>(?:Initial |Advanced )?School Spells?:?</strong>", markup)
+            targets = [resolve(link, index) for link in LINK.findall(section[-1])] if len(section) == 2 else []
+            if links != [t for group in row["curriculum"] for t in group] + targets:
+                issues.append([key, "out_of_section_spell"])
+        elif row.get("references") == "all":
+            targets = links
+        else:
+            targets = [links[i-1] if 0 < i <= len(links) else None for i in row.get("positions", [])]
+        for mention in row.get("unlinked", []):
+            targets.append(mention["target"])
+            if "name" in mention:
+                row.setdefault("written_names", {})[mention["target"]] = mention["name"]
+        if any(t not in printed for t in targets) or (row.get("references") and not targets):
+            issues.append([key, "unresolved_spell_roster", targets])
+            continue
+        row["spells"] = targets
+        row["printed_ranks"] = [printed[t] for t in targets]
+        if "role" in row:
+            row["roles"] = [row["role"]] * len(targets)
+        if "roles" in row and len(row["roles"]) != len(targets):
+            issues.append([key, "wrong_role_count"])
+            continue
+        row["members"] = {}
+        for override in row.get("overrides", []):
+            position = override["position"]
+            if 0 < position <= len(targets) and targets[position-1] not in row["members"]:
+                row["members"][targets[position-1]] = override
+            else:
+                issues.append([key, "invalid_override", position])
+        if providers := row.get("branch_providers"):
+            # Verify the alternative answers using the automation, independently
+            # of the description clauses used in preparation.
+            flag = row["branch"]
+            choices = {}
+            for provider in providers:
+                prompts = [rule for rule in owners[provider][1]["system"]["rules"]
+                           if rule.get("rollOption") == flag and rule.get("key") == "ChoiceSet"]
+                options = {c["value"]: c["label"].removeprefix("PF2E.Trait").lower()
+                           for prompt in prompts for c in prompt["choices"]}
+                if len(prompts) != 1 or not options or choices and choices != options:
+                    issues.append([key, "inconsistent_branch_provider", provider])
+                choices = options
+            for target in targets:
+                doc = owners[target][1]
+                slug = doc["system"].get("slug") or re.sub(r"[^a-z0-9]+", "-", doc["name"].lower())
+                groups = [r.get("predicate", []) for r in system["rules"] if r["key"] == "ItemAlteration"]
+                groups += [term["and"] for r in system["rules"] if r["key"] == "ChoiceSet"
+                           and isinstance(r["choices"], dict)
+                           for clause in r["choices"]["filter"] for term in clause["or"]]
+                answers = {choice for choice in choices for group in groups
+                           if flag + ":" + choice in group and any(
+                               "item:slug:" + slug in (v.get("or", []) if isinstance(v, dict) else [v]) for v in group)}
+                if len(answers) != 1:
+                    issues.append([key, "ambiguous_earlier_answer", target])
+                    continue
+                answer = answers.pop()
+                row["members"][target] = dict(
+                    prior=dict(kind="test", value=dict(kind="prior_selection", providers=providers,
+                                                        flag=flag, value=answer)),
+                    origin=dict(kind="innate", tradition=choices[answer]))
+        sources[key] = row
+    return sources
+
+
+def expected(owner, review, minds, system, index, sources=None):
+    if source := (sources or {}).get(owner):
         kind = source["kind"]
         for rank, choices in enumerate(source.get("curriculum", [])):
             for target in choices:
                 yield dict(field=DESCRIPTION, target=target, proposed="book", listed=rank,
                            picks=2 if rank == 1 else 1, level=max(1, 2 * rank - 1), conditions=kind)
         if school := source.get("curriculum_source"):
-            for rank, choices in enumerate(SPELL_SOURCES[school]["curriculum"]):
+            for rank, choices in enumerate(sources[school]["curriculum"]):
                 for spell in choices:
                     yield dict(field=DESCRIPTION, target=spell, proposed="named_curriculum_access",
                                conditions=kind, level=source["threshold"], listed=rank,
                                limit=dict(kind="curriculum_access"), roster=school)
         if roster := source.get("roster_source"):
-            base = SPELL_SOURCES[roster]
+            base = sources[roster]
             limit = source["roles"][0]
             inherited = {} if roster == owner else dict(zip(base["spells"], base["printed_ranks"]))
             for provider in source.get("roster_includes", []):
-                prior = SPELL_SOURCES[provider]
+                prior = sources[provider]
                 inherited.update(zip(prior["spells"], prior["printed_ranks"]))
             for school in base["allowed_schools"]:
-                for rank, choices in enumerate(SPELL_SOURCES[school]["curriculum"]):
+                for rank, choices in enumerate(sources[school]["curriculum"]):
                     if rank <= limit["school_maximum"]:
                         for spell in choices:
                             if inherited.setdefault(spell, rank) != rank:
@@ -310,7 +617,7 @@ def expected(owner, review, minds, system, index):
                 role = roles[number]["kind"]
                 member = source.get("members", {}).get(target, {})
                 level = member.get("level", source.get("threshold", 1))
-                if source.get("benefit_duration") == dict(kind="while_equipped"):
+                if source.get("benefit_duration", {}).get("kind") == "item":
                     level = None
                 if role == "creed" and number >= 4:
                     level = 10 if number < 6 else 14
@@ -323,20 +630,25 @@ def expected(owner, review, minds, system, index):
                 yield dict(field=DESCRIPTION, target=target, proposed="named_" + role,
                            conditions=kind, level=level, listed=source["printed_ranks"][number],
                            limit=roles[number], cast_rank=member.get("cast_rank"),
-                           origin=source.get("benefit_origin"), recipient=source.get("recipient"),
+                           prior=member.get("prior"), origin=member.get("origin", source.get("benefit_origin")),
+                           recipient=source.get("recipient"),
+                           duration=source.get("benefit_duration"),
                            restriction=member.get("requirement", source.get("requirement")))
                 continue
             if kind in ("apparition", "mystery"):
-                focus = number >= (10 if kind == "apparition" else 4)
+                label = source["printed_labels"][number]
+                focus = isinstance(label, str)
                 rank = source["printed_ranks"][number]
-                level = (1 if kind == "apparition" else (1, 6, 12)[number-4]) if focus else max(1, rank*2-1)
+                level = ({"initial": 1, "advanced": 6, "greater": 12, "vessel spell": 1}[label]
+                         if focus else max(1, label*2-1))
                 yield dict(field=DESCRIPTION, target=target, proposed=kind + ("_focus" if focus else "_repertoire"),
                            conditions=kind, level=level, listed=rank)
                 continue
-            role = {"muse": "muse_repertoire", "innate": "innate"}.get(kind, "focus")
-            advanced = kind == "runelord" or (number and kind not in ("composition", "innate", "muse"))
+            role = {"muse": "muse_repertoire"}.get(kind, "focus")
+            advanced = kind == "runelord" or (number and kind not in ("composition", "muse"))
             yield dict(field=DESCRIPTION, target=target, proposed=role, conditions=kind,
-                       level=9 if kind == "innate" else 8 if advanced else 1)
+                       listed=source["printed_ranks"][number],
+                       level=8 if advanced else 1)
     if owner.startswith("deities:"):
         for rank, uuid in sorted(system.get("spells", {}).items()):
             target = resolve(uuid, index)
@@ -345,7 +657,7 @@ def expected(owner, review, minds, system, index):
         return
     if owner in OPEN or owner in BOUNDARIES:
         yield dict(field=DESCRIPTION, target=None, conditions=(OPEN | BOUNDARIES)[owner],
-                   proposed="open_pool" if owner in OPEN else "excluded")
+                   proposed="open_pool" if owner in OPEN else "symbolic")
         return
     if not review:
         return
@@ -393,7 +705,7 @@ def expansion_branches(pools):
     def option(name):
         return dict(kind="test", value=dict(kind="option", family="class", value=name, producer=None))
 
-    branches = [(option("bard"), "occult"), (option("oracle"), "divine")]
+    branches = [(option("bard"), "occult"), (option("oracle"), "divine"), (option("psychic"), "occult")]
     for tradition in ("arcane", "divine", "occult", "primal"):
         test = dict(class_tradition=dict(source="bloodline", tradition=tradition))
         bloodline = dict(kind="test", value=dict(kind="capability", test=test))
@@ -408,7 +720,10 @@ def expansion_branches(pools):
         amount = dict(kind="choose", minimum=2, maximum=2, distinct=True) if tradition else dict(kind="add", count=2)
         if rule.get("change") != dict(kind="repertoire" if tradition else "capacity") or rule.get("amount") != amount:
             return False
-    return len(pools) == len(branches) + 1 and sum(psychic_guard(p["condition"]) for p in pools) == 1
+        if tradition and (rule.get("learned_rank") != dict(kind="cantrip")
+                          or rule.get("pool") != dict(kind="common_or_access")):
+            return False
+    return len(pools) == len(branches)
 
 
 def psychic_guard(condition):
@@ -453,13 +768,18 @@ def compatible(event, receipt):
         rule = benefit.get("rule", {})
         role = kind.removeprefix("named_")
         listed = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")
+        limit = event["limit"]
+        if role == "permanent_self_choice":
+            # TOML omits an override when the ordinary spell duration applies.
+            limit = dict(kind=role, **{k: {"minutes": None, **limit[k]} for k in ("lower", "higher")})
         return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
                 and receipt["timing"].get("earliest_level") == event["level"]
-                and receipt["role"] == ("offer" if role in ("pet_spell", "daily_roll", "temporary_repertoire") or (role.endswith("_choice") and role != "permanent_self_choice") else "automatic")
+                and receipt["role"] == ("offer" if role in ("new_rituals", "pet_spell", "daily_roll", "temporary_repertoire") or (role.endswith("_choice") and role != "permanent_self_choice") else "automatic")
                 and benefit.get("kind") == "rule" and rule.get("listed_rank") == listed
-                and rule.get("limit") == event["limit"]
+                and rule.get("limit") == limit
                 and all(event.get(field) is None or event[field] == rule.get(field)
-                        for field in ("cast_rank", "origin", "recipient"))
+                        for field in ("cast_rank", "origin", "recipient", "duration"))
+                and (not event.get("prior") or receipt.get("condition") == event["prior"])
                 and (not event.get("restriction") or receipt.get("condition") == dict(
                     kind="test", value=dict(kind="capability", test=dict(
                         restriction=dict(text=event["restriction"]))))))
@@ -475,11 +795,11 @@ def compatible(event, receipt):
                 and rule.get("change", {}).get("kind") == kind.split("_")[1])
     if kind in ("book", "muse_repertoire", "innate", "focus"):
         rule = benefit.get("rule", {})
-        rank = rule.get("listed_rank", {})
-        if kind == "book" and (
-            rank != (dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip"))
-            or rule.get("amount") != dict(kind="choose", minimum=event["picks"],
-                                          maximum=event["picks"], distinct=True)
+        rank = rule.get("learned_rank" if kind == "muse_repertoire" else "listed_rank", {})
+        if rank != (dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")):
+            return False
+        if kind == "book" and rule.get("amount") != dict(
+            kind="choose", minimum=event["picks"], maximum=event["picks"], distinct=True
         ):
             return False
         return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
@@ -487,8 +807,7 @@ def compatible(event, receipt):
                 and receipt["role"] == ("offer" if kind == "book" else "automatic")
                 and benefit.get("kind") == "rule"
                 and rule.get("change", {}).get("kind") == kind.removeprefix("muse_"))
-    category = {"arcane_sense": "arcane_innate_at_will",
-                "devotion_choice": "devotion"}.get(kind, kind)
+    category = "devotion" if kind == "devotion_choice" else kind
     offered = kind in ("cleric_list", "devotion_choice") or "producer" in event
     if "producer" in event:
         guard = None
@@ -505,10 +824,6 @@ def compatible(event, receipt):
         required = font.get(event["target"])
         if benefit.get("requires_font") != required or event["requires_font"] != required:
             return False
-    if kind == "arcane_sense" and benefit != dict(
-        kind=category, rank=1, master_arcana=3, legendary_arcana=4
-    ):
-        return False
     return (receipt["target"] == event["target"] and receipt["producer"] == event.get("producer")
             and receipt["scope"] == event.get("scope") and benefit.get("kind") == category
             and receipt["role"] == ("offer" if offered else "automatic")
@@ -544,11 +859,74 @@ def reconcile(owner, events, receipts, ranks, structured, issues):
             issues.append([owner, receipt["field"], receipt["target"], "unexpected_receipt"])
 
 
-def snapshot(db, root, catalog):
-    (context,) = db.execute("SELECT context_json FROM artifact_context WHERE singleton=1").fetchone()
-    context = json.loads(context)
+def check_effects(owner, markup, declaration, pools, totals, issues):
+    """Check full Refocus directly from prose before reconciling explicit terms."""
+    grants = [row["grant"] for row in pools]
+    if (owner.startswith("feats-srd:") and re.search(r"\bRefocus\b", markup, re.I)
+            and re.search(r"regain all your focus points|completely refill your focus pool", markup, re.I)):
+        totals["full_refocus"] += 1
+        focused = [g["effect"]["rule"] for g in grants
+                   if g.get("effect", {}).get("rule", {}).get("change") == dict(kind="focus_pool")]
+        limit = "refocus_with_bond" if "bonded item is in your possession" in markup else "refocus"
+        if (len(focused) != 1 or focused[0].get("trigger") != dict(kind="recovery")
+                or focused[0].get("amount") != dict(kind="refill")
+                or focused[0].get("limit") != dict(kind=limit)):
+            issues.append([owner, "wrong_refocus_benefit"])
+    # Explicit terms check loss or alteration in the projection. Only the independent
+    # pin controls above and in acceptance can detect missing declarations.
+    for term in declaration.get("effects", []):
+        if term["change"]["kind"] == "unknown":
+            continue
+        fields = {k: v for k, v in term.items() if k not in ("level", "text", "enhancement")}
+        matches = [i for i, g in enumerate(grants)
+                   if g.get("level") == term.get("level")
+                   and g.get("written") == term["text"]
+                   and all(g.get("effect", {}).get("rule", {}).get(k) == v for k, v in fields.items())]
+        if not matches:
+            issues.append([owner, "missing_or_changed_effect", term])
+        else:
+            grants.pop(matches[0])
+
+
+def check_controls(report):
+    """Pinned public examples independent of TOML positions and semantic tags."""
+    records = report["records"]
+    problems = []
+    if report["controls"].get("full_refocus") != 14:
+        problems.append(["full_refocus", report["controls"].get("full_refocus")])
+    equipment = [r for k, r in records.items() if k.startswith("equipment-srd:") and r["receipts"]]
+    if len(equipment) != 57 or sum(len(r["receipts"]) for r in equipment) != 86:
+        problems.append(["named_equipment", len(equipment), sum(len(r["receipts"]) for r in equipment)])
+    for owner, count, expected in [
+        ("equipment-srd:1bippAJ938UHQQQV", 5, dict(duration=dict(kind="item", condition="worn_or_bonded"),
+                                                  change=dict(kind="preparation"))),
+        ("equipment-srd:dP5OmTGy0NJl4a1D", 5, dict(duration=dict(kind="item", condition="consultation"),
+                                                  change=dict(kind="learn_permission"))),
+        ("feats-srd:blMeVamjGz4ODWxq", 1, dict(origin=dict(kind="innate", tradition="arcane"),
+                                              change=dict(kind="innate"), limit=dict(kind="at_will"),
+                                              cast_rank=dict(kind="arcana", base=1, master=3, legendary=4))),
+        ("feats-srd:C2PmqTxQgWGTHluf", 2, dict(origin=dict(kind="innate", tradition="arcane"),
+                                              change=dict(kind="innate"), limit=dict(kind="once_per_day_each"),
+                                              cast_rank=dict(kind="exact", rank=2))),
+    ]:
+        receipts = records.get(owner, {}).get("receipts", [])
+        if len(receipts) != count or any(
+            (r["benefit"] or {}).get("rule", {}).get(field) != value
+            for r in receipts for field, value in expected.items()
+        ):
+            problems.append([owner, "wrong_spell_terms"])
+    return problems
+
+
+def snapshot(db, root, catalog, terms=None):
+    row = db.execute("SELECT context_json FROM artifact_context WHERE singleton=1").fetchone()
+    if not row:
+        raise ValueError("No reference publication available for this workspace")
+    context = json.loads(row[0])
     source = context.get("source_revision") or context["source_fingerprint"]
-    receipts, pools, lists = published(db)
+    totals = Counter()
+    strings = localization(root)
+    printed = {}
     scanned = Counter()
     counts = Counter()
     index = defaultdict(set)
@@ -557,7 +935,9 @@ def snapshot(db, root, catalog):
     rituals = set()
     ranks, owners, records = {}, {}, {}
     issues = []
+    paths = set()
     for key, meta, data in admitted(db, root):
+        paths.add(meta["path"])
         scanned[meta["kind"]] += 1
         if meta["kind"] == "spell":
             index[key.split(":")[1]].add(key)
@@ -571,39 +951,50 @@ def snapshot(db, root, catalog):
                     and "focus" not in system["traits"]["value"]
                     and re.search(r"\bfamiliar\b", system["target"]["value"], re.IGNORECASE)):
                 familiar_spells.add(key)
-            ranks[key] = data["system"]["level"]["value"]
-        else:
-            owners[key] = meta, data
-    domains = domain_events(owners, root, index, ranks, issues)
-    minds = {owner: entry["roster"] for owner, entry in catalog.items() if entry["kind"] == "mind"}
+            ranks[key] = system["level"]["value"]
+            printed[key] = 0 if "cantrip" in system.get("traits", {}).get("value", []) else ranks[key]
+        owners[key] = meta, data
+    if (root / "packs/pf2e").is_dir():
+        raw = {str(path.relative_to(root)) for path in (root / "packs/pf2e").rglob("*.json")
+               if path.name != "_folders.json"}
+        if raw != paths:
+            issues.append(["root_coverage", sorted(raw - paths), sorted(paths - raw)])
+    controls = {key: scan(doc, strings, index, totals) for key, (_, doc) in owners.items()}
+    check_references(db, controls, index, totals, issues)
+    domains = domain_events(owners, index, ranks, issues)
+    sources = source_terms(owners, terms or {}, index, printed, issues)
+    receipts, pools, lists = published(db)
+    minds = conscious_minds(owners, index, issues)
     for owner in sorted(set(catalog).union(receipts, OPEN, BOUNDARIES, PROVIDERS).difference(owners)):
         issues.append([owner, "missing_owner"])
     for key, (meta, data) in owners.items():
         system = data.get("system") or {}
         review = catalog.get(key)
-        leads = [row for field, markup in fields(data) for row in discover(field, markup, index)]
+        leads, structured = controls[key]
         if review and sha256(system["description"]["value"].encode()).hexdigest() != review["description"]:
             issues.append([key, DESCRIPTION, "changed_reviewed_wording"])
             review = None
-        structured = []
-        for i, rule in enumerate(system.get("rules", [])):
-            uuid = rule.get("uuid", "")
-            if rule.get("key") == "GrantItem" and uuid.startswith(PREFIX):
-                structured.append(dict(field=f"/system/rules/{i}/uuid", authored=uuid,
-                                       target=resolve(uuid, index)))
-        events = list(expected(key, review, minds, system, index))
+        if key in minds:
+            if not review or review["kind"] != "mind":
+                issues.append([key, "missing_mind_review"])
+            review = dict(kind="mind", roster=minds[key])
+        elif review and review["kind"] == "mind":
+            issues.append([key, "missing_mind_source"])
+            review = None
+        events = list(expected(key, review, minds, system, index, sources))
         if key == ORDER_MAGIC:
             events.extend(order_events(owners, index, issues))
-        declaration = SPELL_SOURCES.get(key, {})
+        declaration = sources.get(key, {})
+        check_effects(key, system.get("description", {}).get("value", ""), declaration, pools[key], totals, issues)
         if declaration.get("kind") == "domain":
             allowed = set(declaration.get("domains", []))
             if declaration.get("mystery_domains"):
-                allowed = {slug for r in SPELL_SOURCES.values() if r["kind"] == "mystery"
+                allowed = {slug for r in sources.values() if r["kind"] == "mystery"
                            for slug in r["domains"]}
             limit = declaration["domain_limit"]["kind"]
             events.extend(dict(row, level=declaration["threshold"]) for row in domains[limit]
                           if not allowed or row["conditions"] in allowed)
-        if not (leads or events or review or structured or receipts[key] or pools[key]):
+        if not (leads or events or review or declaration or structured or receipts[key] or pools[key]):
             continue
         # Pirate’s Pet names Phase Familiar and restricts the ordinary alternatives
         # by target, rank and rarity. Resolve the latter independently of its roster.
@@ -619,8 +1010,8 @@ def snapshot(db, root, catalog):
             ):
                 issues.append([key, event["target"], "wrong_ritual_or_level"])
             if event["proposed"] == "cleric_list":
-                structured.append({k: event[k] for k in ("target", "field", "authored")})
-            elif name := declaration.get("written_names", {}).get(event["target"]):
+                continue
+            if name := declaration.get("written_names", {}).get(event["target"]):
                 text = unescape(re.sub(r"<[^>]+>", "", system["description"]["value"]))
                 if roster := declaration.get("journal_branch"):
                     meta_j, journal = owners["journals:vx5FGEG34AxI2dow"]
@@ -649,7 +1040,7 @@ def snapshot(db, root, catalog):
             lead["structured_overlap"] = [item["field"] for item in structured
                                           if lead["target"] and item["target"] == lead["target"]]
             if key in BOUNDARIES and lead["field"] == DESCRIPTION:
-                lead.update(review="reviewed", disposition="excluded", conditions=BOUNDARIES[key])
+                lead.update(review="reviewed", disposition="symbolic", conditions=BOUNDARIES[key])
                 continue
             if not lead["target"] or lead["field"] != DESCRIPTION or lead["proposed"] in ("example", "unresolved"):
                 continue
@@ -660,10 +1051,12 @@ def snapshot(db, root, catalog):
                     break
         counts.update(event.get("scope", event["proposed"]) for event in events)
         records[key] = dict(**meta, declaration=review and review["kind"], leads=leads,
+                            terms=declaration.get("kind"), path_rule=declaration.get("path"),
+                            unresolved=declaration.get("unresolved"),
                             structured=structured, reviewed=events, receipts=receipts[key],
                             symbolic=pools[key])
     dispositions = Counter(lead["disposition"] for record in records.values() for lead in record["leads"])
-    return dict(format=1, source=source, scanned=scanned, counts=counts, dispositions=dispositions, records=records,
+    return dict(format=1, source=source, scanned=scanned, controls=totals, counts=counts, dispositions=dispositions, records=records,
                 spell_lists=lists, issues=issues)
 
 
@@ -682,8 +1075,8 @@ def check_tiers(records):
             if "effect" in grant:
                 yield grant["effect"]["kind"], grant, item["condition"]
 
-    for owner, source in SPELL_SOURCES.items():
-        path = source.get("path", {})
+    for owner, source in records.items():
+        path = source.get("path_rule") or {}
         phase = path.get("phase")
         if phase not in milestones:
             continue
@@ -696,7 +1089,7 @@ def check_tiers(records):
             problems.append([owner, "tier_schedule"])
         for grant, guard in slots:
             if not grant["archetype"] or grant["effect"]["count"] != 1 or (
-                    path and (grant["archetype"] != path["entry"] or grant["mode"] != source["mode"])):
+                    path and (grant["archetype"] != path["entry"] or grant["mode"] != ("repertoire" if path["track"] == "repertoire" else "prepared"))):
                 problems.append([owner, "wrong_slot_owner"])
             if bool(grant["journal"]) != path.get("linked", True):
                 problems.append([owner, "schedule_evidence"])
@@ -722,6 +1115,8 @@ def acceptance(report):
     records = report["records"]
     problems = []
     rows = [(key, item) for key, record in records.items() for item in record["reviewed"]]
+    if len({key for key, item in rows if item["proposed"] == "book"}) != 31:
+        problems.append(["curriculum_owners"])
     counts = Counter()
     routes = defaultdict(set)
     for key, item in rows:
@@ -736,11 +1131,12 @@ def acceptance(report):
         elif item["proposed"] in ("psi_cantrip", "repertoire"):
             counts[item["proposed"]] += 1
     named = Counter(item["proposed"] for _, item in rows if item["proposed"] in
-                    ("book", "muse_repertoire", "focus", "innate"))
-    if named != {"book": 550, "muse_repertoire": 6, "focus": 48, "innate": 2}:
+                    ("book", "muse_repertoire", "focus", "named_new_rituals"))
+    if named != {"book": 550, "muse_repertoire": 6, "focus": 48, "named_new_rituals": 5}:
         problems.append(["spell_sources", dict(named)])
     rituals = [item for _, item in rows if item["proposed"] == "learn_ritual"]
-    if len(rituals) != 16 or sum(bool(item["structured_overlap"]) for item in rituals) != 4:
+    if (len(rituals) != 16 or len({key for key, item in rows if item["proposed"] == "learn_ritual"}) != 14
+            or sum(bool(item["structured_overlap"]) for item in rituals) != 4):
         problems.append(["ritual_coverage", len(rituals)])
     for role, total in {"mystery_focus": 33, "mystery_repertoire": 44,
                         "apparition_focus": 14, "apparition_repertoire": 140}.items():
@@ -750,6 +1146,8 @@ def acceptance(report):
                        DEDICATION: 12, DEVELOPMENT: 18, PARALLEL: 18}
     if counts != expected_counts:
         problems.append(["review_counts", counts, expected_counts])
+    if sum(report["scanned"].values()) != 30417:
+        problems.append(["root_count", sum(report["scanned"].values())])
     if report["scanned"].get("class") != 29:
         problems.append(["class_count", report["scanned"].get("class")])
     orders = {item["target"]: item["roster"] for owner, item in rows if owner == ORDER_MAGIC
@@ -801,12 +1199,8 @@ def acceptance(report):
     pools = records.get(EXPANSION, {}).get("symbolic", [])
     if not expansion_branches(pools):
         problems.append([EXPANSION, "cantrip_expansion_branches"])
-    psychic = [item["grant"] for item in pools if psychic_guard(item["condition"])]
-    if (len(psychic) != 1 or psychic[0]["tradition"] != "occult"
-            or psychic[0]["effect"] != dict(kind="repertoire_cantrips", count=2)):
-        problems.append([EXPANSION, "psychic_branch"])
-    for owner, declaration in SPELL_SOURCES.items():
-        if declaration["kind"] != "arcane_cantrip":
+    for owner, declaration in records.items():
+        if declaration["terms"] != "arcane_cantrip":
             continue
         pools = records.get(owner, {}).get("symbolic", [])
         rule = pools[0]["grant"]["effect"].get("rule", {}) if len(pools) == 1 else {}
@@ -816,6 +1210,7 @@ def acceptance(report):
                 or rule.get("cast_rank") != dict(kind="half_level_up")
                 or rule.get("limit") != dict(kind="at_will")):
             problems.append([owner, "innate_at_will"])
+    problems.extend(check_controls(report))
     problems.extend(check_tiers(records))
     problems.extend(check_spell_lists(report["spell_lists"], records))
     return problems
@@ -869,7 +1264,7 @@ def occurrences(records, kind):
                 rule = (row.get("benefit") or {}).get("rule", {})
                 address = (owner, row["field"], row["target"], row["role"], row["lane"],
                            row["timing"]["trigger"], json.dumps(rule.get("recipient"), sort_keys=True))
-                detail = json.dumps(row, sort_keys=True)
+                detail = json.dumps({k: v for k, v in row.items() if k not in ("address", "occurrence")}, sort_keys=True)
             result[address][detail] += 1
     return result
 
@@ -921,7 +1316,7 @@ def main():
         uri = args.workspace.resolve().as_uri() + "?mode=ro"
         with closing(sqlite3.connect(uri, uri=True)) as db:
             db.execute("BEGIN")
-            result = snapshot(db, args.source, declarations(CATALOG))
+            result = snapshot(db, args.source, declarations(CATALOG), tomllib.loads(TERMS.read_text()))
         result["issues"].extend(acceptance(result))
     json.dump(result, sys.stdout, ensure_ascii=False, sort_keys=True, indent=2)
     print()

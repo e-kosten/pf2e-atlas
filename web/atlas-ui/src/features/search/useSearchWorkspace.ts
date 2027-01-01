@@ -130,7 +130,7 @@ function buildMainSearchRequest(
   ...args: Parameters<typeof buildSearchRequest>
 ): SearchResultsRequest {
   const request = buildSearchRequest(...args);
-  return !request.spell_offer && request.criteria.kind === "text_search"
+  return request.criteria.kind === "text_search"
     ? { ...request, include_journal_pages: true }
     : request;
 }
@@ -600,7 +600,6 @@ export function useSearchWorkspace({
   const exactKey = (generation: string | null) => [
     "search-exact",
     exactText,
-    search.spellOffer,
     search.filter,
     retrieval.epoch,
     generation,
@@ -613,7 +612,6 @@ export function useSearchWorkspace({
     queryFn: ({ signal }) =>
       searchExact(
         {
-          spell_offer: search.spellOffer,
           query: exactText,
           filter: search.filter,
           expected_artifact_generation: requestGeneration,
@@ -632,17 +630,16 @@ export function useSearchWorkspace({
     exactEnabled && exactQuery.data?.artifact_generation === requestGeneration
       ? exactQuery.data
       : undefined;
-  const recoveryRequest =
-    !search.spellOffer && requestGeneration
-      ? {
-          query: exactText,
-          filter: search.filter,
-          mode: textMode,
-          search_content: search.searchContent ?? ("all" as const),
-          include_journal_pages: true,
-          expected_artifact_generation: requestGeneration,
-        }
-      : null;
+  const recoveryRequest = requestGeneration
+    ? {
+        query: exactText,
+        filter: search.filter,
+        mode: textMode,
+        search_content: search.searchContent ?? ("all" as const),
+        include_journal_pages: true,
+        expected_artifact_generation: requestGeneration,
+      }
+    : null;
   const recoveryKey = ["search-recovery", recoveryRequest, retrieval.epoch];
   const recoveryIdentity = hashKey(recoveryKey);
   const [dismissedRecovery, setDismissedRecovery] = useState<string>();
@@ -689,19 +686,6 @@ export function useSearchWorkspace({
           ? (activeSearch.searchContent ?? "all")
           : undefined,
       );
-      if (
-        activeSearch.spellOffer &&
-        (!page.spell_offer ||
-          page.spell_offer.source.choice.visit_scope !==
-            activeSearch.spellOffer.visit_scope ||
-          page.spell_offer.members.length !== page.rows.length ||
-          page.rows.some(
-            (row, i) =>
-              page.spell_offer?.members[i]?.record_key !== row.record.record_key,
-          ))
-      ) {
-        throw new Error("Search results do not match this spell choice.");
-      }
       const source = searchSeed(activeSearch);
       if (source) {
         assertSimilarityResultSource(page, source);
@@ -1090,9 +1074,7 @@ export function useSearchWorkspace({
   // Record the page accepted for this render, including when clearing an incompatible page.
   if (lastDisplayedPage !== result) setLastDisplayedPage(result);
   const earlyExactMatches =
-    !search.spellOffer && !result && exactMatches?.matches.length
-      ? exactMatches
-      : undefined;
+    !result && exactMatches?.matches.length ? exactMatches : undefined;
   // The URL tracks the page currently being read. A Search history entry
   // separately remembers the result that opened that reader.
   const origin = location.state.atlasSearchResultOrigin;
@@ -1151,7 +1133,6 @@ export function useSearchWorkspace({
     !resultsError &&
     !search.filterError;
   const resultTable = useSearchResultTable({
-    spellOffer: search.spellOffer,
     active: tableEnabled && canUseSearch,
     offeredKind:
       tableActive && filterDiscovery.filterToolbarKindMatches ? tableKind : null,
@@ -1275,7 +1256,6 @@ export function useSearchWorkspace({
         ? recoveryQuery.data.action
         : undefined,
     nameSuggestions: {
-      spellOffer: search.spellOffer,
       enabled: allowNameLookup,
       filter: search.filter,
       generation: requestGeneration,

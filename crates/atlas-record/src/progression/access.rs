@@ -576,7 +576,9 @@ pub(super) fn feat_level(system: &atlas_foundry_model::generated::FeatSystemSour
         .and_then(|value| u8::try_from(value).ok())
 }
 
-fn feat_source(source: &SourceBackedRecord) -> Option<&atlas_foundry_model::generated::FeatSource> {
+pub(super) fn feat_source(
+    source: &SourceBackedRecord,
+) -> Option<&atlas_foundry_model::generated::FeatSource> {
     match SourceNodeView::from(source.source()) {
         SourceNodeView::Item(ItemSourceView::FeatSource(feat)) => Some(feat),
         _ => None,

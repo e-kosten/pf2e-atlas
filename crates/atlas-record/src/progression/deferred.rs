@@ -179,6 +179,12 @@ impl DeferredGrantPreparation {
         }
     }
 
+    /// A changed required roster invalidates preparation. An individual
+    /// recipient can still be absent from a filtered corpus.
+    pub fn validate_rosters(&self) -> Result<(), String> {
+        self.psychic.validate_rosters()
+    }
+
     pub fn finish(
         &self,
         slots: &BTreeMap<RecordKey, Option<u8>>,

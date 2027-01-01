@@ -14,9 +14,7 @@ use std::{
 };
 
 mod applicability;
-pub use applicability::{
-    HAG, ImplementRole, SPEAKER, SpellCondition, implement_role, spell_condition,
-};
+pub use applicability::{HAG, ImplementRole, SpellCondition, implement_role, spell_condition};
 
 pub const DECLARATIONS: &str = include_str!("decisions.json");
 const HERALD_JOURNAL: &str = "26011499690781d926537200ee29b2f849c9ca122b0222be9f4709f790da1757";
@@ -121,17 +119,6 @@ pub fn literal_candidates(key: &RecordKey) -> Option<&'static BTreeMap<RecordKey
         .get(&key.to_string())
         .map(|d| &d.targets)
         .filter(|t| !t.is_empty())
-}
-
-/// The CLI may replay only a spell-specific decision on a verified overview.
-pub fn spell_source(provider: &str, choice: &str) -> bool {
-    CATALOG.as_ref().is_ok_and(|catalog| {
-        catalog.get(provider).is_some_and(|d| {
-            d.routes
-                .iter()
-                .any(|r| r.mode == Terms::SpellSource && r.choice.is_some_and(|c| c.id() == choice))
-        })
-    })
 }
 
 #[derive(Default)]
@@ -385,10 +372,10 @@ pub fn member(rules: &RuleInputs<'_>) -> Option<Member> {
             if data.families.contains(&BuildChoice::Eidolon) {
                 data.tradition = eidolon_tradition(rules);
             }
-            if data.families.contains(&BuildChoice::Mystery)
-                && let Some(row) = super::spell_advancement::sources::source(rules.record().key())
-            {
-                data.spell_domains.clone_from(&row.domains);
+            if data.families.contains(&BuildChoice::Mystery) {
+                data.spell_domains = super::spell_advancement::sources::families::domains(
+                    &rules.declaration_text()?.1,
+                )?;
             }
             data.armor_modification = tags.iter().any(|s| s == "armor-innovation-modification");
             if data.families.is_empty() && !data.armor_modification {
@@ -398,11 +385,12 @@ pub fn member(rules: &RuleInputs<'_>) -> Option<Member> {
                 .iter()
                 .find(|s| matches!(s.as_str(), "holy" | "unholy"))
                 .cloned();
-            if data
-                .families
-                .iter()
-                .any(|c| matches!(c, BuildChoice::Bloodline | BuildChoice::Patron))
-            {
+            if data.families.contains(&BuildChoice::Bloodline) {
+                data.tradition = super::spell_advancement::sources::families::tradition(
+                    &rules.declaration_text()?.1,
+                )
+                .map(|t| t.as_str().to_owned());
+            } else if data.families.contains(&BuildChoice::Patron) {
                 let (_, body) = rules.declaration_text()?;
                 // Accept only the explicit spell-list field, never a tradition
                 // mentioned in narrative text or a variable tradition.

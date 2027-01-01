@@ -27,6 +27,46 @@ const SENDING: &str = "spells-srd:R9xqCBblkS5KE4y7";
 type Inventory = BTreeMap<String, Value>;
 
 #[test]
+fn printed_roles_follow_their_own_headings_and_exclude_illustrations() {
+    let spell = |name| format!("@UUID[Compendium.pf2e.spells-srd.Item.{name}]");
+    let ranks = [
+        "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th",
+    ];
+    let entries = ranks
+        .map(|rank| format!("<li>{rank}: {}</li>", spell(rank)))
+        .join("");
+    let text = format!(
+        "<p><strong>Granted Spells</strong></p><ul>{entries}</ul><hr>
+         <p><strong>Standard Psi Cantrips</strong></p><p>{}</p>
+         <p>For example, use {}.</p><p>{}</p>
+         <p><strong>Unique Psi Cantrips</strong></p>
+         <p>surface: {}</p><p>deeper: {}</p><p>deepest: {}</p>",
+        spell("A"),
+        spell("Outside"),
+        spell("B"),
+        spell("C"),
+        spell("D"),
+        spell("E")
+    );
+    let parse = |text: &str| super::proof::printed_roster(&scraper::Html::parse_fragment(text));
+    let printed = parse(&text).unwrap();
+    assert_eq!(printed.repertoire, ranks);
+    assert_eq!(printed.standard, ["A", "B"]);
+    assert_eq!(
+        [printed.surface, printed.deeper, printed.deepest],
+        ["C", "D", "E"]
+    );
+    for malformed in [
+        text.replace("2nd:", "1st:"),
+        text.replace("deeper:", "surface:"),
+        text.replace("Item.B]", "Item.A]"),
+        text.replace("Standard Psi Cantrips", "Other Spells"),
+    ] {
+        assert!(parse(&malformed).is_none());
+    }
+}
+
+#[test]
 fn decoded_bindings_preserve_the_host_prior_prompt_and_member_role() {
     use atlas_domain::{Contributor, PriorPrompt, Receipt};
     let mind = RecordKey::parse(DREAM).unwrap();
@@ -66,13 +106,36 @@ fn decoded_bindings_preserve_the_host_prior_prompt_and_member_role() {
         )))
     };
     let guard = excludes(DREAM, "shield");
-    let valid = |receipt: &Receipt, condition: Option<&ActivationCondition>| {
-        super::valid_member(receipt.contributor.as_ref().unwrap(), receipt, condition)
+    let evidence = |target, role, slug: &str| {
+        crate::progression::awards::spells::SpellProof::contributed(
+            &RecordKey::parse(DREAM).unwrap(),
+            &RecordKey::parse(target).unwrap(),
+            SpellBenefit::PsiCantrip { role },
+            slug.into(),
+        )
     };
-    assert!(valid(&receipt, Some(&guard)));
-    assert!(!valid(&receipt, None));
-    assert!(!valid(&receipt, Some(&excludes(DREAM, "figment"))));
-    assert!(!valid(&receipt, Some(&excludes(DEVELOPMENT, "shield"))));
+    let standard = evidence(SHIELD, PsiCantripRole::Standard, "shield");
+    let surface = evidence(WEAPON, PsiCantripRole::Surface, "imaginary-weapon");
+    let valid = |proof, receipt: &Receipt, condition: Option<&ActivationCondition>| {
+        super::valid_member(
+            proof,
+            receipt.contributor.as_ref().unwrap(),
+            receipt,
+            condition,
+        )
+    };
+    assert!(valid(&standard, &receipt, Some(&guard)));
+    assert!(!valid(&standard, &receipt, None));
+    assert!(!valid(
+        &standard,
+        &receipt,
+        Some(&excludes(DREAM, "figment"))
+    ));
+    assert!(!valid(
+        &standard,
+        &receipt,
+        Some(&excludes(DEVELOPMENT, "shield"))
+    ));
     for (field, value) in [
         ("/prior/owner", json!(DEVELOPMENT)),
         ("/prior/flag", json!("consciousMind")),
@@ -86,20 +149,21 @@ fn decoded_bindings_preserve_the_host_prior_prompt_and_member_role() {
         let mut altered = serde_json::to_value(&receipt).unwrap();
         *altered["contributor"].pointer_mut(field).unwrap() = value;
         let changed = serde_json::from_value(altered).unwrap();
-        assert!(!valid(&changed, Some(&guard)), "{field}");
+        assert!(!valid(&standard, &changed, Some(&guard)), "{field}");
     }
     receipt.target = RecordKey::parse(WEAPON).unwrap();
     let contribution = receipt.contributor.as_mut().unwrap();
     contribution.member = Some(ContributionMember::Surface);
     contribution.producer_field = "/system/rules/7/value/2/value".into();
-    assert!(!valid(&receipt, None));
+    assert!(!valid(&surface, &receipt, None));
     receipt.spell = Some(SpellBenefit::PsiCantrip {
         role: PsiCantripRole::Surface,
     });
-    assert!(valid(&receipt, None));
-    assert!(!valid(&receipt, Some(&guard)));
+    assert!(!valid(&standard, &receipt, None));
+    assert!(valid(&surface, &receipt, None));
+    assert!(!valid(&surface, &receipt, Some(&guard)));
     receipt.target = RecordKey::parse("spells-srd:nUSi2B7RhIKjaiXQ").unwrap();
-    assert!(!valid(&receipt, None));
+    assert!(!valid(&surface, &receipt, None));
 }
 
 fn inventory() -> Inventory {
@@ -439,10 +503,21 @@ fn pinned_class_awards_follow_conscious_mind_only() {
         attach_receipts(&mut parts, vec![], rows, &[]).unwrap();
         assert_eq!(parts.len(), 14);
         for part in &parts {
-            let decoded: GrantPart =
+            let mut decoded: GrantPart =
                 serde_json::from_slice(&serde_json::to_vec(part).unwrap()).unwrap();
             assert!(decoded.valid());
             assert!(decoded.grant.choice.is_none());
+            let atlas_domain::Effect::Receive(receipt) = &mut decoded.grant.steps[0].effects[0]
+            else {
+                panic!("expected a spell receipt")
+            };
+            if receipt.spell == Some(SpellBenefit::PsiCantrip { role: Standard }) {
+                receipt.spell = Some(SpellBenefit::PsiCantrip { role: Surface });
+                assert!(
+                    !decoded.valid(),
+                    "a different first-level role must not survive decoding"
+                );
+            }
         }
         let mut roles = Vec::new();
         let mut ranks = Vec::new();
@@ -671,4 +746,15 @@ fn pinned_psychic_inputs_are_independent_and_do_not_expand_traits() {
         *changed.get_mut(owner).unwrap().pointer_mut(path).unwrap() = value;
         assert_eq!(counts(&changed), expected, "{owner} {path}");
     }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn required_mind_evidence_fails_before_publication_independently_of_target_availability() {
+    let mut items = inventory();
+    items.remove(SHIELD);
+    prepare(&items, None).validate_rosters().unwrap();
+    items.get_mut(DREAM).unwrap()["system"]["description"]["value"] = json!("changed");
+    let error = prepare(&items, None).validate_rosters().unwrap_err();
+    assert!(error.contains(DREAM));
 }

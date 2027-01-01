@@ -132,7 +132,7 @@ fn audit_independent_choice_sets() {
         ("feats-srd:Ekk2iEYMAXYT3EK2", 6, 1),
         ("feats-srd:Dq4JSejEdCzGNeTc", 7, 1),
         ("feats-srd:UsJtnrqWOs7puRZa", 4, 1),
-        ("feats-srd:t6GBBIwX7hvvxYyV", 12, 1),
+        ("feats-srd:t6GBBIwX7hvvxYyV", 13, 1),
         ("feats-srd:esKk5XrnlqRayDPG", 6, 2),
         ("feats-srd:UKYO5kiOnCY1hgCD", 6, 2),
         ("feats-srd:IJa7dQvH3HLCBUhC", 6, 2),

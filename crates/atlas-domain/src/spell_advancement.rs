@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpellAdvancement {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub varies_by_tradition: bool,
     /// Authored field on the provider.
     pub field: String,
     /// A later level on a schedule. None means on acquisition or as specified by the effect.
@@ -48,9 +50,6 @@ pub enum SpellAdvancementEffect {
     PrepareCantrips {
         count: u8,
         pool: crate::SpellPool,
-    },
-    RepertoireCantrips {
-        count: u8,
     },
     /// At each new spell rank granted by the same archetype.
     RankAdditions {

@@ -132,6 +132,12 @@ fn attunement_replays_primary_changes_and_withdrawal_before_opening_vessel_spell
             r#""member":"classfeatures:ILGq8LQBnwsAz2jK""#,
             r#""member":"classfeatures:95maDg6AsCTLPAmS""#,
         ),
+        // Both values are valid individually. A member continuation cannot
+        // carry an extra edit changing the current primary apparition.
+        (
+            r#""primary-apparition","set","classfeatures:ILGq8LQBnwsAz2jK""#,
+            r#""primary-apparition","set","classfeatures:2XlUg9JXtwnSbWOY"],["primary-apparition","set","classfeatures:ILGq8LQBnwsAz2jK""#,
+        ),
         (SPEAKER, STEWARD),
         ("v3/", "v3/other/"),
         ("v3/", &format!("v3/{}", "x".repeat(2048))),
@@ -216,8 +222,45 @@ fn eidolon_answers_bind_the_spell_offer_through_later_pages_and_filters() {
         .len()
         + next["result"]["page"]["entries"].as_array().unwrap().len();
     assert_eq!(total, 134);
+    let mut ranked = replay(&offer["open_args"]);
+    ranked.insert(2, "--spell-rank=1".into());
+    let narrowed = successful_data(&command().args(&ranked).output().unwrap());
+    assert!(replay(&narrowed["next_args"]).contains(&"--spell-rank=1".into()));
+    let continued = run(&narrowed["next_args"]);
+    assert_eq!(continued["offer"], first["offer"]);
+    assert_eq!(continued["path"], arcane["path"]);
+    assert_eq!(
+        continued["result"]["page"]["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        next["result"]["page"]["entries"].as_array().unwrap().len()
+    );
+
     let mut args = replay(&offer["open_args"]);
-    args.insert(2, "--spell-name=zzzzzzzz".into());
+    args.splice(
+        2..2,
+        [
+            "--spell-name=force barrage".into(),
+            "--spell-rank=1".into(),
+            "--spell-trait=force".into(),
+            "--spell-rarity=common".into(),
+        ],
+    );
+    let filtered = successful_data(&command().args(&args).output().unwrap());
+    assert_eq!(filtered["path"], arcane["path"]);
+    let entries = filtered["result"]["options"]["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["title"], "Force Barrage");
+    args[5] = "--spell-rarity=no-such-rarity".into();
+    let invalid = command().args(&args).output().unwrap();
+    assert!(!invalid.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&invalid.stdout).unwrap()["error"]["code"],
+        "invalid_request"
+    );
+    args[5] = "--spell-rarity=common".into();
+    args[2] = "--spell-name=zzzzzzzz".into();
     let empty = successful_data(&command().args(&args).output().unwrap());
     assert_eq!(empty["result"]["options"]["entries"], json!([]));
     assert_eq!(empty["path"], arcane["path"]);
@@ -229,4 +272,53 @@ fn eidolon_answers_bind_the_spell_offer_through_later_pages_and_filters() {
         serde_json::from_slice::<Value>(&output.stdout).unwrap()["error"]["code"],
         "invalid_request"
     );
+}
+
+#[test]
+#[ignore = "requires ATLAS_PROGRESSION_CORPUS"]
+fn hag_magic_switches_and_clears_the_local_spell_restriction() {
+    let input = "mother-hag";
+    let initial = overview("Hag Magic");
+    let sea = choose(&initial, input, "sea");
+    let storm = choose(&sea, input, "storm");
+    let cleared = run(&by_key(&control(&storm, input)["selected"], "storm")["remove_args"]);
+    let sea_spell = "spells-srd:Seaah9amXg70RKw2";
+    let storm_spell = "spells-srd:Y3G6Y6EDgCY0s3fq";
+    for (view, count, with_sea, with_storm) in [
+        (&sea, 8, true, false),
+        (&storm, 7, false, true),
+        (&cleared, 13, true, true),
+    ] {
+        let rows = members(view);
+        assert_eq!(rows.len(), count);
+        let contains = |key: &str| {
+            rows.iter()
+                .any(|row| row["navigation"]["record_key"] == key)
+        };
+        assert_eq!(contains(sea_spell), with_sea);
+        assert_eq!(contains(storm_spell), with_storm);
+    }
+    assert_eq!(cleared["path"], initial["path"]);
+}
+
+#[test]
+#[ignore = "requires ATLAS_PROGRESSION_CORPUS"]
+fn merge_with_the_source_switches_and_clears_the_prior_speaker_choice() {
+    let input = "centaur-speaker";
+    let initial = overview("Merge with the Source");
+    let green = choose(&initial, input, "greenspeaker");
+    let faith = choose(&green, input, "faithspeaker");
+    let cleared = run(&by_key(&control(&faith, input)["selected"], "faithspeaker")["remove_args"]);
+    let green_spell = "spells-srd:1K6AYGisvo9gqdhs";
+    let faith_spell = "spells-srd:E3zIZ4pjlOuWeGRz";
+    for (view, count, with_green, with_faith) in [
+        (&green, 2, true, false),
+        (&faith, 4, false, true),
+        (&cleared, 6, true, true),
+    ] {
+        assert_eq!(view["path"]["option_count"], count);
+        assert_eq!(has_spell(view, green_spell), with_green);
+        assert_eq!(has_spell(view, faith_spell), with_faith);
+    }
+    assert_eq!(cleared["path"], initial["path"]);
 }

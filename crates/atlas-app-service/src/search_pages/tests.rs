@@ -62,7 +62,6 @@ fn similarity_source_resolves_identity_without_vectors_or_prepared_content() {
 
 fn request(criteria: SearchCriteria, number: u32) -> SearchResultsRequest {
     SearchResultsRequest {
-        spell_offer: None,
         include_journal_pages: None,
         include_summary_definitions: true,
         result_detail: atlas_app_model::SearchResultDetail::Evidence,
@@ -84,7 +83,6 @@ fn static_parent(request: SearchResultsRequest) -> Box<atlas_app_model::StaticSe
         | SearchCriteria::SimilarRecords { filter, .. } => filter,
     };
     Box::new(atlas_app_model::StaticSearchContext {
-        spell_offer: None,
         filter,
         list_ref: None,
         exclude_clause_id: None,
@@ -372,7 +370,6 @@ fn selected_contextual_facets_reject_stale_generation_before_query_inference() {
         .discover_filter_counts(
             atlas_app_model::DiscoverFilterCountsRequest {
                 context: atlas_app_model::FilterDiscoveryContext::Filtered {
-                    spell_offer: None,
                     connection_scope: None,
                     search_content: None,
                     search_profile: Some(atlas_domain::SearchProfileId::new("bge-base")),
@@ -412,7 +409,6 @@ fn stale_ancestor_precedes_missing_lists_and_invalid_picker_clauses() {
             .discover_filter_counts(
                 atlas_app_model::DiscoverFilterCountsRequest {
                     context: atlas_app_model::FilterDiscoveryContext::SavedList {
-                        spell_offer: None,
                         list_ref: "deleted".into(),
                         connection_scope: Some(scope(parent)),
                         search_content: None,
@@ -437,6 +433,186 @@ fn stale_ancestor_precedes_missing_lists_and_invalid_picker_clauses() {
 
 fn levels_at_least_two() -> atlas_domain::QueryPredicate {
     serde_json::from_value(json!({"kind":"compare","field":"level","op":"gte","value":2})).unwrap()
+}
+
+#[test]
+fn exact_record_alternatives_and_exclusions_apply_to_browse_text_and_similar() {
+    let (f, _) = fixture(true);
+    let execution = crate::ReadExecutionContext::uncancellable();
+    let allowed = "items:0000000000000001";
+    let filter: atlas_domain::QueryPredicate = serde_json::from_value(json!({
+        "kind":"all_of","children":[
+            {"kind":"any_of","children":[
+                {"kind":"compare","field":"level","op":"eq","value":3},
+                {"kind":"in","field":"record.key","values":[allowed,"actors:Missing"]}
+            ]},
+            {"kind":"not","predicate":{
+                "kind":"compare","field":"record.key","op":"eq","value":"items:0000000000000003"
+            }}
+        ]
+    }))
+    .unwrap();
+    for (title, total) in [("Record 1", 1), ("Record 3", 0)] {
+        let exact = f
+            .worker
+            .search_exact(
+                atlas_app_model::ExactSearchRequest {
+                    query: title.into(),
+                    filter: Some(filter.clone()),
+                    expected_artifact_generation: None,
+                },
+                &execution,
+            )
+            .unwrap();
+        assert_eq!(exact.total, total);
+    }
+    for criteria in [
+        SearchCriteria::ListRecords {
+            filter: Some(filter.clone()),
+        },
+        SearchCriteria::TextSearch {
+            query: "Record".into(),
+            mode: RetrievalModeView::Lexical,
+            lexical: None,
+            search_content: None,
+            filter: Some(filter.clone()),
+        },
+        SearchCriteria::SimilarRecords {
+            seed_record_key: "items:0000000000000000".into(),
+            search_content: None,
+            source_sections: None,
+            embedded_path: vec![],
+            source_fingerprint: None,
+            similarity: Some(atlas_domain::SimilarityOptions::Baseline {}),
+            filter: Some(filter),
+        },
+    ] {
+        let page = f
+            .worker
+            .search_page(request(criteria, 1), &execution)
+            .unwrap();
+        assert_eq!(page.page.total, 1);
+        assert_eq!(page.rows[0].record.record_key, allowed);
+    }
+}
+
+#[test]
+fn record_vocabulary_includes_selected_labels_outside_the_matching_page() {
+    use atlas_app_model::{
+        DiscoverFilterValuesRequest, FilterValueListView, FilterVocabularyScope,
+    };
+    use atlas_domain::{QueryLiteral, query::RECORD_KEY};
+    let f =
+        fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 8, || {
+            let records = ["RecordCase000001", "recordCase000001"]
+                .into_iter()
+                .map(|id| {
+                    record(
+                        "items",
+                        "Item",
+                        json!({
+                            "_id":id,"name":"Twin","type":"effect",
+                            "system":{"level":{"value":1},"description":{"value":"<p>A twin.</p>"}}
+                        }),
+                    )
+                })
+                .collect();
+            let mut source = input(records, false);
+            atlas_search::test_support::add_remaster_alias(
+                &mut source,
+                &"items:recordCase000001".parse().unwrap(),
+                "Former Twin",
+            )?;
+            Ok(prepare_input_fixture(source)?)
+        }));
+    let execution = crate::ReadExecutionContext::uncancellable();
+    let selected = "items:recordCase000001";
+    let FilterValueListView::Vocabulary { values, .. } = f
+        .worker
+        .discover_filter_values(
+            DiscoverFilterValuesRequest::Vocabulary {
+                expected_artifact_generation: None,
+                scope: FilterVocabularyScope::Artifact,
+                field_id: RECORD_KEY.into(),
+                text: Some("Twin".into()),
+                offset: 0,
+                limit: 1,
+                selected_values: [selected, "actors:Missing"]
+                    .map(|key| QueryLiteral::String(key.into()))
+                    .to_vec(),
+            },
+            &execution,
+        )
+        .unwrap()
+    else {
+        panic!("record vocabulary")
+    };
+    assert_eq!(values.total_values, 2);
+    assert_eq!(values.options.len(), 3);
+    assert!(values.options[0].label.contains("items:RecordCase000001"));
+    assert!(values.options[1].label.contains(selected));
+    assert!(values.options[1].help.is_some());
+    assert_eq!(
+        values.options[2].label,
+        "Record unavailable (actors:Missing)"
+    );
+    assert!(values.options[2].help.is_none());
+    for offset in 0..2 {
+        let FilterValueListView::Vocabulary { values: page, .. } = f
+            .worker
+            .discover_filter_values(
+                DiscoverFilterValuesRequest::Vocabulary {
+                    expected_artifact_generation: None,
+                    scope: FilterVocabularyScope::Artifact,
+                    field_id: RECORD_KEY.into(),
+                    text: Some("Twin".into()),
+                    offset,
+                    limit: 1,
+                    selected_values: vec![],
+                },
+                &execution,
+            )
+            .unwrap()
+        else {
+            panic!("record page")
+        };
+        assert_eq!(page.options[0].label, values.options[offset].label);
+    }
+    // An alias of one twin must never make the other twin eligible.
+    for (key, total) in [(selected, 1), ("items:RecordCase000001", 0)] {
+        let filter: atlas_domain::QueryPredicate = serde_json::from_value(json!({
+            "kind":"compare","field":"record.key","op":"eq","value":key
+        }))
+        .unwrap();
+        let exact = f
+            .worker
+            .search_exact(
+                atlas_app_model::ExactSearchRequest {
+                    query: "Former Twin".into(),
+                    filter: Some(filter.clone()),
+                    expected_artifact_generation: None,
+                },
+                &execution,
+            )
+            .unwrap();
+        assert_eq!(exact.total, total);
+        let mut suggestion = request(
+            SearchCriteria::TextSearch {
+                mode: RetrievalModeView::Lexical,
+                query: "Form".into(),
+                filter: Some(filter),
+                search_content: None,
+                lexical: Some(atlas_domain::LexicalOptions {
+                    fields: atlas_domain::LexicalFields::RecordNames,
+                    matching: atlas_domain::LexicalMatch::LastTokenPrefix,
+                }),
+            },
+            1,
+        );
+        suggestion.result_detail = atlas_app_model::SearchResultDetail::Records;
+        let page = f.worker.search_page(suggestion, &execution).unwrap();
+        assert_eq!(page.page.total as usize, total);
+    }
 }
 
 #[test]
@@ -848,7 +1024,6 @@ fn relationship_pages_label_exact_entries_and_page_evidence_with_generation_guar
         .worker
         .search_page(
             SearchResultsRequest {
-                spell_offer: None,
                 include_journal_pages: None,
                 result_detail: atlas_app_model::SearchResultDetail::Records,
                 ..criteria.clone()
@@ -861,7 +1036,6 @@ fn relationship_pages_label_exact_entries_and_page_evidence_with_generation_guar
         .worker
         .search_page(
             SearchResultsRequest {
-                spell_offer: None,
                 include_journal_pages: None,
                 result_detail: atlas_domain::SearchResultDetail::Compact,
                 ..criteria.clone()
@@ -1868,7 +2042,6 @@ fn link_edit_self_exclusion_and_counts_use_the_same_static_connected_scope() {
         .discover_filter_counts(
             atlas_app_model::DiscoverFilterCountsRequest {
                 context: FilterDiscoveryContext::Filtered {
-                    spell_offer: None,
                     connection_scope: picker.connection_scope.clone(),
                     filter: None,
                     text: None,

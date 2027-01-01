@@ -21,6 +21,8 @@ pub const ATTRIBUTE_PREREQUISITES: &str = "feat.attribute_prerequisites";
 
 /// Collection of typed casting requirements authored for a feat.
 pub const CASTING_PREREQUISITES: &str = "feat.casting_prerequisites";
+/// Exact identity of a standalone record, including its source pack.
+pub const RECORD_KEY: &str = "record.key";
 /// The exact spell cited by a casting prerequisite.
 pub const CASTING_PREREQUISITE_SPELL: &str = "feat.casting_prerequisites[].spell";
 

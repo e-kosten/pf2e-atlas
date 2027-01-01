@@ -236,8 +236,6 @@ impl Benefits<'_> {
             }
         }
     }
-    // The feat adds capacity for prepared casters, never a book or familiar
-    // grant. The Psychic branch uses its separately reviewed conditional list.
     /// The source hash binds the order and values to the originating ChoiceSet.
     /// These mutually exclusive answers feed the same class tradition guard
     /// as a fixed-tradition provider. They grant no spells on their own.
@@ -291,6 +289,7 @@ impl Benefits<'_> {
         );
         for (class, tradition) in [
             ("bard", Occult),
+            ("psychic", Occult),
             ("oracle", Divine),
             ("sorcerer", Arcane),
             ("sorcerer", Divine),
@@ -310,7 +309,7 @@ impl Benefits<'_> {
                         Change::Repertoire,
                     )
                 },
-                if class == "sorcerer" {
+                if class=="psychic" { "As a psychic, add two occult cantrips to your repertoire.".into() } else if class == "sorcerer" {
                     "Add 2 sorcerer cantrips from your spell list to your repertoire. Your bloodline determines the tradition.".into()
                 } else {
                     format!("Add 2 {class} cantrips from your spell list to your repertoire.")

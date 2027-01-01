@@ -28,6 +28,7 @@ impl From<Grant> for GrantPart {
 }
 
 fn checked_input(
+    proof: Option<&super::spells::SpellProof>,
     input: &atlas_domain::Contributor,
     r: &atlas_domain::Receipt,
     step: &Step,
@@ -45,7 +46,9 @@ fn checked_input(
         };
         return step.timing.trigger == atlas_domain::OutcomeTrigger::Acquisition
             && step.timing.earliest_level == Some(level)
-            && super::super::deferred::psychic::valid_member(input, r, condition);
+            && proof.is_some_and(|p| {
+                super::super::deferred::psychic::valid_member(p, input, r, condition)
+            });
     }
     if input.prior.is_some() || input.member.is_some() || r.spell.is_some() {
         return false;
@@ -117,12 +120,23 @@ impl GrantPart {
                     Effect::Advancement(_) => continue,
                     Effect::Receive(r) => r,
                 };
+                let member_proof = if r.lane == ReceiptLane::Outcome && r.spell.is_some() {
+                    let Some((i, j, proof)) = pending.next() else {
+                        return false;
+                    };
+                    if (*i, *j) != (s, e) || proof.declaration.is_some() {
+                        return false;
+                    }
+                    proof.spell.as_ref()
+                } else {
+                    None
+                };
                 if let Some(input) = &r.contributor
                     && (r.substitution.is_some()
                         || input.producer == r.target
                         || input.producer_field.is_empty()
                         || input.option.is_empty()
-                        || !checked_input(input, r, step)
+                        || !checked_input(member_proof, input, r, step)
                         || !checked_terms(&self.grant, step, r.role, input.selector))
                 {
                     return false;
@@ -374,7 +388,7 @@ pub fn attach_receipts(
         if list && !written {
             return Err("spell list access requires a verified list");
         }
-        if receipt.lane != ReceiptLane::Outcome {
+        if receipt.lane != ReceiptLane::Outcome || receipt.spell.is_some() {
             part.evidence.push((part.grant.steps.len(), 0, proof));
         }
         part.grant.steps.push(Step {

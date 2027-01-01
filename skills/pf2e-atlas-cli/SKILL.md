@@ -357,6 +357,10 @@ atlas search --where 'feat.skill_prerequisites.exists(p, p.skill == "medicine" &
 atlas search --trait dedication --where 'feat.attribute_prerequisites.exists(p, p.attribute == "charisma" && p.minimum == 2)' --json
 ```
 
+To match specific root records, use `record.key in ["spells-srd:b515AZlB0sridKSq"]`
+in `--where`. The keys are case sensitive. Check the source of an off-list
+spell on the choice in Progression.
+
 For a spell choice, use the returned generation-bound `open_args` exactly.
 For hypothetical spell paths, follow `open_args` under
 `data.path.controls[].options`. Under `data.result.page.decisions`, follow

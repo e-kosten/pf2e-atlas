@@ -41,7 +41,7 @@ impl RecordChoices<'_> {
         let catalog = &self.reader.catalog;
         let gate = totals::gate_level(catalog, self.binding.map(|b| &b.route));
         let n = dest.local.len();
-        dest.local.retain(|r| !offers.covers(r));
+        dest.local.retain(|r| !offers.covers(catalog, r));
         if dest.local.len() != n {
             dest.direct.retain(|k| {
                 dest.local.iter().any(|r| r.candidates.contains(k))
@@ -189,7 +189,7 @@ impl RecordChoices<'_> {
         if ordinary {
             for route in catalog
                 .from_provider(key)
-                .filter(|r| r.decision.mode == Terms::Literal && offers.covers(r))
+                .filter(|r| r.decision.mode == Terms::Literal && offers.covers(catalog, r))
             {
                 view.qualifications.extend(labels(route));
             }

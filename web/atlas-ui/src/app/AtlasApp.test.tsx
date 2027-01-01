@@ -322,6 +322,28 @@ describe("AtlasApp routing", () => {
     expect(document.documentElement).toHaveAttribute("data-theme", "dark");
   });
 
+  it("blocks both Search and reading for a retired offer with a partial Record filter", async () => {
+    const filter = encodeFilterUrl({
+      kind: "in",
+      field: "record.key",
+      values: ["spell:heal"],
+    });
+    history.replaceState(
+      null,
+      "",
+      "/search/records/spell:heal?offer=old&filter=" + filter,
+    );
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
+    await screen.findByText("This link couldn’t be restored");
+    expect(apiMocks.searchPage).not.toHaveBeenCalled();
+    expect(apiMocks.getRecordDetail).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: "Return to results" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open Search" })).toHaveAttribute(
+      "href",
+      "/search",
+    );
+  });
+
   it("replaces a broken filter link with empty idle Search and a dismissible inline notice", async () => {
     localStorage.setItem(
       "atlas.search.kind-default.v2",

@@ -81,7 +81,7 @@ pub(crate) fn validate_connection_scope(
     }
     Ok(())
 }
-pub(crate) fn intersect(keys: &mut Option<Vec<RecordKey>>, restriction: Vec<RecordKey>) {
+fn intersect(keys: &mut Option<Vec<RecordKey>>, restriction: Vec<RecordKey>) {
     *keys = Some(match keys.take() {
         Some(keys) => {
             let allowed: std::collections::BTreeSet<_> = restriction.into_iter().collect();
@@ -103,12 +103,6 @@ fn resolve(
         .map(|scope| resolve(workspace, scope))
         .transpose()?;
     let mut keys = inherited.and_then(|scope| scope.keys);
-    if let Some(offer) = crate::progression::spell_search::resolve(
-        workspace.retrieval(),
-        parent.spell_offer.as_ref(),
-    )? {
-        intersect(&mut keys, offer.keys());
-    }
     if let Some(list_keys) =
         crate::filters::scoped_list_keys(workspace, parent.list_ref.as_deref())?
     {

@@ -6,7 +6,7 @@ mod offers;
 mod ranks;
 pub(crate) mod slots;
 pub(super) use offers::{RecordOffers, member_origin};
-pub(crate) mod spell_search;
+pub(crate) mod spell_paths;
 pub(in crate::progression) mod spells;
 #[cfg(test)]
 pub(super) mod tests;
@@ -436,6 +436,9 @@ impl<'a> Visit<'a> {
             link.visit_scope = self.address().scope(self.key)?;
             if !self.route.spells.is_empty() {
                 link.option_count = Some(self.members().len());
+                if let Some(spell) = link.step.as_mut().and_then(|s| s.spell.as_mut()) {
+                    spell.browse = spells::search_action(self.key, offer, &self.route.spells);
+                }
                 link.qualifications.push(spells::filter_note(
                     self.members().len(),
                     self.domain().len(),
@@ -550,7 +553,7 @@ impl<'a> Visit<'a> {
                 .active
                 .is_some_and(|active| std::ptr::eq(active, *offer))
             {
-                provider.visit_scope = self.route.inputs.spell_scope(&offer.provider)?;
+                provider.visit_scope = self.route.inputs.spell_scope(reader, &offer.provider)?;
             }
             let choice = self.source(reader, offer)?;
             let through = self.through(reader, offer)?;
@@ -749,11 +752,11 @@ pub(super) fn read(
             if choices::valid_offset(offset) =>
         {
             let display = if list_order {
-                spell_search::Display::List
+                spell_paths::Display::List
             } else {
-                spell_search::Display::Graph
+                spell_paths::Display::Graph
             };
-            spell_search::paths(reader, visit, offset, display)?
+            spell_paths::paths(reader, visit, offset, display)?
         }
         ProgressionSubjectRead::ChoiceOverview { paths_only: true }
             if matches!(key, PoolKey::Spells(_)) =>
@@ -771,7 +774,7 @@ pub(super) fn read(
             // offers that Graph uses to compare providers of this collection.
             let sources = visit.sources(reader, 0, false)?;
             let Result::SpellPaths { options, total, .. } =
-                spell_search::paths(reader, visit, 0, spell_search::Display::Count)?
+                spell_paths::paths(reader, visit, 0, spell_paths::Display::Count)?
             else {
                 return Err(invalid());
             };

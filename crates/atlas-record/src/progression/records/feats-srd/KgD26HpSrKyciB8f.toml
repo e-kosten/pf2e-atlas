@@ -7,3 +7,5 @@ owner = "feats-srd:KgD26HpSrKyciB8f"
 [psychic]
 kind = "parallel_breakthrough"
 description = "8dbfec0b6111be0767578f4897d4ccf2bb81e373df8f4291f16aa3c61ccdf26c"
+# The complete selector includes a broader trait branch.
+selector = "e652388a203a9dea14c212f82fb2f8c979e757539fec95c8216dae1761b0ddab"

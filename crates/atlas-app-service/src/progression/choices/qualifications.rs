@@ -3,40 +3,31 @@
 //! ordinary visit to the target never inherits one of these conditions.
 use super::*;
 
-use atlas_record::progression::decisions::{HAG, SPEAKER, SpellCondition, spell_condition};
+use atlas_record::progression::decisions::{HAG, SpellCondition, spell_condition};
 
 const MYSTERY: &str = "feats-srd:2HeRmbcHcsRMccir";
 
-pub(in crate::progression) struct SpellOrigin {
-    pub answer: &'static str,
-    pub title: &'static str,
-    qualification: &'static str,
+pub(in crate::progression) fn spell_origins(
+    condition: SpellCondition,
+) -> &'static [(&'static str, &'static str)] {
+    use SpellCondition::*;
+    match condition {
+        Unrestricted => &[],
+        CuckooOrBlood => &[("cuckoo", "Cuckoo hag"), ("blood", "Blood hag")],
+        Iron => &[("iron", "Iron hag")],
+        Sea => &[("sea", "Sea hag")],
+        Sweet => &[("sweet", "Sweet hag")],
+        Storm => &[("storm", "Storm hag")],
+    }
 }
 
-pub(in crate::progression) fn spell_origin(condition: SpellCondition) -> Option<SpellOrigin> {
-    use SpellCondition::*;
-    let (answer, title, qualification) = match condition {
-        Unrestricted => return None,
-        Faithspeaker => (
-            "faithspeaker",
-            "Faithspeaker",
-            "Faithspeaker only. Cast as a divine spell.",
-        ),
-        Greenspeaker => (
-            "greenspeaker",
-            "Greenspeaker",
-            "Greenspeaker only. Cast as a primal spell.",
-        ),
-        Cuckoo => ("cuckoo", "Cuckoo hag", "Cuckoo hag"),
-        Iron => ("iron", "Iron hag", "Iron hag"),
-        Sea => ("sea", "Sea hag", "Sea hag"),
-        Sweet => ("sweet", "Sweet hag", "Sweet hag"),
-    };
-    Some(SpellOrigin {
-        answer,
-        title,
-        qualification,
-    })
+fn spell_qualification(condition: SpellCondition) -> &'static str {
+    match condition {
+        SpellCondition::CuckooOrBlood => "Cuckoo or blood hag",
+        _ => spell_origins(condition)
+            .first()
+            .map_or("", |(_, title)| title),
+    }
 }
 
 // Diverse Mystery labels describe the origin of a spell. They do not
@@ -72,6 +63,16 @@ pub(in crate::progression) fn qualifications(
     {
         result.push(format!("With training in {skill}."));
     }
+    if route.decision.mode == Terms::Literal
+        && let Some(atlas_record::progression::SpellDependency::PriorSelection { members, .. }) =
+            catalog.spell_dependency(provider)
+        && let Some(answer) = members.get(target)
+    {
+        result.push(format!(
+            "{} only.",
+            super::super::qualification::option_label(answer)
+        ));
+    }
     let key = target;
     let target = key.to_string();
     let terms = match route.decision.mode {
@@ -81,9 +82,9 @@ pub(in crate::progression) fn qualifications(
             _ => "",
         },
         Terms::Literal => match (provider.to_string().as_str(), target.as_str()) {
-            (SPEAKER | HAG, _) => spell_condition(provider, &route.decision, key)
-                .and_then(spell_origin)
-                .map_or("", |origin| origin.qualification),
+            (HAG, _) => {
+                spell_condition(provider, &route.decision, key).map_or("", spell_qualification)
+            }
             (MYSTERY, _) => mystery(&target),
             ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:TVKNbcgTee19PXZR") => "Abjuration",
             ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:uZK2BYzPnxUBnDjr") => "Conjuration",

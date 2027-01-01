@@ -68,12 +68,16 @@ fn pinned_rules(
         .join(format!("packs/pf2e/{path}.json"));
     let bytes = std::fs::read(file).unwrap();
     let record = crate::progression::tests::record(pack, serde_json::from_slice(&bytes).unwrap());
-    sources::check(record.key(), &format!("{:x}", Sha256::digest(&bytes)))
-        .unwrap()
-        .expect("reviewed provider");
+    sources::check(
+        pinned(),
+        record.key(),
+        &format!("{:x}", Sha256::digest(&bytes)),
+    )
+    .unwrap()
+    .expect("reviewed provider");
     let mut grants = Vec::new();
     let mut unresolved = Vec::new();
-    SpellAdvancementPreparation::default().benefits(&record, None, &mut grants, &mut unresolved);
+    pinned().benefits(&record, None, &mut grants, &mut unresolved);
     assert!(unresolved.is_empty());
     grants
         .into_iter()
@@ -262,13 +266,14 @@ fn spell_mastery_prepares_the_same_four_choices_in_restricted_slots() {
 }
 
 #[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn learning_restricts_failed_retries_without_awarding_the_spell_on_attempt() {
     let record = crate::progression::tests::record(
         "actionspf2e",
         serde_json::json!({"_id":"Q5iIYCFdqJFM31GW","name":"Learn a Spell","type":"action","system":{}}),
     );
     let mut grants = Vec::new();
-    SpellAdvancementPreparation::default().benefits(&record, None, &mut grants, &mut Vec::new());
+    pinned().benefits(&record, None, &mut grants, &mut Vec::new());
     let rows = stages(grants);
     assert_eq!(rows.len(), 2);
     let attempt = terms(&rows[0].0);
@@ -288,12 +293,7 @@ fn prepared_rules(feature: &str) -> Vec<SpellRule> {
     let mut schedule = table(feature);
     schedule.mode = CastingMode::Prepared;
     let mut grants = Vec::new();
-    SpellAdvancementPreparation::default().benefits(
-        &record,
-        Some(&schedule),
-        &mut grants,
-        &mut Vec::new(),
-    );
+    pinned().benefits(&record, Some(&schedule), &mut grants, &mut Vec::new());
     stages(grants)
         .into_iter()
         .map(|(stage, _)| terms(&stage))
@@ -301,6 +301,7 @@ fn prepared_rules(feature: &str) -> Vec<SpellRule> {
 }
 
 #[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn prepared_access_and_learning_are_conjunctive_except_for_starting_dirge_choices() {
     use atlas_domain::SpellPool as Pool;
     let additions = prepared_rules("classfeatures:1qt9KS6pCqXK8NQd")
@@ -337,6 +338,7 @@ fn prepared_access_and_learning_are_conjunctive_except_for_starting_dirge_choice
 }
 
 #[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn witches_teach_the_familiar_without_also_learning_the_spell_themselves() {
     use atlas_domain::{SpellOrigin, SpellRecipient};
     let casting = prepared_rules("classfeatures:zT6QiTMxxj8JYoN9");
@@ -369,6 +371,7 @@ fn witches_teach_the_familiar_without_also_learning_the_spell_themselves() {
 }
 
 #[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn swaps_and_retraining_are_scoped_to_the_original_source() {
     for (feature, origin) in [
         (
@@ -382,12 +385,7 @@ fn swaps_and_retraining_are_scoped_to_the_original_source() {
             serde_json::json!({"_id":feature.split_once(':').unwrap().1,"name":"Spellcasting","type":"feat","system":{"level":{"value":1}}}),
         );
         let mut grants = Vec::new();
-        SpellAdvancementPreparation::default().benefits(
-            &record,
-            Some(&table(feature)),
-            &mut grants,
-            &mut Vec::new(),
-        );
+        pinned().benefits(&record, Some(&table(feature)), &mut grants, &mut Vec::new());
         let rows = stages(grants);
         for t in [
             SpellTradition::Arcane,
@@ -414,73 +412,34 @@ fn swaps_and_retraining_are_scoped_to_the_original_source() {
 }
 
 #[test]
-fn gifts_require_the_exact_rank_and_bloodline_tradition() {
-    let nymph = key("classfeatures:5Wxjghw7lHuCxjZz");
-    let calm = key("spells-srd:b515AZlB0sridKSq");
-    let eligible = |tradition, rank| {
-        SpellAdvancementPreparation::repertoire_gifts(
-            &calm,
-            Limit::BloodlineGiftPool,
-            tradition,
-            Rank::Exact { rank },
-        )
-        .any(|(provider, _)| provider == &nymph)
-    };
-    assert!(eligible(SpellTradition::Primal, 2));
-    assert!(!eligible(SpellTradition::Occult, 2));
-    assert!(!eligible(SpellTradition::Primal, 3));
-    assert!(
-        SpellAdvancementPreparation::gift_traditions(&calm).any(|t| t == SpellTradition::Primal)
-    );
-}
-
-#[test]
-fn repertoire_gifts_only_extend_the_matching_class_option_at_the_learned_rank() {
-    use SpellTradition::{Divine, Occult};
-    let fireball = key("spells-srd:sxQZ6yqTn0czJxVd");
-    for (pool, tradition, other, source) in [
-        (
-            Limit::ConsciousMindGiftPool,
-            Occult,
-            Divine,
-            "classfeatures:5tSR0WzMPFn5s3Xs",
-        ),
-        (
-            Limit::MysteryGiftPool,
-            Divine,
-            Occult,
-            "classfeatures:GTSvbFb36InvuH0w",
-        ),
-    ] {
-        let member = |pool, tradition, rank| {
-            SpellAdvancementPreparation::repertoire_gifts(
-                &fireball,
-                pool,
-                tradition,
-                Rank::Exact { rank },
-            )
-            .any(|(provider, _)| provider == &key(source))
-        };
-        assert!(member(pool, tradition, 3));
-        assert!(!member(pool, tradition, 4));
-        assert!(!member(pool, other, 3));
-        assert!(!member(Limit::BloodlineGiftPool, tradition, 3));
-    }
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn gifts_keep_the_learning_rank_separate_from_the_printed_rank() {
+    let nymph = pinned()
+        .source(&key("classfeatures:5Wxjghw7lHuCxjZz"))
+        .unwrap();
+    let (gift, _) = nymph.member(&key("spells-srd:b515AZlB0sridKSq")).unwrap();
+    assert_eq!(gift.limit, Limit::Gift);
+    assert_eq!(gift.learned_rank, Rank::Exact { rank: 2 });
+    assert_eq!(nymph.tradition, Some(SpellTradition::Primal));
+    let flames = pinned()
+        .source(&key("classfeatures:GTSvbFb36InvuH0w"))
+        .unwrap();
+    let (gift, _) = flames.member(&key("spells-srd:sxQZ6yqTn0czJxVd")).unwrap();
+    assert_eq!(gift.limit, Limit::MysteryGift);
+    assert_eq!(gift.learned_rank, Rank::Exact { rank: 3 });
 }
 
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_order_magic_uses_explored_orders_once_each() {
     use crate::progression::{
-        RuleInputs,
-        awards::attach_receipts,
-        decisions::Decisions,
-        tests::{record, visit},
+        RuleInputs, awards::attach_receipts, decisions::Decisions, tests::record,
     };
     use sha2::{Digest, Sha256};
     let root =
         std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
-    let mut prep = SpellAdvancementPreparation::default();
+    let mut prep = pinned().clone();
+    prep.order_explorer = None;
     let mut decisions = Decisions::default();
     let load = |path: &str| {
         let bytes = std::fs::read(root.join(format!("feats/class/druid/{path}.json"))).unwrap();
@@ -493,17 +452,6 @@ fn pinned_order_magic_uses_explored_orders_once_each() {
     let (magic, hash) = load("level-4/order-magic");
     let storm = key("classfeatures:acqqlYmti8D9QJi0");
     let surge = key("spells-srd:ho1jSoYKrHUNnM90");
-    visit(&root.join("class-features"), &mut |path, value| {
-        if !value["system"]["traits"]["otherTags"]
-            .as_array()
-            .is_some_and(|tags| tags.iter().any(|tag| tag == "druid-order"))
-        {
-            return;
-        }
-        let order = record("classfeatures", value);
-        let hash = format!("{:x}", Sha256::digest(std::fs::read(path).unwrap()));
-        prep.observe(&RuleInputs::read(&order), &hash, &decisions);
-    });
     assert_eq!(prep.orders.len(), 9);
     let prompt = RuleInputs::read(&explorer);
     decisions.observe(&prompt, "stale");
@@ -533,7 +481,7 @@ fn pinned_order_magic_uses_explored_orders_once_each() {
             ActivationCondition::Not(Box::new(selected(magic.key()))),
         ]))
     );
-    let selection = SpellAdvancementPreparation::selection(magic.key(), &tempest.receipt).unwrap();
+    let selection = prep.selection(magic.key(), &tempest.receipt).unwrap();
     assert_eq!(selection.suppliers, [storm]);
     assert_eq!(tempest.timing.earliest_level, Some(4));
     let shared = awards
@@ -551,11 +499,12 @@ fn pinned_order_magic_uses_explored_orders_once_each() {
 }
 
 #[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn school_options_share_the_same_pick_as_the_feats_direct_options() {
     let base = key("feats-srd:Af7vcTToxetHThj4");
     let upgrade = key("feats-srd:UTgVD8LwSjFVMlqc");
-    let original = sources::source(&base).unwrap();
-    let extra = sources::source(&upgrade).unwrap();
+    let original = pinned().source(&base).unwrap();
+    let extra = pinned().source(&upgrade).unwrap();
     assert_eq!(original.spells.len(), 74);
     assert_eq!(extra.spells.len(), 85);
     assert!(original.spells.iter().all(|k| extra.spells.contains(k)));
@@ -582,7 +531,7 @@ fn pinned_entry_guards_and_class_expansion_keep_distinct_benefits() {
             "feats-srd",
             serde_json::from_slice(&std::fs::read(f).unwrap()).unwrap(),
         );
-        let prep = SpellAdvancementPreparation::default();
+        let prep = pinned();
         let (mut grants, mut unresolved) = prep.grants(&record);
         prep.benefits(&record, None, &mut grants, &mut unresolved);
         assert!(unresolved.is_empty());
@@ -644,7 +593,7 @@ fn pinned_entry_guards_and_class_expansion_keep_distinct_benefits() {
                 }
             }
         } else {
-            assert_eq!(s.effect, Effect::RepertoireCantrips { count: 2 });
+            panic!("expected a typed cantrip award");
         }
     }
     assert_eq!(
@@ -669,7 +618,7 @@ fn dedication_cantrips_keep_casting_history_separate_from_access_and_attack_limi
             "feats-srd",
             serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap(),
         );
-        let (grants, unresolved) = SpellAdvancementPreparation::default().grants(&record);
+        let (grants, unresolved) = pinned().grants(&record);
         assert!(unresolved.is_empty());
         stages(grants)
     };
@@ -682,7 +631,7 @@ fn dedication_cantrips_keep_casting_history_separate_from_access_and_attack_limi
     assert_eq!(rule.picks(), Some(2));
     assert_eq!(rule.limit, Limit::None);
     assert!(prophet[0].1.is_some());
-    let named = sources::source(&key("feats-srd:OGCb4N1RL0w6JkR8")).unwrap();
+    let named = pinned().source(&key("feats-srd:OGCb4N1RL0w6JkR8")).unwrap();
     for target in ["spells-srd:Qw3fnUlaUbnn7ipC", "spells-srd:OhD2Z6rIGGD5ocZA"] {
         let (choice, _) = named.member(&key(target)).unwrap();
         assert_eq!(choice.trigger, Trigger::WithoutSlotCasting);
@@ -735,6 +684,36 @@ fn dedication_cantrips_keep_casting_history_separate_from_access_and_attack_limi
                 SpellOrigin::PreviousCastingSource,
                 mode
             )));
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn speaker_spells_use_the_same_permanent_answer_across_providers() {
+    let prep = pinned();
+    for (owner, split, count, picks) in [
+        ("feats-srd:gVCP5lZEWviHMGdV", 1, 2, None),
+        ("feats-srd:J7j6sSIdkwMwoZTx", 2, 4, None),
+        ("feats-srd:Ekk2iEYMAXYT3EK2", 4, 6, Some(1)),
+    ] {
+        let owner = key(owner);
+        let row = prep.source(&owner).unwrap();
+        let Some(SpellDependency::PriorSelection { flag, members }) = prep.dependency(&owner)
+        else {
+            panic!("missing speaker prompt")
+        };
+        assert_eq!(flag, "centaur-speaker");
+        assert_eq!(members.len(), count);
+        for (i, target) in row.spells.iter().enumerate() {
+            let (branch, tradition) = if i < split {
+                ("faithspeaker", SpellTradition::Divine)
+            } else {
+                ("greenspeaker", SpellTradition::Primal)
+            };
+            assert_eq!(members[target], branch);
+            assert_eq!(row.member_tradition(target), Some(tradition));
+            assert_eq!(row.member(target).unwrap().0.picks(), picks);
         }
     }
 }

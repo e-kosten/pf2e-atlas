@@ -1,5 +1,6 @@
 //! Exact class source identities and reviewed chapter links.
 mod annotations;
+pub(super) use annotations::casting_sources;
 mod casting;
 mod reading;
 #[cfg(test)]

@@ -105,7 +105,10 @@ pub(super) fn pools(
         result.push(entry);
     }
     if !options.membership_only && grants.contains(&ProgressionAccessKind::FixedGrant) {
-        let title = super::qualification::spell_heading(&record.key);
+        let title = super::qualification::spell_heading(
+            &record.key,
+            retrieval.spell_selector(&record.key)?,
+        );
         result.push(pool(
             Pool::FixedGrants,
             title.as_deref().unwrap_or("Fixed grants"),

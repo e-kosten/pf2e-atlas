@@ -403,6 +403,13 @@ schedule. Keep unplaced and conditional rules distinct. The generated
 contract identifier covers these additional fields and requires a matching
 client and service. Existing saved data and visit tokens are unaffected.
 
+Protocol 53 hands a spell choice to Search as ordinary editable filters.
+The user can remove every filter. The dedicated `spell_offer` request and
+`?offer=` link are invalid, even alongside a valid filter. Reopen the
+choice in Progression for a fresh link. Progression keeps visit identities
+for its own scoped reads. Back returns through the originating history entry.
+Build the client and service together and reload open tabs.
+
 The progression subject endpoint distinguishes two prerequisite reads.
 `spell_paths` requires a checked spell choice. `tradition_spell_paths`
 takes a canonical, indexed spell-list key and requires an omitted

@@ -157,6 +157,8 @@ pub type SpellFacets = (String, u8, String, BTreeSet<String>);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepertoireGift {
+    pub spell_name: String,
+    pub printed_rank: u8,
     pub provider: RecordKey,
     pub title: String,
     pub branch: Option<ActivationCondition>,
@@ -165,6 +167,8 @@ pub struct RepertoireGift {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PoolSpell {
+    pub supplier: Option<(RecordKey, usize, usize, usize)>,
+    pub excluded_packs: Vec<String>,
     /// Provider-qualified milestone of the pick or of its triggering slot.
     pub scheduled_level: Option<u8>,
     pub condition: Option<ActivationCondition>,
@@ -532,7 +536,11 @@ impl SqliteIndexReader {
                 if matches!(query, PoolQuery::Record(_)) {
                     wanted.extend(probe.memberships);
                     if record.pack().as_str() == "spells-srd" {
-                        wanted.extend(atlas_record::progression::SpellAdvancementPreparation::gift_traditions(record).map(PoolKey::Spells));
+                        // A reverse probe must also consider a gift outside its printed list.
+                        // Membership is checked against admitted receipts in the same snapshot.
+                        if self.may_have_repertoire_gift(record)? {
+                            wanted.extend(spells::TRADITIONS.into_iter().map(PoolKey::Spells));
+                        }
                     }
                 }
                 if wanted.is_empty() {

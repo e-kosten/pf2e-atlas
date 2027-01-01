@@ -11,7 +11,7 @@ use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, Sour
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v29";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v30";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -673,7 +673,8 @@ pub(crate) fn replace(
         return Ok(None);
     }
     let expected = projected_edges(key, progression)?;
-    let projection = Projection::from_facts(facts)?;
+    let projection = Projection::from_facts(facts)
+        .map_err(|err| IndexError::Invalid(format!("Progression on {key}: {err}")))?;
     let same_parts = had_progression
         && read_persisted(c, READ_PROGRESSION_BY_ID, [id])?.as_ref() == progression
         && sections_match(c, id, progression.is_some(), facts)?;
@@ -888,7 +889,8 @@ pub(crate) fn validate(
         _ => false,
     };
     let edges = read_edges(c, id)?;
-    let projection = Projection::from_facts(facts)?;
+    let projection = Projection::from_facts(facts)
+        .map_err(|err| IndexError::Invalid(format!("Progression on {}: {err}", record.key())))?;
     if !matches
         || projected_edges(record.key(), stored.as_ref())? != edges
         || !sections_match(c, id, stored.is_some(), facts)?

@@ -30,7 +30,7 @@ pub(super) fn tradition_question(
 }
 pub(super) fn questions(
     reader: &ChoiceProjection<'_>,
-    dependency: SpellDependency,
+    dependency: &SpellDependency,
     answers: &Answers,
     out: &mut Vec<Question>,
 ) -> AppServiceResult<()> {
@@ -89,7 +89,7 @@ pub(super) fn questions(
 
 pub(super) fn restrict(
     owner: &RecordKey,
-    dependency: SpellDependency,
+    dependency: &SpellDependency,
     answers: &Answers,
     result: &mut Resolution,
 ) {

@@ -351,7 +351,7 @@ shows the ten cantrips and five rank-1 spells added to the book.
 At level 1, switch between **Rank 1** and **Cantrips**. Select the
 level 5 row to see the two book additions for that level and the eligible
 ranks. From a level button, press Right Arrow to focus the details heading.
-Press Tab there to reveal **Back to row**. In a narrow pane, use the arrows or
+Press Tab there to reveal **Back to row**. In a narrow pane,
 choose a level directly. **Class table** opens the source.
 
 In List, **Spells used in prerequisites** starts with cantrips, then
@@ -400,18 +400,16 @@ cleric spells from one source. You add them to your list at level 11 and to
 your repertoire when you can cast spells of their rank. A rank-7 spell
 such as **Fiery Body** normally joins the repertoire at level 13.
 
-Use the **Search** link beside an allowance to see all its potential
-spells. Open **From Wizard Spellcasting** beside the filters to check
-how many you can choose, when you get them and which conditions apply.
-**View progression** takes you back to that choice. The source shows the
-total before filtering. Search shows how many results match now.
+Follow **Search** beside an allowance to browse its potential spells.
+The choice in Progression explains the pick count, timing and conditions.
+Use Back to return to it. Search opens with ordinary filters you can edit
+or clear.
 
-Try a trait or rarity filter. Check individual access notes, especially
-for uncommon spells. **Progression** on a result follows that spell
-through the original choice. Clearing filters keeps the source. Use
-the × beside the source to remove its restrictions and keep your current
-filters. Use Back to restore the source. If a reference update invalidates
-a choice, reopen it from Progression.
+For example, a primal sorcerer’s rank-2 options can include **Calm**
+through the Nymph bloodline. The filter matches the usual primal spells
+**or** specific exceptions by **Record**. Open the Record filter to see
+the named spells. A shared link keeps those particular records. After a
+rules update, reopen the choice for its current options.
 
 Open **School of Battle Magic** for a separate curriculum allowance.
 At level 5 follow **Earthbind** or **Fireball**. You can draw both

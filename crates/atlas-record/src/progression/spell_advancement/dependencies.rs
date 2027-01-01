@@ -1,77 +1,103 @@
-use super::{RecordKey, domains};
+use super::{RecordKey, SpellLearning};
 use atlas_domain::{SpellDomain, SpellLimit};
 
 /// Dependencies for a hypothetical exploration. The picked answers and
 /// their lifetime stay with the caller.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SpellDependency {
-    ChosenSchool {
-        schools: &'static [RecordKey],
-        inherited: &'static std::collections::BTreeMap<RecordKey, Vec<RecordKey>>,
+    PriorSelection {
+        flag: String,
+        members: std::collections::BTreeMap<RecordKey, String>,
     },
-    TraditionChoice(&'static [atlas_domain::SpellTradition]),
+    ChosenSchool {
+        schools: Vec<RecordKey>,
+        inherited: std::collections::BTreeMap<RecordKey, Vec<RecordKey>>,
+    },
+    TraditionChoice(Vec<atlas_domain::SpellTradition>),
     Eidolon,
     OtherTradition,
     AncestryInnate,
     Preparation {
         pool: atlas_domain::SpellPool,
-        candidates: &'static RecordKey,
+        candidates: RecordKey,
     },
     InitialDomain {
-        rows: &'static [SpellDomain],
+        rows: Vec<SpellDomain>,
         alternate: bool,
     },
-    AdvancedDomain(Vec<&'static SpellDomain>),
+    AdvancedDomain(Vec<SpellDomain>),
     MysteryDomain {
         domains: std::collections::BTreeMap<RecordKey, Vec<String>>,
-        rows: Vec<&'static SpellDomain>,
+        rows: Vec<SpellDomain>,
         advanced: bool,
     },
     Attunement {
-        primary_limits: Vec<(&'static RecordKey, u8, u8)>,
-        stages: Vec<(&'static RecordKey, u8, u8)>,
+        primary_limits: Vec<(RecordKey, u8, u8)>,
+        stages: Vec<(RecordKey, u8, u8)>,
     },
     Apparition {
-        vessel: &'static RecordKey,
+        vessel: RecordKey,
     },
 }
 impl super::SpellAdvancementPreparation {
-    pub fn grants_fey_access(key: &RecordKey) -> bool {
-        super::sources::source(key).is_some_and(|s| s.kind == super::sources::Kind::Fey)
+    fn grants_fey_access(&self, key: &RecordKey) -> bool {
+        self.source(key)
+            .is_some_and(|s| s.kind == super::sources::Kind::Fey)
     }
-    pub fn dependency(key: &RecordKey) -> Option<SpellDependency> {
-        use super::sources::{self, Kind};
-        let row = sources::source(key)?;
+    pub(super) fn dependency(&self, key: &RecordKey) -> Option<SpellDependency> {
+        use super::sources::Kind;
+        let row = self.source(key)?;
         if row.selector == Some(atlas_domain::ClassTraditionSource::Eidolon)
             || row.path.as_ref().is_some_and(|p| p.uses_eidolon())
         {
             return Some(SpellDependency::Eidolon);
         }
-        if let Some(choice) = row.path.as_ref().and_then(|p| p.preparation_source()) {
+        if let Some(choice) = row.path.as_ref().and_then(|p| p.preparation_source(self)) {
             return Some(choice);
+        }
+        if !row.branch_providers.is_empty() {
+            return Some(SpellDependency::PriorSelection {
+                flag: row.branch.clone()?,
+                members: row
+                    .spells
+                    .iter()
+                    .cloned()
+                    .zip(row.branches.iter().cloned())
+                    .collect(),
+            });
         }
         if row.roster_source.is_some() {
             return Some(SpellDependency::ChosenSchool {
-                schools: &row.allowed_schools,
-                inherited: &row.indirect,
+                schools: row.allowed_schools.clone(),
+                inherited: row.indirect.clone(),
             });
         }
         match row.kind {
-            Kind::TraditionChoice => Some(SpellDependency::TraditionChoice(&row.tradition_options)),
+            Kind::TraditionChoice => Some(SpellDependency::TraditionChoice(
+                row.tradition_options.clone(),
+            )),
             Kind::Benefit => row.effects.iter().find_map(|event| match event.limit {
                 Some(SpellLimit::AncestryInnate) => Some(SpellDependency::AncestryInnate),
                 Some(SpellLimit::OtherTradition) => Some(SpellDependency::OtherTradition),
                 _ => None,
             }),
             Kind::Domain => {
-                let rows = domains::catalog().ok()?.domains.as_slice();
+                let rows = &self.evidence.domains;
                 let eligible = || {
                     rows.iter()
                         .filter(|d| row.domains.is_empty() || row.domains.contains(&d.slug))
+                        .cloned()
                         .collect()
                 };
                 if row.mystery_domains {
                     return Some(SpellDependency::MysteryDomain {
-                        domains: sources::mysteries()?,
+                        domains: self
+                            .evidence
+                            .rows
+                            .iter()
+                            .filter(|(_, r)| r.kind == Kind::Mystery)
+                            .map(|(k, r)| (k.clone(), r.domains.clone()))
+                            .collect(),
                         rows: eligible(),
                         advanced: row.domain_limit == Some(SpellLimit::AdvancedDomain),
                     });
@@ -80,7 +106,7 @@ impl super::SpellAdvancementPreparation {
                     Some(SpellLimit::DomainSpell) if row.requirement.is_some() => None,
                     Some(limit @ (SpellLimit::DomainSpell | SpellLimit::AlternateDomain)) => {
                         Some(SpellDependency::InitialDomain {
-                            rows,
+                            rows: rows.clone(),
                             alternate: limit == SpellLimit::AlternateDomain,
                         })
                     }
@@ -91,13 +117,59 @@ impl super::SpellAdvancementPreparation {
                 }
             }
             Kind::Attunement => Some(SpellDependency::Attunement {
-                stages: sources::attunements(),
-                primary_limits: sources::primary_limits(),
+                stages: self.attunements(),
+                primary_limits: self.primary_limits(),
             }),
             Kind::Apparition => Some(SpellDependency::Apparition {
-                vessel: row.spells.last()?,
+                vessel: row.spells.last()?.clone(),
             }),
             _ => None,
         }
+    }
+}
+
+/// Prepared selectors travel with the same admitted owner as other build
+/// choices. They contain no candidate expansion for spell traditions.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub struct SpellSelector {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dependency: Option<SpellDependency>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub learning: Option<SpellLearning>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<RecordKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub benefit: Option<atlas_domain::SpellChange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub literal: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub casting: Option<atlas_domain::ClassTraditionSource>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fey: bool,
+}
+
+impl super::SpellAdvancementPreparation {
+    pub fn selector(&self, key: &RecordKey) -> Option<SpellSelector> {
+        let row = self.source(key)?;
+        let literal = row
+            .spells
+            .first()
+            .and_then(|t| row.member(t)?.0.picks())
+            .filter(|&count| self.covers_literal(key, count));
+        let terms = SpellSelector {
+            dependency: self.dependency(key),
+            learning: self.learning(key),
+            class: self.selection_class(key),
+            class_name: self.spell_class(key).map(str::to_owned),
+            benefit: self.named_benefit(key),
+            literal,
+            casting: (row.kind == super::sources::Kind::Casting)
+                .then_some(row.selector)
+                .flatten(),
+            fey: self.grants_fey_access(key),
+        };
+        (terms != SpellSelector::default()).then_some(terms)
     }
 }

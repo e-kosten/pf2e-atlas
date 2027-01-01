@@ -8,7 +8,6 @@ import sqlite3
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
 
 audit = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name("spell-inventory.py"))))
@@ -31,6 +30,8 @@ class SpellInventory(unittest.TestCase):
             CREATE TABLE records(record_id INTEGER PRIMARY KEY,key UNIQUE,source_path,
               content_hash,name,source_type,publication_title,publication_remaster,pack_id);
             CREATE TABLE record_progression(record_id,part,grant_json,advancement_json);
+            CREATE TABLE relationship_occurrences(record_id,owners_json,field_path,kind,ordinal,
+                                                  authored_target,target_record_id);
         """)
         self.add(SPELL, "Fireball", "spell", {"level": {"value": 3}})
 
@@ -140,8 +141,7 @@ class SpellInventory(unittest.TestCase):
         limit = dict(kind="daily_choice", picks=2)
         source = dict(kind="benefit", roles=[limit], threshold=4, printed_ranks=[3],
                       spells=[SPELL], members={SPELL: dict(level=6)})
-        with patch.dict(audit.SPELL_SOURCES, {FEAT: source}):
-            event, = audit.expected(FEAT, None, {}, {}, {})
+        event, = audit.expected(FEAT, None, {}, {}, {}, {FEAT: source})
         rule = dict(listed_rank=dict(kind="exact", rank=3), limit=limit)
         receipt = dict(target=SPELL, field=audit.DESCRIPTION, role="offer",
                        timing=dict(earliest_level=6), benefit=dict(kind="rule", rule=rule))
@@ -152,6 +152,84 @@ class SpellInventory(unittest.TestCase):
         self.assertFalse(audit.compatible(dict(event, cast_rank=dict(kind="half_level_up")), receipt))
         rule["limit"] = dict(kind="daily_choice", picks=1)
         self.assertFalse(audit.compatible(event, receipt))
+
+    def test_independent_controls_cover_nested_localized_and_structured_sources(self):
+        folder = self.root / "static/lang"
+        folder.mkdir(parents=True)
+        (folder / "en.json").write_text(json.dumps({"Rule": {"Refill": "When you Refocus, "
+                                                           "completely refill your focus pool."}}))
+        self.add(FEAT, "Teaching", "feat", {
+            "description": {"value": "@Localize[Rule.Refill]"},
+            "rules": [{"key": "ItemAlteration", "predicate": ["spellcasting:innate"]},
+                      {"key": "ActiveEffectLike", "path": "system.resources.focus.max"}],
+        }, items=[{"system": {"description": {"value": f"You learn @UUID[{UUID}]."}}}])
+        report = self.snapshot()
+        self.assertEqual(report["controls"]["localized"], 1)
+        record = report["records"][FEAT]
+        fields = {row["field"]: row for row in record["leads"]}
+        self.assertIn("resource", fields[audit.DESCRIPTION]["signals"])
+        self.assertEqual(fields["/items/0/system/description/value"]["target"], SPELL)
+        self.assertEqual(fields["/system/rules/0/predicate/0"]["proposed"], "structured")
+        self.assertIn("/system/rules/1/path", fields)
+        self.assertFalse(record["reviewed"] or record["receipts"])
+
+    def test_residual_terms_use_source_order_and_independent_rank_evidence(self):
+        owner = dict(digest="abc", name="Example")
+        markup = f"@UUID[{UUID}] @UUID[{UUID} II] @UUID[{UUID}]"
+        record = dict(system=dict(description=dict(value=markup), level=dict(value=7)))
+        source = dict(kind="benefit", source_hash="abc", at_provider_level=True, positions=[3, 1],
+                      role=dict(kind="daily_choice", picks=1))
+        issues = []
+        rows = audit.source_terms({FEAT: (owner, record)}, {FEAT: source},
+                                  {"Fireball": {SPELL}}, {SPELL: 3}, issues)
+        self.assertEqual(issues, [])
+        self.assertEqual(rows[FEAT]["printed_ranks"], [3, 3])
+        self.assertEqual(rows[FEAT]["threshold"], 7)
+        source["source_hash"] = "wrong"
+        self.assertEqual(audit.source_terms({FEAT: (owner, record)}, {FEAT: source},
+                                           {}, {}, issues), {})
+        self.assertIn([FEAT, "changed_spell_source"], issues)
+
+    def test_curriculum_preserves_empty_ranks_and_distinguishes_school_spells(self):
+        labels = ["cantrips", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th"]
+        rows = "".join(f"<li><strong>{label}:</strong> "
+                       + (f"@UUID[{UUID}]" if label == "3rd" else "") + "</li>" for label in labels)
+        text = f"<strong>Curriculum</strong></p><ul>{rows}</ul><strong>School Spells</strong> @UUID[{UUID}]"
+        self.assertEqual(audit.curriculum(text, {"Fireball": {SPELL}}), [[], [], [], [SPELL]] + [[]]*6)
+        with self.assertRaisesRegex(ValueError, "Unexpected curriculum row"):
+            audit.curriculum(text.replace("4th", "5th"), {})
+
+    def test_full_refocus_control_rejects_capacity_and_unconditional_bond(self):
+        text = "Whenever you Refocus while your bonded item is in your possession, completely refill your focus pool."
+        rule = dict(change=dict(kind="focus_pool"), trigger=dict(kind="recovery"),
+                    amount=dict(kind="refill"), limit=dict(kind="refocus_with_bond"))
+        def check(**overrides):
+            issues = []
+            pools = [dict(grant=dict(effect=dict(kind="rule", rule=rule | overrides)))]
+            audit.check_effects(FEAT, text, {}, pools, audit.Counter(), issues)
+            return issues
+        self.assertEqual(check(), [])
+        for changed in [dict(amount=dict(kind="add", count=1)), dict(trigger=dict(kind="acquisition")),
+                        dict(limit=dict(kind="refocus"))]:
+            self.assertEqual(check(**changed), [[FEAT, "wrong_refocus_benefit"]])
+
+    def test_reference_proof_preserves_repeat_and_detects_wrong_target(self):
+        self.add(FEAT, "Teaching", "feat", {"description": {"value": f"@UUID[{UUID}] @UUID[{UUID}]"}})
+        insert = """INSERT INTO relationship_occurrences
+                    SELECT src.record_id,'[]',?,'uuid',?,?,target.record_id
+                    FROM records src, records target WHERE src.key=? AND target.key=?"""
+        self.db.execute(insert, (audit.DESCRIPTION, 0, UUID, FEAT, SPELL))
+        issues = self.snapshot()["issues"]
+        self.assertIn([FEAT, audit.DESCRIPTION, "reference_order", [SPELL, SPELL], [SPELL]], issues)
+        self.db.execute(insert, (audit.DESCRIPTION, 1, UUID, FEAT, SPELL))
+        self.assertNotIn("reference_order", str(self.snapshot()["issues"]))
+        self.db.execute("UPDATE relationship_occurrences SET target_record_id=record_id WHERE ordinal=1")
+        self.assertIn([FEAT, audit.DESCRIPTION, 1, "reference_resolution", UUID, FEAT], self.snapshot()["issues"])
+
+    def test_later_example_does_not_discard_the_actual_grant(self):
+        text = f"Learn the @UUID[{UUID}] spell. For example, choose a red flame."
+        row, = audit.discover(audit.DESCRIPTION, text, {"Fireball": {SPELL}})
+        self.assertEqual(row["proposed"], "future_lead")
 
     def test_rank_and_receipt_are_separate_evidence(self):
         self.add(DEITY, "Sunlight", "deity", {"spells": {"5": UUID}})

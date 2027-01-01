@@ -9,7 +9,6 @@ import type { RecordReferenceHandler } from "./PreparedContent";
 import { SpellListBrowse } from "./ProgressionOutcomes";
 import { ReadRecord } from "./ProgressionRelationship";
 import { ClassRecordLink } from "./ReferenceProfiles";
-import { recordNavigationIdentity } from "./recordNavigationIdentity";
 
 type Route = Extract<Connection["route"], { kind: "effect" }>;
 type Change = {
@@ -18,52 +17,48 @@ type Change = {
   context: string;
   note: string;
   branch?: string;
-  variant?: string;
+  display?: NonNullable<Route["outcome"]["presentation"]["spell_display"]>;
   journal?: string;
 };
 
-// A triggered offer is addressed to the new slot. Its acquisition is a
-// separate occurrence, sometimes supplied by a different feat. Fold only an
-// unambiguous local source with its own trigger present. Keep every slot.
-function triggeredSources(entries: Connection[], offers: readonly Offer[]) {
+// A triggered offer keeps its slot visible. Fold the local learning
+// supplier only when the service has linked both exact occurrences.
+function representedSources(entries: Connection[], offers: readonly Offer[]) {
+  const addresses = new Map<string, Route>();
+  const ambiguous = new Set<string>();
+  for (const { route } of entries) {
+    if (route.kind !== "effect" || !route.outcome.spell_address) continue;
+    const address = route.outcome.spell_address;
+    if (addresses.has(address)) ambiguous.add(address);
+    addresses.set(address, route);
+  }
+  const offered = new Set<string>();
+  for (const { step } of offers) {
+    if (!step?.spell) continue;
+    if (offered.has(step.spell.address)) ambiguous.add(step.spell.address);
+    offered.add(step.spell.address);
+  }
   const represented = new Set<string>();
   for (const { step } of offers) {
     const spell = step?.spell;
-    if (!step || !spell?.trigger || spell.via) continue;
-    const local = entries.filter(
-      ({ route }) =>
-        route.kind === "effect" && route.evidence?.record_key === step.provider,
-    );
+    if (!step || !spell || spell.via || ambiguous.has(spell.address)) continue;
+    const trigger = addresses.get(spell.address);
+    if (trigger?.evidence?.record_key !== step.provider) continue;
+    const supplier = spell.trigger ? spell.supplier_address : spell.address;
     if (
-      !local.some(
-        ({ route }) =>
-          route.kind === "effect" && route.outcome.spell_address === spell.address,
-      )
+      !supplier ||
+      (spell.trigger && supplier === spell.address) ||
+      ambiguous.has(supplier)
     )
       continue;
-    const matches = local.filter(({ route }) => {
-      if (route.kind !== "effect") return false;
-      const { effect, condition, spell_search } = route.outcome;
-      return (
-        effect.kind === "advancement" &&
-        effect.value.kind === "spell" &&
-        !spell_search &&
-        (route.notes?.length ?? 0) <= (spell.source.journal ? 2 : 1) &&
-        JSON.stringify(condition) === JSON.stringify(spell.condition) &&
-        (JSON.stringify(effect.value.value) === JSON.stringify(spell.source) ||
-          (spell.source.effect.kind === "rule" &&
-            effect.value.value.effect.kind === "rank_additions" &&
-            effect.value.value.effect.rule.change.kind ===
-              spell.source.effect.rule.change.kind &&
-            effect.value.value.archetype === spell.source.archetype &&
-            effect.value.value.mode === spell.source.mode &&
-            effect.value.value.tradition === spell.source.tradition &&
-            effect.value.value.field === spell.source.field &&
-            JSON.stringify(effect.value.value.journal) ===
-              JSON.stringify(spell.source.journal)))
-      );
-    });
-    if (matches.length === 1) represented.add(matches[0].route.id);
+    const source = addresses.get(supplier);
+    if (
+      source?.evidence?.record_key === step.provider &&
+      source.outcome.presentation.spell_placement?.kind === "acquisition" &&
+      !source.outcome.spell_search &&
+      !source.outcome.spell_input
+    )
+      represented.add(source.id);
   }
   return represented;
 }
@@ -77,7 +72,7 @@ export function spellChanges(
 ) {
   const others: Connection[] = [];
   const changes: Change[] = [];
-  const represented = complete ? triggeredSources(entries, offers) : undefined;
+  const represented = complete ? representedSources(entries, offers) : undefined;
   for (const entry of entries) {
     const { route } = entry;
     if (
@@ -88,73 +83,22 @@ export function spellChanges(
       others.push(entry);
       continue;
     }
-    const { presentation, spell_address } = route.outcome;
-    let placement = presentation.spell_placement ?? { kind: "change" };
+    const { spell_placement, spell_display } = route.outcome.presentation;
+    const placement: SpellPlacement = spell_placement ?? { kind: "change" };
     if (placement.kind === "reference_only" || represented?.has(route.id)) continue;
-    if (
-      spell_address &&
-      offers.some(
-        ({ step }) =>
-          step?.provider === route.evidence?.record_key &&
-          step?.spell?.address === spell_address &&
-          !step.spell.trigger,
-      )
-    )
-      continue;
     const stage = route.outcome.effect.value.value;
-    const branch =
-      (presentation.spell_branch && stage.tradition) ||
-      offers.find(
-        ({ step }) =>
-          step?.provider === route.evidence?.record_key &&
-          step?.spell?.tradition_branch &&
-          step.spell.source.tradition === stage.tradition,
-      )?.step?.spell?.tradition_branch;
-    // A restriction may already be on this exact triggered acquisition.
-    // A slot with no matching choice still owns all of its terms.
-    if (placement.kind === "slot_schedule" && spell_address && placement.terms.length) {
-      const offer = offers.find(
-        ({ step }) =>
-          step?.provider === route.evidence?.record_key &&
-          step?.spell?.address === spell_address &&
-          step.spell.trigger,
-      );
-      if (offer)
-        placement = {
-          ...placement,
-          terms: placement.terms.filter(
-            (term) => !offer.qualifications?.some((line) => line.endsWith(term)),
-          ),
-        };
-    }
-    const context = JSON.stringify([
-      stage.journal,
-      stage.archetype,
-      stage.mode,
-      stage.field,
-      entry.neighbor.subject,
-      entry.neighbor.visit_scope,
-      route.outcome.condition,
-      route.evidence &&
-        recordNavigationIdentity(route.evidence.record_key, route.evidence),
-    ]);
+    const display = complete ? spell_display : undefined;
+    const context = display?.context ?? route.id;
+    const branch = display?.alternative ? (stage.tradition ?? undefined) : undefined;
     const journal = stage.journal?.heading;
     const note =
       route.notes?.filter((line) => line !== journal).join(" ") || route.label;
-    const variant =
-      branch &&
-      JSON.stringify([
-        presentation.spell_branch,
-        stage.archetype,
-        stage.field,
-        stage.mode,
-        stage.journal,
-        entry.neighbor.visit_scope,
-        stage.effect.kind === "rule" ? stage.effect.rule.change : stage.effect,
-      ]);
     const prior = changes[changes.length - 1];
     // Keep both timings verbatim, including any qualifications.
     if (
+      complete &&
+      !display?.alternative &&
+      !prior?.display?.alternative &&
       placement.kind === "replacement" &&
       prior?.placement.kind === "replacement" &&
       route.evidence &&
@@ -165,16 +109,16 @@ export function spellChanges(
     ) {
       prior.note += " " + note;
     } else {
-      changes.push({ route, placement, context, note, branch, variant, journal });
+      changes.push({ route, placement, context, note, branch, display, journal });
     }
   }
   // A source with alternative traditions can give each branch the same
   // schedule. Render matching lines once while retaining each distinct
   // occurrence within the branch, each search and each source reading.
   const counts = new Map<string, Map<string, number>>();
-  const lines = changes.filter(({ route, branch, note, placement, variant }) => {
-    if (!branch || !route.evidence || route.outcome.spell_search) return true;
-    const key = JSON.stringify([route.evidence, route.level, placement, note, variant]);
+  const lines = changes.filter(({ branch, display }) => {
+    const key = display?.alternative;
+    if (!branch || !key) return true;
     const seen = counts.get(key) ?? new Map<string, number>();
     const n = seen.get(branch) ?? 0;
     const keep = !Array.from(seen.values()).some((count) => count > n);
@@ -264,15 +208,9 @@ function matchesOffers(schedules: Map<string, Milestone[]>, offers: readonly Off
 function scheduleRows(changes: Change[]) {
   const schedules = new Map<string, Milestone[]>();
   const rows = new Map<string, Milestone[]>();
-  for (const { route, placement, context, journal } of changes) {
+  for (const { route, placement, display } of changes) {
     if (placement.kind !== "slot_schedule") continue;
-    const key = JSON.stringify([
-      context,
-      journal,
-      placement.column,
-      placement.terms,
-      route.evidence ? undefined : route.id,
-    ]);
+    const key = display?.schedule ?? route.id;
     let group = schedules.get(key);
     if (!group) {
       group = [];
@@ -306,11 +244,11 @@ function SpellChanges({
     ...changes.filter(({ placement }) => placement.kind === "selection_term"),
     ...changes.filter(({ placement }) => placement.kind !== "selection_term"),
   ];
-  for (const { route, context } of ordered) {
+  for (const { route, context, display } of ordered) {
     if (route.evidence && !readings.has(context)) readings.set(context, route.id);
     const action = route.outcome.spell_search;
-    if (action) {
-      const key = JSON.stringify(action);
+    const key = display?.search;
+    if (action && key) {
       if (searches.has(key)) shared.add(key);
       searches.set(key, action);
     }
@@ -333,7 +271,7 @@ function SpellChanges({
             <SpellListBrowse action={searches.get(key)} />
           </p>
         ))}
-      {visible.map(({ route, placement, note, journal }) => {
+      {visible.map(({ route, placement, note, journal, display }) => {
         const reading = route.evidence && read.has(route.id) && (
           <>
             {journal && <span className="spell-key">{journal} </span>}
@@ -423,7 +361,7 @@ function SpellChanges({
             ) : (
               note
             )}
-            {search && !shared.has(JSON.stringify(search)) && (
+            {search && !shared.has(display?.search ?? "") && (
               <>
                 {" "}
                 <SpellListBrowse action={search}>

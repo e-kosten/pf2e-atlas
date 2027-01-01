@@ -129,9 +129,6 @@ export function useLinkConditionEditing(
             workspace.filterDiscoveryContext?.kind === "saved_list"
               ? workspace.filterDiscoveryContext.list_ref
               : null,
-          spell_offer:
-            workspace.resultRequest?.spell_offer ??
-            workspace.filterDiscoveryContext?.spell_offer,
           connection_scope: workspace.resultRequest?.connection_scope ?? null,
         },
         afterClose: () => {

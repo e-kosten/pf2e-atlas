@@ -47,7 +47,6 @@ impl Terms {
                     rule.pool == SpellPool::Common,
                 )
             }
-            Benefit::RepertoireCantrips { count } => (0, Change::Repertoire, count, false),
             _ => return Err(invalid()),
         };
         Ok(Self {
@@ -211,7 +210,7 @@ impl Visit<'_> {
             return Err(invalid());
         }
         if terms.printed {
-            let ranks = spell_search::printed_ranks(reader, self.domain())?;
+            let ranks = spell_paths::printed_ranks(reader, self.domain())?;
             self.qualified = Some(
                 self.domain()
                     .iter()
@@ -295,7 +294,7 @@ fn project(
         .filter(|o| o.terms.printed)
         .flat_map(|o| o.offer.members.iter().cloned())
         .collect();
-    let printed = spell_search::printed_ranks(reader, &keys)?;
+    let printed = spell_paths::printed_ranks(reader, &keys)?;
     let mut changes = vec![];
     let mut groups: Vec<Vec<Occasion<'_>>> = vec![];
     let mut index = BTreeMap::new();
@@ -326,7 +325,7 @@ fn project(
                 .cloned()
         })
         .collect();
-    let paths = spell_search::onward(reader, &keys, &changes)?;
+    let paths = spell_paths::onward(reader, &keys, &changes)?;
     let mut rows = vec![];
     for mut group in groups {
         let summary = providers
@@ -399,10 +398,17 @@ fn project(
             details.push(spells::filter_note(members.len(), domain.len()));
         }
         let mut filters = route.spells;
+        let local_name = filters.contains_key("spell_name");
+        if filters.contains_key("spell_name") {
+            filters.clear();
+        }
         if terms.printed {
             filters.insert("spell_rank".into(), terms.rank.to_string());
         }
         spell.browse = spells::search_action(key, offer, &filters);
+        if local_name && let Some(action) = &mut spell.browse {
+            action.label = "Search all candidates".into();
+        }
         let PoolKey::Spells(tradition) = key else {
             return Err(invalid());
         };
@@ -488,7 +494,7 @@ fn project(
             Benefit::Rule {
                 rule: SpellRule {
                     change: Change::Innate,
-                    limit: SpellLimit::AtWill,
+                    limit: SpellLimit::AtWill | SpellLimit::AtWillDamage { .. },
                     ..
                 }
             }
@@ -500,6 +506,12 @@ fn project(
             && let Benefit::Rule { rule } = spell.source.effect
         {
             let restriction = match rule.limit {
+                SpellLimit::AtWillDamage { deals_damage: true } => {
+                    Some("The cantrip must deal damage.".to_owned())
+                }
+                SpellLimit::AtWillDamage {
+                    deals_damage: false,
+                } => Some("The cantrip can’t deal damage or cause other direct harm.".to_owned()),
                 SpellLimit::SpellAttack => {
                     Some("The cantrip must require a spell attack roll.".to_owned())
                 }
@@ -559,7 +571,7 @@ fn project(
         });
         link.step = Some(step);
         let mut provider = graph::record_node(reader, summary);
-        provider.visit_scope = route.inputs.spell_scope(&offer.provider)?;
+        provider.visit_scope = route.inputs.spell_scope(reader, &offer.provider)?;
         rows.push(ProgressionChoiceSourceView {
             provider,
             choice: link,
