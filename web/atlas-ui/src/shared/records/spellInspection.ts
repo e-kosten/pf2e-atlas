@@ -1,5 +1,12 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
+import {
+  createContext,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import type {
   ClassCastingView,
   ProgressionLinkView as Link,
@@ -48,25 +55,20 @@ export function atLevel(
 export function useSpellInspection<T = Inspection>(identity: string) {
   const visit = useContext(SpellVisit);
   const client = useQueryClient();
-  const key = visit ? [...visit, identity] : ["no-spell-visit", identity];
-  const { data } = useQuery({
-    ...(visit ? progressionVisitQueryOptions : {}),
-    queryKey: key,
-    queryFn: (): T | null => null,
-    enabled: false,
-  });
+  const cache = client.getQueryCache();
+  const key = visit && [...visit, identity];
+  // Read the bookmark synchronously so that the level and its Search link
+  // change on the same paint as the click.
+  const saved = useSyncExternalStore(cache.subscribe, () =>
+    key ? client.getQueryData<T>(key) : undefined,
+  );
   const [local, setLocal] = useState<{ identity: string; value: T }>();
-  const id = JSON.stringify(key);
-  const value = visit
-    ? (data ?? undefined)
-    : local?.identity === id
-      ? local.value
-      : undefined;
   return [
-    value,
+    key ? saved : local?.identity === identity ? local.value : undefined,
     (next: T) => {
-      if (visit) client.setQueryData(key, next);
-      else setLocal({ identity: id, value: next });
+      if (!key) return setLocal({ identity, value: next });
+      cache.build(client, { ...progressionVisitQueryOptions, queryKey: key });
+      client.setQueryData(key, next);
     },
   ] as const;
 }

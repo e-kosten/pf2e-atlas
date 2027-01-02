@@ -1356,7 +1356,30 @@ for (const host of ["standalone", "embedded"]) {
       const row = page
         .getByRole("button", { name: "Inspect level 5", exact: true })
         .first();
-      await row.click();
+      const link = page
+        .getByRole("group", { name: "Spell details" })
+        .getByRole("link", { name: /Search [\d,]+ spells/ })
+        .first();
+      await link.waitFor();
+      const before = await link.getAttribute("href");
+      const firstPaint = await row.evaluate((button) => {
+        button.click();
+        return new Promise((resolve) =>
+          requestAnimationFrame(() =>
+            resolve({
+              selected: button.getAttribute("aria-pressed"),
+              href: document
+                .querySelector('[aria-label="Spell details"] a[href*="filter="]')
+                ?.getAttribute("href"),
+            }),
+          ),
+        );
+      });
+      await expect(link).not.toHaveAttribute("href", before!);
+      expect(firstPaint).toEqual({
+        selected: "true",
+        href: await link.getAttribute("href"),
+      });
       await expect(action).toHaveCount(1);
       await expect(
         page.getByText(/On a successful check, you can add an arcane spell/),
