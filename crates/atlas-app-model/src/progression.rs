@@ -1110,6 +1110,8 @@ pub struct ProgressionGraphLinkView {
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub contribution: Option<ProgressionContributionView>,
     pub neighbor: ProgressionSubjectView,
+    // OpenApiComponents registers this subtree once for all graph responses.
+    #[cfg_attr(feature = "openapi", schema(no_recursion))]
     pub route: ProgressionPathAccessView,
 }
 
