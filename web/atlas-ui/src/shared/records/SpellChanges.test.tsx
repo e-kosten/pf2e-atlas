@@ -36,7 +36,7 @@ function effect(
         spell_address: address,
         spell_input: input ? { label: "Prior choice" } : undefined,
         presentation: {
-          spell_display: { context, alternative },
+          spell_display: { reading: context, alternative },
           spell_placement: { kind: address === "slot" ? "capacity" : "acquisition" },
         },
         effect: {

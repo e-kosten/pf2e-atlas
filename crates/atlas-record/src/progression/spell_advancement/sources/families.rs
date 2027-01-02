@@ -397,7 +397,7 @@ pub(super) fn read(rules: &RuleInputs<'_>, hash: &str) -> Result<Option<SourceRu
     }
     if tag == "witch-lesson" {
         let (_, html) = rules.declaration_text().ok_or_else(error)?;
-        let roles = lesson_roles(&html).ok_or_else(error)?;
+        let roles = lesson_roles(html).ok_or_else(error)?;
         return Ok(Some(SourceRule {
             kind,
             source_hash: hash.into(),

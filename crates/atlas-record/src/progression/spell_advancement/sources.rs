@@ -87,10 +87,13 @@ pub(in crate::progression) struct SourceRule {
     pub(super) order_explorer: Option<RecordKey>,
     pub(super) exclude_from: Option<RecordKey>,
     pub(super) adapted_from: Option<RecordKey>,
+    pub(super) choice_from: Option<RecordKey>,
     pub(super) innate_from: Option<RecordKey>,
     other_ancestry_feat: Option<String>,
     #[serde(default)]
     pub(super) different_tradition_on_repeat: bool,
+    #[serde(skip)]
+    pub(super) benefit_dependency: Option<super::SpellDependency>,
     #[serde(skip)]
     pub(super) innate_sources: BTreeMap<RecordKey, Vec<SpellTradition>>,
     pub(super) roster_source: Option<RecordKey>,
@@ -212,6 +215,7 @@ pub(super) struct Supplement {
     pub level: Option<u8>,
     pub change: Change,
     pub trigger: Option<Trigger>,
+    pub trained: Option<String>,
     pub enhancement: Option<String>,
     pub member: Option<std::num::NonZeroUsize>,
     pub duration: Option<SpellDuration>,
@@ -491,6 +495,56 @@ impl SourceRule {
                 }),
         }
     }
+    pub(super) fn event_condition(
+        &self,
+        event: &Supplement,
+        terms: SpellRule,
+    ) -> Option<ActivationCondition> {
+        use ActivationCondition as When;
+        let mut tests = self.condition(terms.limit).into_iter().collect::<Vec<_>>();
+        if let Some(flag) = &event.enhancement {
+            tests.push(When::Test(GuardTest::Option {
+                family: GrantOption::Enhancement,
+                value: crate::source_record::foundry_slug(&self.name),
+                producer: None,
+                label_token: Some(flag.clone()),
+            }));
+        }
+        if let Some(name) = &event.trained {
+            tests.push(When::Test(GuardTest::PriorRank {
+                subject: atlas_domain::ProficiencySubject::Skill { name: name.clone() },
+                comparison: atlas_domain::GrantComparison::AtLeast,
+                rank: atlas_domain::ProficiencyState::Ranked(
+                    atlas_domain::ProficiencyRank::Trained,
+                ),
+            }));
+        }
+        if let Some(source) = &self.choice_from {
+            if terms.change == Change::LearnPermission {
+                tests.push(guard(
+                    GrantOption::Feat,
+                    &crate::source_record::foundry_slug(&self.names[source]),
+                ));
+            } else {
+                tests.push(When::Test(GuardTest::PriorSelection {
+                    providers: vec![source.to_string()],
+                    flag: "spell-choice".into(),
+                    value: if terms.learned_rank == Rank::Cantrip {
+                        "a-cantrip"
+                    } else {
+                        "a-daily-spell"
+                    }
+                    .into(),
+                }));
+            }
+        }
+        if tests.len() > 1 {
+            Some(When::All(tests))
+        } else {
+            tests.pop()
+        }
+    }
+
     pub(super) fn condition(&self, limit: Limit) -> Option<ActivationCondition> {
         let mut tests = vec![];
         if let Some(provider) = &self.innate_from

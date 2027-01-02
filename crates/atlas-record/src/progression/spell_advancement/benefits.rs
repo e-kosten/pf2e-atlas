@@ -82,11 +82,14 @@ impl Benefits<'_> {
         }
         let spell_stage = stage.clone();
         let mut grant = schedule(self.provider, vec![(Advancement::Spell(stage), None)]);
-        grant.steps[0].condition = condition;
+        use atlas_domain::ActivationCondition as When;
+        let mut conditions = condition.into_iter().collect::<Vec<_>>();
         if self.source.alternatives
             && let Some(t) = tradition
         {
-            let branch = if self.source.innate_sources.is_empty() {
+            let branch = if self.source.innate_sources.is_empty()
+                || (self.source.different_tradition_on_repeat && self.source.innate_from.is_none())
+            {
                 atlas_domain::ActivationCondition::Test(atlas_domain::GuardTest::Capability {
                     test: atlas_domain::CapabilityGuard::Restriction {
                         text: format!("If this selection uses the {} tradition.", t.as_str()),
@@ -101,19 +104,11 @@ impl Benefits<'_> {
                         .filter(|(_, lists)| lists.contains(&t))
                         .map(|(provider, _)| provider.to_string())
                         .collect(),
-                    flag: if self.source.different_tradition_on_repeat {
-                        "distinct-innate-tradition"
-                    } else {
-                        "innate-tradition"
-                    }
-                    .into(),
+                    flag: "innate-tradition".into(),
                     value: t.as_str().into(),
                 })
             };
-            grant.steps[0].condition = Some(match grant.steps[0].condition.take() {
-                None => branch,
-                Some(base) => atlas_domain::ActivationCondition::All(vec![base, branch]),
-            });
+            conditions.push(branch);
         }
         if let Some(selector) = selector
             && let Some(tradition) = tradition
@@ -125,12 +120,13 @@ impl Benefits<'_> {
                         tradition,
                     },
                 });
-            let condition = &mut grant.steps[0].condition;
-            *condition = Some(match condition.take() {
-                Some(class) => atlas_domain::ActivationCondition::All(vec![class, guard]),
-                None => guard,
-            });
+            conditions.push(guard);
         }
+        grant.steps[0].condition = if conditions.len() > 1 {
+            Some(When::All(conditions))
+        } else {
+            conditions.pop()
+        };
         if selector == Some(atlas_domain::ClassTraditionSource::Eidolon)
             && tradition == Some(SpellTradition::Primal)
             && terms.is_list_pick()
@@ -208,8 +204,9 @@ impl Benefits<'_> {
         }
         for event in &src.effects {
             let terms = event.terms(src.origin());
-            if terms.limit == Limit::SameAlternateTradition
-                && terms.change == Change::LearnPermission
+            if (terms.limit == Limit::SameAlternateTradition
+                && terms.change == Change::LearnPermission)
+                || (src.alternatives && terms.is_list_pick() && terms.tradition().is_none())
             {
                 use SpellTradition::*;
                 for tradition in [Arcane, Divine, Occult, Primal] {
@@ -224,29 +221,14 @@ impl Benefits<'_> {
                 }
                 continue;
             }
-            if let Some(flag) = &event.enhancement {
-                use atlas_domain::ActivationCondition as When;
-                let enhancement = When::Test(atlas_domain::GuardTest::Option {
-                    family: atlas_domain::GrantOption::Enhancement,
-                    value: crate::source_record::foundry_slug(&src.name),
-                    producer: None,
-                    label_token: Some(flag.clone()),
-                });
-                let condition = match src.condition(terms.limit) {
-                    Some(base) => When::All(vec![base, enhancement]),
-                    None => enhancement,
-                };
-                self.qualified(
-                    event.level,
-                    terms,
-                    event.text.clone(),
-                    Some(condition),
-                    src.selector,
-                    event.member.map(|n| src.spells[n.get() - 1].clone()),
-                );
-            } else {
-                self.add(event.level, terms, event.text.clone());
-            }
+            self.qualified(
+                event.level,
+                terms,
+                event.text.clone(),
+                src.event_condition(event, terms),
+                src.selector,
+                event.member.map(|n| src.spells[n.get() - 1].clone()),
+            );
         }
         match src.kind {
             Path | Benefit => {}

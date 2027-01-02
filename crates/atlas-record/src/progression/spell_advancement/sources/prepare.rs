@@ -314,6 +314,7 @@ impl Evidence {
                 .parent
                 .iter()
                 .chain(&row.innate_from)
+                .chain(&row.choice_from)
                 .chain(row.indirect.values().flatten())
             {
                 row.names.insert(
@@ -497,7 +498,7 @@ pub(super) fn reviews() -> Result<BTreeMap<RecordKey, SourceRule>, String> {
         );
     }
     for row in rows.values_mut() {
-        row.benefit_dependency()?;
+        row.benefit_dependency = row.benefit_dependency()?;
         use SpellTradition::*;
         let (class, tradition, mode) = match row.kind {
             Kind::Muse => ("Bard", Occult, CastingMode::Repertoire),

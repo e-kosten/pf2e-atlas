@@ -905,8 +905,8 @@ pub struct ProgressionOutcomePresentation {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpellDisplay {
-    /// Same reading destination and qualifications within this visit.
-    pub context: String,
+    /// Identical reader destination, independent of the terms of the award.
+    pub reading: String,
     /// Equivalent across alternative traditions only. Repeated effects within
     /// one tradition remain separate occurrences.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -914,7 +914,7 @@ pub struct SpellDisplay {
     pub alternative: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub schedule: Option<String>,
+    pub group: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub search: Option<String>,

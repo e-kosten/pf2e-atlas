@@ -122,7 +122,6 @@ impl Inputs {
         let owner = &offer.provider;
         if let Some(spell) = &offer.spell {
             if self.decision.is_some()
-                || self.answers.values().any(|v| v.len() != 1)
                 || inputs::learning::spell_answers(reader, owner, &self.answers)? != self.answers
                 || !inputs::learning::permits_spell(
                     reader,

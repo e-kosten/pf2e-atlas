@@ -238,7 +238,7 @@ impl Visit<'_> {
     }
     pub(super) fn spell_summary(&self) -> String {
         let omitted = if self.route.spells.contains_key(NAME) {
-            "the name filter, pick count and source conditions"
+            "all local spell filters, pick count and source conditions"
         } else {
             "the pick count and source conditions"
         };

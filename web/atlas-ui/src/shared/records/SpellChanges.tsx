@@ -14,7 +14,6 @@ type Route = Extract<Connection["route"], { kind: "effect" }>;
 type Change = {
   route: Route;
   placement: SpellPlacement;
-  context: string;
   note: string;
   branch?: string;
   display?: NonNullable<Route["outcome"]["presentation"]["spell_display"]>;
@@ -85,7 +84,6 @@ export function spellChanges(
     if (placement.kind === "reference_only" || represented?.has(route.id)) continue;
     const stage = route.outcome.effect.value.value;
     const display = complete ? spell_display : undefined;
-    const context = display?.context ?? route.id;
     const branch = display?.alternative ? (stage.tradition ?? undefined) : undefined;
     const journal = stage.journal?.heading;
     const note =
@@ -99,14 +97,15 @@ export function spellChanges(
       placement.kind === "replacement" &&
       prior?.placement.kind === "replacement" &&
       route.evidence &&
-      prior.context === context &&
+      display?.group &&
+      prior.display?.group === display.group &&
       prior.route.level === route.level &&
       !route.outcome.spell_search &&
       !prior.route.outcome.spell_search
     ) {
       prior.note += " " + note;
     } else {
-      changes.push({ route, placement, context, note, branch, display, journal });
+      changes.push({ route, placement, note, branch, display, journal });
     }
   }
   // A source with alternative traditions can give each branch the same
@@ -207,7 +206,7 @@ function scheduleRows(changes: Change[]) {
   const rows = new Map<string, Milestone[]>();
   for (const { route, placement, display } of changes) {
     if (placement.kind !== "slot_schedule") continue;
-    const key = display?.schedule ?? route.id;
+    const key = display?.group ?? route.id;
     let group = schedules.get(key);
     if (!group) {
       group = [];
@@ -241,8 +240,10 @@ function SpellChanges({
     ...changes.filter(({ placement }) => placement.kind === "selection_term"),
     ...changes.filter(({ placement }) => placement.kind !== "selection_term"),
   ];
-  for (const { route, context, display } of ordered) {
-    if (route.evidence && !readings.has(context)) readings.set(context, route.id);
+  for (const { route, display } of ordered) {
+    const destination = display?.reading ?? route.id;
+    if (route.evidence && !readings.has(destination))
+      readings.set(destination, route.id);
     const action = route.outcome.spell_search;
     const key = display?.search;
     if (action && key) {

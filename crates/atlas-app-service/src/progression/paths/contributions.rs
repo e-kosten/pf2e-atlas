@@ -227,6 +227,7 @@ pub(in crate::progression) struct Contributions {
     excluded_receipts: Vec<Receipt>,
     excluded_spells: BTreeSet<RecordKey>,
     pub(super) tradition: Option<atlas_domain::SpellTradition>,
+    pub(super) spell_lists: Option<Vec<atlas_domain::SpellTradition>>,
     pub(super) mode: Option<atlas_domain::CastingMode>,
     pub(super) spell_input: Option<ProgressionSpellInputView>,
     pub(in crate::progression) prior_spell_terms: Option<String>,
@@ -349,6 +350,11 @@ impl Contributions {
                     self.tradition
                         .zip(spell.tradition)
                         .is_none_or(|(a, b)| a == b)
+                        && self
+                            .spell_lists
+                            .as_ref()
+                            .zip(spell.tradition)
+                            .is_none_or(|(lists, t)| lists.contains(&t))
                         && self.mode.zip(spell.mode).is_none_or(|(a, b)| a == b)
                 }
                 _ => true,

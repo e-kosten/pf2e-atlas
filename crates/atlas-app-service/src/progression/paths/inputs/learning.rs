@@ -7,6 +7,7 @@ use atlas_record::progression::SpellDependency;
 pub(super) const TRADITION: &str = "eidolon-tradition";
 const SCHOOL: &str = "chosen-sin";
 const EARLIER_FEAT: &str = "earlier-innate-feat";
+const BASE_LISTS: &str = "base-innate-traditions";
 const INNATE_LIST: &str = "innate-tradition";
 const PREVIOUS_LIST: &str = "previous-innate-tradition";
 const MODE: &str = "spellcasting-mode";
@@ -41,13 +42,20 @@ pub(in crate::progression::paths) fn spell_answers(
         | SpellDependency::InnateTradition { .. }),
     ) = reader.catalog.spell_dependency(owner)
     else {
-        return Ok(eidolon::consumed(reader, owner, answers));
+        let selected = eidolon::consumed(reader, owner, answers);
+        if selected.values().any(|v| v.len() != 1) {
+            return Err(invalid());
+        }
+        return Ok(selected);
     };
     let selected: Answers = answers
         .iter()
         .filter(|(k, _)| {
             if matches!(dependency, SpellDependency::InnateTradition { .. }) {
-                matches!(k.as_str(), EARLIER_FEAT | INNATE_LIST | PREVIOUS_LIST)
+                matches!(
+                    k.as_str(),
+                    EARLIER_FEAT | INNATE_LIST | PREVIOUS_LIST | BASE_LISTS
+                )
             } else {
                 matches!(k.as_str(), MODE | CLASS_LIST | ALTERNATE | CANTRIP)
             }
@@ -70,27 +78,43 @@ pub(in crate::progression::paths) fn permits_spell(
     let atlas_domain::Advancement::Spell(stage) = spell else {
         return eidolon::binding(reader, answers).is_some_and(|b| b.permits(spell));
     };
-    let Some(list) = stage.tradition.map(|t| t.as_str()) else {
-        return true;
-    };
-    match reader.catalog.spell_dependency(owner) {
-        Some(SpellDependency::InnateTradition { sources, .. }) => {
-            return answer(answers, INNATE_LIST).is_none_or(|v| v == list)
-                && answer(answers, PREVIOUS_LIST) != Some(list)
+    if let Some(dependency) = reader.catalog.spell_dependency(owner)
+        && let Some(list) = stage.tradition
+        && let Some(allowed) = allowed_tradition(dependency, answers, list)
+    {
+        return allowed;
+    }
+    eidolon::binding(reader, answers).is_some_and(|b| b.permits(spell))
+}
+
+// The same constraints govern pool offers and individual effects, even
+// when only part of the earlier choice is known.
+fn allowed_tradition(
+    dependency: &SpellDependency,
+    answers: &Answers,
+    list: SpellTradition,
+) -> Option<bool> {
+    let name = list.as_str();
+    Some(match dependency {
+        SpellDependency::InnateTradition { sources, .. } => {
+            answer(answers, INNATE_LIST).is_none_or(|v| v == name)
+                && answer(answers, PREVIOUS_LIST) != Some(name)
+                && answers
+                    .get(BASE_LISTS)
+                    .is_none_or(|lists| lists.iter().any(|v| v == name))
                 && answer(answers, EARLIER_FEAT).is_none_or(|k| {
                     RecordKey::parse(k)
                         .ok()
                         .and_then(|key| sources.get(&key))
-                        .is_some_and(|ts| ts.iter().any(|t| t.as_str() == list))
-                });
+                        .is_some_and(|ts| ts.contains(&list))
+                })
         }
-        Some(SpellDependency::SameAlternateTradition(_)) => {
-            return answer(answers, ALTERNATE).is_none_or(|v| v == list)
-                && answer(answers, CLASS_LIST) != Some(list);
+        SpellDependency::SameAlternateTradition(_) => {
+            answer(answers, ALTERNATE).is_none_or(|v| v == name)
+                && answer(answers, CLASS_LIST) != Some(name)
         }
-        _ => {}
-    }
-    eidolon::binding(reader, answers).is_some_and(|b| b.permits(spell))
+        _ => return None,
+    })
 }
 pub(super) fn questions(
     reader: &ChoiceProjection<'_>,
@@ -102,9 +126,24 @@ pub(super) fn questions(
         SpellDependency::InnateTradition {
             sources,
             different_on_repeat,
+            requires_base,
         } => {
             if *different_on_repeat {
                 let lists = sources.values().next().ok_or_else(invalid)?;
+                if *requires_base {
+                    let mut base = tradition_question(
+                        BASE_LISTS,
+                        "Traditions granted by the earlier feat",
+                        lists,
+                        None,
+                    );
+                    base.limit = lists.len();
+                    out.push(base);
+                    // A second selection needs two eligible base traditions.
+                    if answers.get(BASE_LISTS).is_none_or(|a| a.len() < 2) {
+                        return Ok(());
+                    }
+                }
                 out.push(tradition_question(
                     PREVIOUS_LIST,
                     "Tradition already taken (if repeating)",
@@ -212,24 +251,19 @@ pub(super) fn restrict(
             .into_iter()
             .find(|t| answer(answers, name) == Some(t.as_str()))
     };
+    use SpellTradition::*;
+    if matches!(
+        dependency,
+        SpellDependency::InnateTradition { .. } | SpellDependency::SameAlternateTradition(_)
+    ) {
+        result.contributions.spell_lists = Some(
+            [Arcane, Divine, Occult, Primal]
+                .into_iter()
+                .filter(|&t| allowed_tradition(dependency, answers, t) == Some(true))
+                .collect(),
+        );
+    }
     match dependency {
-        SpellDependency::InnateTradition {
-            sources,
-            different_on_repeat,
-        } => {
-            result.contributions.tradition = selected_tradition(INNATE_LIST).or_else(|| {
-                let lists = if *different_on_repeat {
-                    sources.values().next()?
-                } else {
-                    sources.get(&selected_key(EARLIER_FEAT)?)?
-                };
-                let mut eligible = lists
-                    .iter()
-                    .filter(|t| Some(t.as_str()) != answer(answers, PREVIOUS_LIST));
-                let first = eligible.next()?;
-                eligible.next().is_none().then_some(*first)
-            });
-        }
         SpellDependency::ExcludeEarlier { .. } => {
             if let Some(previous) = selected_key("focus-spell") {
                 result.excluded.insert(previous.clone());
@@ -253,9 +287,6 @@ pub(super) fn restrict(
                 .copied();
         }
         SpellDependency::OtherTradition | SpellDependency::SameAlternateTradition(_) => {
-            if matches!(dependency, SpellDependency::SameAlternateTradition(_)) {
-                result.contributions.tradition = selected_tradition(ALTERNATE);
-            }
             if let (Some(spell), Some(from), Some(cast_as)) = (
                 selected_key(CANTRIP),
                 selected_tradition(ALTERNATE),

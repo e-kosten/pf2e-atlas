@@ -24,6 +24,7 @@ pub enum SpellDependency {
     InnateTradition {
         sources: std::collections::BTreeMap<RecordKey, Vec<atlas_domain::SpellTradition>>,
         different_on_repeat: bool,
+        requires_base: bool,
     },
     AncestryInnate,
     Preparation {
@@ -108,6 +109,7 @@ impl super::SpellAdvancementPreparation {
             return Some(SpellDependency::InnateTradition {
                 sources: row.innate_sources.clone(),
                 different_on_repeat: row.different_tradition_on_repeat,
+                requires_base: row.innate_from.is_some(),
             });
         }
         if let Some(source) = &row.exclude_from {
@@ -126,9 +128,7 @@ impl super::SpellAdvancementPreparation {
             Kind::TraditionChoice => Some(SpellDependency::TraditionChoice(
                 row.tradition_options.clone(),
             )),
-            Kind::Benefit => row
-                .benefit_dependency()
-                .expect("checked during preparation"),
+            Kind::Benefit => row.benefit_dependency.clone(),
             Kind::Domain => {
                 let rows = &self.evidence.domains;
                 let eligible = || {

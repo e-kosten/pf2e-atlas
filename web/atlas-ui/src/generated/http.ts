@@ -1424,6 +1424,7 @@ export const SpellItemUse = {
   held: 'held',
   wielded: 'wielded',
   resonant: 'resonant',
+  wayfinder: 'wayfinder',
   orbiting: 'orbiting',
   playing_instrument: 'playing_instrument',
   consultation: 'consultation',
@@ -1498,6 +1499,10 @@ export type SpellLimit = {
   kind: 'optional_effects';
   /** @minimum 0 */
   rank: number;
+} | {
+  kind: 'cannot_retain';
+} | {
+  kind: 'retain_same_tradition';
 } | {
   kind: 'selected_spells';
 } | {
@@ -1899,6 +1904,8 @@ export type SpellPool = {
   kind: 'known';
 } | {
   kind: 'spellbook';
+} | {
+  kind: 'spellbook_or_repertoire';
 } | {
   kind: 'contract_folio';
 } | {
@@ -9078,9 +9085,9 @@ export interface SpellDisplay {
      * one tradition remain separate occurrences.
      */
   alternative?: string;
-  /** Same reading destination and qualifications within this visit. */
-  context: string;
-  schedule?: string;
+  group?: string;
+  /** Identical reader destination, independent of the terms of the award. */
+  reading: string;
   search?: string;
 }
 

@@ -1085,7 +1085,7 @@ at_provider_level = true
 source_hash = "b8052d836cd92ed27034d559400de39600d04350b39485bfc7fed953d78bd9aa"
 kind = "benefit"
 effects = [
-    { change = { kind = "swap" }, text = "During daily preparations, swap one spell of rank 9 or lower for another of the same rank. Exclude bloodline grants.", listed_rank = { kind = "through", maximum = 9 }, learned_rank = { kind = "same_as_replaced" }, trigger = { kind = "daily_preparations" }, pool = { kind = "known" }, amount = { kind = "replace", count = 1 }, limit = { kind = "protected_repertoire", origin = "bloodline" } },
+    { change = { kind = "swap" }, text = "During daily preparations, swap one spell of rank 9 or lower for another of the same rank. Exclude bloodline grants.", listed_rank = { kind = "through", maximum = 9 }, learned_rank = { kind = "same_as_replaced" }, trigger = { kind = "daily_preparations" }, duration = { kind = "lasting" }, pool = { kind = "known" }, amount = { kind = "replace", count = 1 }, limit = { kind = "protected_repertoire", origin = "bloodline" } },
 ]
 at_provider_level = true
 
@@ -2413,8 +2413,9 @@ at_provider_level = true
 ["feats-srd:yaxf1Tpk5iwPCSpW"] # Eclectic Polymath
 source_hash = "da63eec1d4c92bf7be02c2b2ea7c6976291b53739d168e00c5c119f1fb2424fd"
 kind = "benefit"
+choice_from = "feats-srd:4HZTLPKPteEFsa7n"
 effects = [
-    { change = { kind = "swap" }, text = "Keep the spell from Esoteric Polymath by losing another repertoire spell of that rank at your next preparations.", learned_rank = { kind = "same_as_replaced" }, trigger = { kind = "daily_preparations" }, pool = { kind = "known" }, amount = { kind = "replace", count = 1 }, limit = { kind = "prior_selection" } },
+    { change = { kind = "swap" }, text = "Keep the temporary occult spell from Esoteric Polymath by losing another repertoire spell of that rank at your next preparations.", learned_rank = { kind = "same_as_replaced" }, trigger = { kind = "daily_preparations" }, duration = { kind = "lasting" }, pool = { kind = "known" }, amount = { kind = "replace", count = 1 }, limit = { kind = "retain_same_tradition" } },
 ]
 at_provider_level = true
 
@@ -2677,8 +2678,7 @@ source_hash = "45aec509a08cd7a06ab31618f90007359cf36b58242ee477b5e50796369393c1"
 kind = "benefit"
 effects = [
     { change = { kind = "book" }, text = "Copy your entire repertoire to an occult spellbook. Learn additional spells through Occultism.", pool = { kind = "known" } },
-    { change = { kind = "signature" }, text = "Choose one spell from your occult book. If the spell is already in your repertoire, it becomes a signature spell for the day.", trigger = { kind = "daily_preparations" }, amount = { kind = "add", count = 1 }, limit = { kind = "known_version" } },
-    { change = { kind = "repertoire" }, text = "Choose one spell from your occult book. Otherwise add it to your repertoire until your next daily preparations.", trigger = { kind = "daily_preparations" }, amount = { kind = "add", count = 1 }, limit = { kind = "missing_version" } },
+    { change = { kind = "repertoire" }, text = "Choose one spell from your occult book each day. Treat it as a signature spell if you already know it. Otherwise add it to your repertoire until your next preparations.", origin = { kind = "class", tradition = "occult" }, trigger = { kind = "daily_preparations" }, pool = { kind = "spellbook" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "signature_if_known" } },
 ]
 
 ["feats-srd:YtfmSKoUFjnqEH0T"] # Esoteric Spellcasting
@@ -3826,11 +3826,12 @@ role = { kind = "once_per_day_each" }
 ["feats-srd:L5n4PvQYhpl2WM9e"] # Impossible Polymath
 source_hash = "3b36d79f182a688e6905f2c583338876b91848d15339b9bed8dba15744b960ff"
 kind = "benefit"
+choice_from = "feats-srd:4HZTLPKPteEFsa7n"
 effects = [
-    { change = { kind = "learn_permission" }, text = "If trained in Arcana, add arcane spells to your Esoteric Polymath book.", origin = { kind = "granted", tradition = "arcane" }, pool = { kind = "chosen_source" }, amount = { kind = "permission" } },
-    { change = { kind = "learn_permission" }, text = "If trained in Religion, add divine spells to your Esoteric Polymath book.", origin = { kind = "granted", tradition = "divine" }, pool = { kind = "chosen_source" }, amount = { kind = "permission" } },
-    { change = { kind = "learn_permission" }, text = "If trained in Nature, add primal spells to your Esoteric Polymath book.", origin = { kind = "granted", tradition = "primal" }, pool = { kind = "chosen_source" }, amount = { kind = "permission" } },
-    { change = { kind = "repertoire" }, text = "One daily Esoteric Polymath pick can come from another tradition. Cast it as occult and remove it at your next preparations, even with Eclectic Polymath.", origin = { kind = "class", tradition = "occult" }, trigger = { kind = "daily_preparations" }, duration = { kind = "until_preparation" }, pool = { kind = "known" }, amount = { kind = "within", count = 1 }, limit = { kind = "prior_selection" } },
+    { change = { kind = "learn_permission" }, trained = "Arcana", text = "If trained in Arcana, add arcane spells to your Esoteric Polymath book.", origin = { kind = "granted", tradition = "arcane" }, pool = { kind = "spellbook" }, amount = { kind = "permission" } },
+    { change = { kind = "learn_permission" }, trained = "Religion", text = "If trained in Religion, add divine spells to your Esoteric Polymath book.", origin = { kind = "granted", tradition = "divine" }, pool = { kind = "spellbook" }, amount = { kind = "permission" } },
+    { change = { kind = "learn_permission" }, trained = "Nature", text = "If trained in Nature, add primal spells to your Esoteric Polymath book.", origin = { kind = "granted", tradition = "primal" }, pool = { kind = "spellbook" }, amount = { kind = "permission" } },
+    { change = { kind = "repertoire" }, text = "One daily Esoteric Polymath pick can come from another tradition. Cast it as occult and remove it at your next preparations, even with Eclectic Polymath.", origin = { kind = "class", tradition = "occult" }, trigger = { kind = "daily_preparations" }, duration = { kind = "until_preparation" }, pool = { kind = "spellbook" }, amount = { kind = "within", count = 1 }, limit = { kind = "cannot_retain" } },
 ]
 at_provider_level = true
 
@@ -7369,8 +7370,9 @@ effects = [
 ["feats-srd:vuApM8xHOZs4o6oS"] # Spellmaster Dedication
 source_hash = "c627e6d18303f9b54274a67cd4c5bea83eb02f8b4627d03a7fa06464d93f3645"
 kind = "benefit"
+choice_from = "feats-srd:UyMQ1X8KLSZvm7AT"
 effects = [
-    { change = { kind = "swap" }, text = "If you have Wayfinder Resonance Tinkerer, you may change its chosen cantrip during daily preparations.", trigger = { kind = "daily_preparations" }, learned_rank = { kind = "cantrip" }, pool = { kind = "chosen_source" }, amount = { kind = "replace", count = 1 }, limit = { kind = "prior_selection" } },
+    { change = { kind = "swap" }, text = "If you have Wayfinder Resonance Tinkerer, you may change its chosen cantrip during daily preparations.", trigger = { kind = "daily_preparations" }, learned_rank = { kind = "cantrip" }, duration = { kind = "lasting" }, pool = { kind = "chosen_source" }, amount = { kind = "replace", count = 1 }, limit = { kind = "selected_spells" } },
 ]
 at_provider_level = true
 
@@ -8587,11 +8589,19 @@ effects = [
     { change = { kind = "withdrawal" }, text = "Reduce class cantrips by one.", slot_rank = { kind = "cantrip" }, amount = { kind = "add", count = 1 } },
 ]
 
+["feats-srd:UyMQ1X8KLSZvm7AT"] # Wayfinder Resonance Tinkerer
+source_hash = "fdba776d5fee0835f316fb5b85e7aff68eadf5a54b287028b2612785826b6659"
+kind = "benefit"
+alternatives = true
+effects = [
+    { change = { kind = "casting" }, text = "Choose one cantrip from any tradition. Activate your wayfinder to cast it at will.", learned_rank = { kind = "cantrip" }, cast_rank = { kind = "half_level_up" }, duration = { kind = "item", condition = "wayfinder" }, pool = { kind = "common_or_access" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "at_will" } },
+]
+
 ["feats-srd:pkH4DPmMWcimMov7"] # Westyr's Wayfinder Repository
 source_hash = "dc1160d6b93d87134f831db277e628a2686b0c68c6692c99b6e7b1954e10a26d"
 kind = "benefit"
 effects = [
-    { change = { kind = "casting" }, text = "Store one rank-1 spell from your book or repertoire in your wayfinder during daily preparations.", cast_rank = { kind = "exact", rank = 1 }, trigger = { kind = "daily_preparations" }, duration = { kind = "until_preparation" }, pool = { kind = "known" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "prior_selection" } },
+    { change = { kind = "casting" }, text = "With a wayfinder and a rank-1 slot, store one rank-1 spell from your book or repertoire during daily preparations. Cast it once from the wayfinder before storing another at your next preparations.", cast_rank = { kind = "exact", rank = 1 }, trigger = { kind = "daily_preparations" }, duration = { kind = "item", condition = "wayfinder" }, slot_rank = { kind = "exact", rank = 1 }, pool = { kind = "spellbook_or_repertoire" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "single_use" } },
 ]
 at_provider_level = true
 

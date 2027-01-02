@@ -47,6 +47,7 @@ pub enum SpellItemUse {
     Held,
     Wielded,
     Resonant,
+    Wayfinder,
     Orbiting,
     PlayingInstrument,
     Consultation,
@@ -87,6 +88,7 @@ terms!(SpellPool {
     CommonOrLearnedOrAccess,
     Known,
     Spellbook,
+    SpellbookOrRepertoire,
     ContractFolio,
     Familiar,
     Dirge,
@@ -151,7 +153,7 @@ pub struct SpellUse {
 
 terms!(SpellLimit {
     EffectDuration { minutes:u8 }, OptionalEffects { rank:u8 },
-    SelectedSpells, SameAlternateTradition, NoHeighteningOrSignature,
+    CannotRetain, RetainSameTradition, SelectedSpells, SameAlternateTradition, NoHeighteningOrSignature,
     FocusAccess, OnDeath, CurriculumAccess, ConvertedFocus, TemporaryRepertoire, HeightenedGrant,
     DailyRoll { rolls:u8, sides:u8, face:u8 }, FrequencyChoice { daily:u8 }, TurnReplacement,
     None, InitialSchool, AdvancedSchool, CurriculumSlot, NewCurriculumRank,

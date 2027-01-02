@@ -88,9 +88,10 @@ pub(in crate::progression) fn place(
                 &outcome.spell_input,
                 &link.contribution,
             );
-            let context = key((&source, &link.neighbor.subject, &outcome.condition))?;
-            let schedule = match &placement {
-                Place::SlotSchedule { column, terms, .. } => Some(key((&context, column, terms))?),
+            let context = (&source, &link.neighbor.subject, &outcome.condition);
+            let group = match &placement {
+                Place::Replacement => Some(key(context)?),
+                Place::SlotSchedule { column, terms, .. } => Some(key((context, column, terms))?),
                 _ => None,
             };
             let alternative = if let Some(branch) =
@@ -132,8 +133,8 @@ pub(in crate::progression) fn place(
                 None
             };
             outcome.presentation.spell_display = Some(SpellDisplay {
-                context,
-                schedule,
+                reading: key(evidence)?,
+                group,
                 alternative,
                 search: outcome
                     .spell_search

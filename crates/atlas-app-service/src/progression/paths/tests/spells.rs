@@ -1762,25 +1762,37 @@ fn every_open_spell_filter_matches_its_members_across_pages() {
                 panic!("untyped spell offer")
             };
             let mut cases = vec![(None, offer.members.clone())];
-            let mut ranks = vec![];
             match rule.learned_rank {
-                SpellRank::Through { maximum } if rule.adds_each_level() => ranks.push(maximum),
-                SpellRank::CantripOrFirst => ranks.extend([0, 1]),
+                SpellRank::Through { maximum } if rule.adds_each_level() => {
+                    cases.push((
+                        Some(maximum),
+                        offer
+                            .members
+                            .iter()
+                            .filter(|m| pool.level(m) == Some(maximum))
+                            .cloned()
+                            .collect(),
+                    ));
+                }
+                SpellRank::CantripOrFirst => {
+                    // A cantrip's catalog level is also 1. Intersect with the
+                    // independent tradition list before comparing either slice.
+                    let cantrips = reader.tradition_cantrips(tradition).unwrap();
+                    cases.push((
+                        Some(0),
+                        offer.members.intersection(&cantrips).cloned().collect(),
+                    ));
+                    cases.push((
+                        Some(1),
+                        offer.members.difference(&cantrips).cloned().collect(),
+                    ));
+                }
                 SpellRank::Exact { rank } => cases.push((Some(rank), offer.members.clone())),
                 SpellRank::Cantrip => cases.push((Some(0), offer.members.clone())),
                 SpellRank::Through { maximum } => {
                     cases.push((Some(maximum), offer.members.clone()))
                 }
                 _ => panic!("unknown pick rank"),
-            }
-            for rank in ranks {
-                let members = offer
-                    .members
-                    .iter()
-                    .filter(|m| pool.level(m) == Some(rank))
-                    .cloned()
-                    .collect();
-                cases.push((Some(rank), members));
             }
             for (rank, members) in cases {
                 let action = scoped_search(&key, offer, &Default::default(), rank).unwrap();

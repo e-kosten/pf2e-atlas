@@ -4,6 +4,19 @@ use super::*;
 
 pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), String> {
     for (key, row) in rules.iter() {
+        if let Some(source) = &row.choice_from
+            && !rules.get(source).is_some_and(|prior| {
+                prior.choice_from.is_none()
+                    && prior
+                        .effects
+                        .iter()
+                        .filter(|e| e.terms(prior.origin()).picks().is_some())
+                        .count()
+                        == 1
+            })
+        {
+            return Err(format!("Missing or ambiguous prior spell choice on {key}"));
+        }
         if let Some(source) = &row.adapted_from
             && !rules.get(source).is_some_and(|prior| {
                 prior.effects.iter().any(|e| {
@@ -32,7 +45,9 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
             prior.printed_ranks.clone(),
             prior.benefit_origin,
         );
-        let row = rules.get_mut(&key).unwrap();
+        let row = rules
+            .get_mut(&key)
+            .ok_or_else(|| format!("Missing focus extension {key}"))?;
         if !row.spells.is_empty() || row.kind != Kind::Benefit {
             return Err(format!("Conflicting inherited focus choice on {key}"));
         }

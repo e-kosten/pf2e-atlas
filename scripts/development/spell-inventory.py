@@ -950,7 +950,7 @@ def check_effects(owner, markup, declaration, pools, totals, issues):
     for term in declaration.get("effects", []):
         if term["change"]["kind"] == "unknown":
             continue
-        fields = {k: v for k, v in term.items() if k not in ("level", "text", "enhancement", "member")}
+        fields = {k: v for k, v in term.items() if k not in ("level", "text", "enhancement", "member", "trained")}
         matches = [i for i, g in enumerate(grants)
                    if g.get("level") == term.get("level")
                    and (not term.get("enhancement") or

@@ -613,6 +613,15 @@ fn adaptive_adept_tracks_the_earlier_list_and_clears_a_conflicting_edit() {
     .unwrap();
     let changed = pick(third.visit_scope.as_deref(), "class-tradition", "arcane").unwrap();
     assert!(changed.cleared.iter().any(|s| s == "Ignition"));
+    for partial in [&first, &changed] {
+        assert_eq!(
+            rules(&atlas, owner, partial.visit_scope.as_deref())
+                .iter()
+                .filter(|(change, _)| *change == SpellChange::LearnPermission)
+                .count(),
+            3
+        );
+    }
     let ProgressionResult::Overview(view) = atlas.record(
         owner,
         third.visit_scope.as_deref(),
@@ -650,14 +659,14 @@ fn earlier_innate_tradition_binds_every_rank_and_excludes_repeats() {
     let atlas = Atlas::open();
     for (owner, input, answer, expected, list) in [
         (
-            "feats-srd:cIClNoUqtX2SGWfz",
+            "feats-srd:YtfmSKoUFjnqEH0T",
             "innate-tradition",
             "divine",
             3,
             SpellTradition::Divine,
         ),
         (
-            "feats-srd:cIClNoUqtX2SGWfz",
+            "feats-srd:YtfmSKoUFjnqEH0T",
             "previous-innate-tradition",
             "divine",
             3,
@@ -699,6 +708,77 @@ fn earlier_innate_tradition_binds_every_rank_and_excludes_repeats() {
             .filter_map(|l| l.step.as_ref()?.spell.as_ref()?.source.tradition)
             .collect::<Vec<_>>();
         assert_eq!(lists, vec![list; expected]);
+    }
+    let greater = "feats-srd:cIClNoUqtX2SGWfz";
+    let base = atlas
+        .context(
+            greater,
+            None,
+            Some(("base-innate-traditions", Add, "divine")),
+        )
+        .unwrap();
+    assert!(
+        atlas
+            .context(
+                greater,
+                base.visit_scope.as_deref(),
+                Some(("previous-innate-tradition", Set, "divine"))
+            )
+            .is_err()
+    );
+    let both = atlas
+        .context(
+            greater,
+            base.visit_scope.as_deref(),
+            Some(("base-innate-traditions", Add, "occult")),
+        )
+        .unwrap();
+    let repeated = atlas
+        .context(
+            greater,
+            both.visit_scope.as_deref(),
+            Some(("previous-innate-tradition", Set, "divine")),
+        )
+        .unwrap();
+    for (selection, list) in [
+        (&base, SpellTradition::Divine),
+        (&repeated, SpellTradition::Occult),
+    ] {
+        let ProgressionResult::Overview(view) = atlas.record(
+            greater,
+            selection.visit_scope.as_deref(),
+            ProgressionRead::Overview {
+                include_entry_requirements: true,
+                include_ancestry_evidence: true,
+                include_first_pool: false,
+                include_workspace_header: true,
+            },
+        ) else {
+            panic!()
+        };
+        let offers: Vec<_> = view
+            .choices
+            .iter()
+            .filter(|l| l.step.as_ref().is_some_and(|s| s.spell.is_some()))
+            .collect();
+        assert_eq!(offers.len(), 3);
+        for link in offers {
+            assert_eq!(
+                link.step
+                    .as_ref()
+                    .unwrap()
+                    .spell
+                    .as_ref()
+                    .unwrap()
+                    .source
+                    .tradition,
+                Some(list)
+            );
+            let opened = atlas
+                .edit(link.subject.clone(), link.visit_scope.as_deref(), None)
+                .unwrap();
+            assert_eq!(opened.option_count, link.option_count);
+        }
     }
     let owner = "feats-srd:KgiYiDz1lWoBMRlF";
     assert!(

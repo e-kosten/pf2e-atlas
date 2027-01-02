@@ -33649,11 +33649,11 @@
             "description": "Equivalent across alternative traditions only. Repeated effects within\none tradition remain separate occurrences.",
             "type": "string"
           },
-          "context": {
-            "description": "Same reading destination and qualifications within this visit.",
+          "group": {
             "type": "string"
           },
-          "schedule": {
+          "reading": {
+            "description": "Identical reader destination, independent of the terms of the award.",
             "type": "string"
           },
           "search": {
@@ -33661,7 +33661,7 @@
           }
         },
         "required": [
-          "context"
+          "reading"
         ],
         "type": "object"
       },
@@ -34091,6 +34091,7 @@
           "held",
           "wielded",
           "resonant",
+          "wayfinder",
           "orbiting",
           "playing_instrument",
           "consultation",
@@ -34136,6 +34137,34 @@
             },
             "required": [
               "rank",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "cannot_retain"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "retain_same_tradition"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
               "kind"
             ],
             "type": "object"
@@ -37103,6 +37132,20 @@
               "kind": {
                 "enum": [
                   "spellbook"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spellbook_or_repertoire"
                 ],
                 "type": "string"
               }

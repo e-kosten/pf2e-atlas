@@ -120,6 +120,7 @@ fn item_requirement(condition: SpellItemUse) -> &'static str {
         SpellItemUse::WornOrBonded => "While you wear the mask or have it as your bonded item.",
         SpellItemUse::Held => "While holding the item.",
         SpellItemUse::Wielded => "While wielding the weapon.",
+        SpellItemUse::Wayfinder => "Activate your wayfinder to cast this spell.",
         SpellItemUse::Resonant => "While the stone’s resonant power is active.",
         SpellItemUse::Orbiting => "While the invested stone orbits you.",
         SpellItemUse::PlayingInstrument => "While playing the instrument and honoring its bargain.",
