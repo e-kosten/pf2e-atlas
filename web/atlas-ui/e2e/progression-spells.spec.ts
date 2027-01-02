@@ -2014,6 +2014,30 @@ test("named spell choices retain their conditions in List and the on-card picker
   await expect(picker).toContainText("Sandpoint");
 });
 
+test("common award terms appear once and individual spell conditions follow the links", async ({
+  page,
+}) => {
+  await page.goto(progression("feats-srd:XhblStN7dwnWKmrO"));
+  const section = page.getByRole("region", { name: "Repertoire spells" });
+  await expect(section.getByText(/Surging Blood Magic/)).toHaveCount(1);
+  await expect(section.getByText(/Temporary repertoire spell/)).toHaveCount(1);
+  const humanoid = section
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: "Crisis of Faith", exact: true }) });
+  await expect(humanoid).toContainText("humanoid");
+  await expect(humanoid).not.toContainText("animal or beast");
+  await humanoid.getByRole("link", { name: "Crisis of Faith", exact: true }).click();
+  const reverse = page.getByRole("region", { name: "Available through" });
+  await expect(reverse).toContainText("Surging Blood Magic");
+  await expect(reverse).toContainText("humanoid");
+  await page.goto(progression("feats-srd:vsSbYfsRTHveef24"));
+  const additions = page.getByRole("region", { name: "Spell list additions" });
+  await expect(additions.getByText(/Additional options only/)).toHaveCount(1);
+  await expect(
+    additions.getByRole("link", { name: "Suggestion", exact: true }),
+  ).toHaveCount(1);
+});
+
 test("one shared use spans several ranks while separate rank allowances stay ordered", async ({
   page,
 }) => {

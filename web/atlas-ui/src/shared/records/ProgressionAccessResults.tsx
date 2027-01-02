@@ -383,6 +383,39 @@ export function DirectOptions({
   );
 }
 
+// Only lift text common to every row of one complete outgoing spell section.
+// Leave the individual routes, target conditions and reading links intact.
+function commonSpellTerms(entries: readonly ProgressionAccessEntryView[]) {
+  if (entries.length < 2) return;
+  const first = entries[0].routes[0];
+  if (!first?.award?.receipt.spell) return;
+  const summary = providerComparison(entries[0].routes);
+  if (!summary?.notes.length) return;
+  let notes = summary.notes;
+  for (const { routes } of entries) {
+    const route = routes[0];
+    if (
+      routes.length !== 1 ||
+      !route.award?.receipt.spell ||
+      route.award.receipt.contributor ||
+      route.award.spell_group ||
+      route.provider !== first.provider ||
+      route.award.spell_budget !== first.award.spell_budget
+    )
+      return;
+    const comparison = providerComparison(routes);
+    if (
+      !comparison ||
+      comparison.role !== summary.role ||
+      comparison?.timing !== summary.timing
+    )
+      return;
+    notes = notes.filter((note) => comparison.notes.includes(note));
+    if (!notes.length) return;
+  }
+  return { ...summary, notes };
+}
+
 function AccessEntry({
   entry,
   context,
@@ -393,7 +426,9 @@ function AccessEntry({
   caption,
   selectionNotes,
   selectionLevelInHeading,
+  sharedSpellNotes,
 }: {
+  sharedSpellNotes?: readonly string[];
   selectionLevelInHeading?: number;
   selectionNotes?: readonly string[];
   group?: AccessGroup<ProgressionAccessEntryView>;
@@ -441,15 +476,17 @@ function AccessEntry({
       ? providerComparison(entry.routes, context.parent?.level)
       : undefined;
   const groupedSpell = kind === "fixed_grant" && group?.key.startsWith("spell:");
-  const sharedLevel = group?.level != null || groupedSpell;
+  const sharedLevel = group?.level != null || groupedSpell || !!sharedSpellNotes;
   const comparison = sharedLevel ? undefined : provider;
   const detailsNotes =
-    groupedSpell || comparison
-      ? []
-      : (decision?.notes ??
-        (sharedLevel ? levelGroupFacts(route, provider) : undefined) ??
-        route?.notes ??
-        []);
+    sharedSpellNotes && provider
+      ? provider.notes.filter((note) => !sharedSpellNotes.includes(note))
+      : groupedSpell || comparison
+        ? []
+        : (decision?.notes ??
+          (sharedLevel ? levelGroupFacts(route, provider) : undefined) ??
+          route?.notes ??
+          []);
   const rowContext = { ...context, path: [...context.path, kind, entry.id] };
   const dedication = selector && group?.dedications?.get(selector.dedication);
   const owner =
@@ -620,6 +657,10 @@ export function AccessResults({
   );
   const named = kind === "fixed_grant" ? namedSpellEntries(entries) : undefined;
   const remaining = named?.size ? entries.filter((e) => !named.has(e)) : entries;
+  const commonSpell =
+    kind === "fixed_grant" && !named?.size && loaded && !partial && !query.error
+      ? commonSpellTerms(remaining)
+      : undefined;
   const hasEntries = entries.length > 0;
   const captionFor = recordCaptions(
     entries.map((e) => ({ ...e, label: e.title })),
@@ -659,6 +700,14 @@ export function AccessResults({
           pages={pagesKey}
         />
       )}
+      {commonSpell && (
+        <div>
+          <strong>
+            {[commonSpell.role, commonSpell.timing].filter(Boolean).join(" · ")}
+          </strong>
+          <p>{commonSpell.notes.join(" ")}</p>
+        </div>
+      )}
       {remaining.length > 0 && (
         <ProgressionAccessRows
           className="record-progression__relations"
@@ -667,6 +716,7 @@ export function AccessResults({
           state={
             kind === "access_providers" ||
             (kind === "fixed_grant" &&
+              !commonSpell &&
               remaining.some((e) => e.routes.some((r) => r.award?.spell_budget)))
               ? {
                   scope: pagesKey,
@@ -693,6 +743,7 @@ export function AccessResults({
               group={group}
               selectionNotes={selectionNotes}
               selectionLevelInHeading={commonLevel}
+              sharedSpellNotes={commonSpell?.notes}
               multiclass={
                 pool?.kind === "access" && pool.access_pool === "multiclass_feats"
               }
