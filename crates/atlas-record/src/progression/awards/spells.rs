@@ -223,7 +223,7 @@ pub(in crate::progression) fn spell_award(
     owner: &RecordKey,
     target: &RecordKey,
     benefit: SpellBenefit,
-    level: u8,
+    level: Option<u8>,
 ) -> Award {
     let psychic = matches!(
         benefit,
@@ -243,12 +243,12 @@ pub(in crate::progression) fn spell_award(
             substitution: None,
         },
         timing: OutcomeTiming {
-            trigger: if psychic && level > 1 {
+            trigger: if psychic && level > Some(1) {
                 OutcomeTrigger::Level
             } else {
                 OutcomeTrigger::Acquisition
             },
-            earliest_level: Some(level),
+            earliest_level: level,
         },
         condition: psychic.then(psychic_class),
         proof: ReceiptEvidence {
@@ -304,7 +304,7 @@ pub(super) fn written(
         if !admitted(target, benefit.clone()) {
             return;
         }
-        let mut award = spell_award(record.key(), target, benefit, review.level);
+        let mut award = spell_award(record.key(), target, benefit, Some(review.level));
         award.receipt.occurrence.clone_from(&link.occurrence);
         award.condition = restriction(review);
         if let Some(index) = review.ritual_rule {
@@ -394,8 +394,7 @@ impl DeityLists {
             {
                 continue;
             }
-            let mut entry = spell_award(owner, &key, benefit, 1);
-            entry.timing.earliest_level = None;
+            let mut entry = spell_award(owner, &key, benefit, None);
             entry.receipt.field = format!("/system/spells/{rank}");
             entry.receipt.role = ReceiptRole::Offer;
             entry.receipt.lane = ReceiptLane::Declared;

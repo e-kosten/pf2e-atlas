@@ -506,8 +506,8 @@ pub(crate) fn summary(
             }
         }
         SpellBenefit::FontPreparation { font } => match font {
-            DivineFont::Heal => "Prepare in healing font slots".into(),
-            DivineFont::Harm => "Prepare in harmful font slots".into(),
+            DivineFont::Heal => "Requires deity permission · Prepare in healing font slots".into(),
+            DivineFont::Harm => "Requires deity permission · Prepare in harmful font slots".into(),
         },
         SpellBenefit::SacrificePreparation { .. } => "Cast by sacrificing a prepared spell".into(),
         SpellBenefit::ClericList { rank } => ranked(&mut notes, "Cleric spell list", *rank),

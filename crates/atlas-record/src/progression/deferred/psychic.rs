@@ -129,7 +129,7 @@ impl Preparation {
                                     mind,
                                     target,
                                     benefit.clone(),
-                                    *level,
+                                    Some(*level),
                                 ));
                             }
                         }

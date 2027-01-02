@@ -740,7 +740,7 @@ impl SourceRule {
         Some((benefit, (rank * 2).saturating_sub(1).max(1)))
     }
 
-    fn focus(&self, key: &RecordKey) -> Option<(SpellBenefit, u8, F)> {
+    fn focus(&self, key: &RecordKey) -> Option<(SpellBenefit, Option<u8>, F)> {
         let index = self.resolved.spells.iter().position(|s| s == key)?;
         let role = match self.kind {
             Kind::Domain => self.domain_limit?,
@@ -767,26 +767,25 @@ impl SourceRule {
             },
         };
         let level = match role {
-            F::AdvancedSchool => 8,
-            F::AdvancedBloodline | F::AdvancedRevelation => 6,
-            F::GreaterRevelation => 12,
-            F::GreaterBloodline => 10,
+            F::AdvancedSchool => Some(8),
+            F::AdvancedBloodline | F::AdvancedRevelation => Some(6),
+            F::GreaterRevelation => Some(12),
+            F::GreaterBloodline => Some(10),
             F::PrimaryApparition
             | F::InitialRevelation
             | F::Bloodline
             | F::InitialSchool
-            | F::Composition => 1,
+            | F::Composition => Some(1),
             F::Grant {
                 duration: SpellDuration::Item { .. },
                 ..
-            } => 1,
+            } => None,
             _ => self
                 .resolved
                 .members
                 .get(key)
                 .and_then(|m| m.level)
-                .or(self.threshold)
-                .unwrap_or(1),
+                .or(self.threshold),
         };
         let rank = match self.resolved.printed_ranks[index] {
             0 => Rank::Cantrip,
@@ -803,7 +802,7 @@ impl SourceRule {
         ))
     }
 
-    pub(super) fn member(&self, key: &RecordKey) -> Option<(SpellBenefit, u8)> {
+    pub(super) fn member(&self, key: &RecordKey) -> Option<(SpellBenefit, Option<u8>)> {
         use Member as L;
         use SpellBenefit as B;
         let index = self.resolved.spells.iter().position(|s| s == key)?;
@@ -824,18 +823,9 @@ impl SourceRule {
             *self.roles.get(index)?
         };
         let acquisition = Trigger::Acquisition;
-        let first = if self
-            .benefit_duration
-            .is_some_and(SpellDuration::requires_item)
-        {
-            1
-        } else if matches!(self.kind, Kind::Benefit | Kind::Fey | Kind::Path) {
-            self.threshold?
-        } else {
-            self.threshold.unwrap_or(1)
-        };
-        let mut level = member.and_then(|m| m.level).unwrap_or(first);
-        let trigger = if level > first {
+        let level_override = member.and_then(|m| m.level);
+        let mut level = level_override.or(self.threshold);
+        let trigger = if level_override > self.threshold {
             Trigger::Level
         } else {
             acquisition
@@ -857,12 +847,12 @@ impl SourceRule {
                 let (learned_rank, trigger) = match grant {
                     Entry::Gift | Entry::AttunedSignature | Entry::MysteryGift => {
                         let learned = *self.ranks.get(index)?;
-                        level = (learned * 2).saturating_sub(1).max(1);
+                        level = Some((learned * 2).saturating_sub(1).max(1));
                         (
                             rank(learned),
                             if grant == Entry::AttunedSignature {
                                 Trigger::Attunement
-                            } else if level > 1 {
+                            } else if level > Some(1) {
                                 Trigger::NewRank
                             } else {
                                 acquisition
@@ -876,7 +866,7 @@ impl SourceRule {
                             .map_or(acquisition, super::paths::Path::entry_trigger),
                     ),
                     Entry::Muse => {
-                        level = 1;
+                        level = Some(1);
                         (rank(1), acquisition)
                     }
                     Entry::TemporaryRepertoire => (
@@ -903,8 +893,10 @@ impl SourceRule {
             }
             L::Study(grant) => {
                 let trigger = if grant == StudyGrant::StudiousSpell {
-                    level = *[7, 11, 13]
-                        .get(index.checked_sub(self.resolved.spells.len().checked_sub(3)?)?)?;
+                    level = Some(
+                        *[7, 11, 13]
+                            .get(index.checked_sub(self.resolved.spells.len().checked_sub(3)?)?)?,
+                    );
                     Trigger::Level
                 } else {
                     trigger
@@ -951,11 +943,11 @@ impl SourceRule {
                         slot: match index {
                             0..=3 => 2,
                             4..=5 => {
-                                level = 10;
+                                level = Some(10);
                                 3
                             }
                             _ => {
-                                level = 14;
+                                level = Some(14);
                                 4
                             }
                         },
@@ -1120,7 +1112,7 @@ impl SourceRule {
                 link.occurrence.clone()
             };
             let mut award = if let Some((benefit, level)) = self.curriculum_option(target) {
-                let mut award = spell_award(key, target, benefit, level);
+                let mut award = spell_award(key, target, benefit, Some(level));
                 award.receipt.role = ReceiptRole::Offer;
                 award.timing = curriculum_timing(level);
                 award.condition = self.award_condition(key, target, None);
@@ -1148,7 +1140,7 @@ impl SourceRule {
                     key,
                     target,
                     SpellBenefit::FontPreparation { font: *font },
-                    level,
+                    Some(level),
                 );
                 award.timing = crate::progression::timing::spell(
                     Trigger::DailyPreparations,
@@ -1172,7 +1164,7 @@ impl SourceRule {
                     minimum_remaining_slot: s.minimum_remaining_slot,
                     minimum_prepared_rank: s.minimum_prepared_rank,
                 };
-                let mut award = spell_award(key, target, benefit, level);
+                let mut award = spell_award(key, target, benefit, Some(level));
                 award.timing = crate::progression::timing::spell(Trigger::Cast, Some(level), None);
                 award.condition = self.award_condition(key, target, None);
                 award
@@ -1214,9 +1206,9 @@ fn focus_receipt_role(benefit: &SpellBenefit) -> ReceiptRole {
 fn curriculum_timing(level: u8) -> atlas_domain::OutcomeTiming {
     crate::progression::timing::spell(Trigger::NewRank, Some(1), Some(level))
 }
-fn named_timing(benefit: &SpellBenefit, level: u8) -> atlas_domain::OutcomeTiming {
+fn named_timing(benefit: &SpellBenefit, level: Option<u8>) -> atlas_domain::OutcomeTiming {
     use SpellBenefit as B;
-    let earliest = (!benefit.duration().requires_item()).then_some(level);
+    let earliest = level.filter(|_| !benefit.duration().requires_item());
     let trigger = match benefit {
         B::Innate { trigger, .. }
         | B::Cast { trigger, .. }
@@ -1240,7 +1232,7 @@ pub(in crate::progression) fn valid(
     let Some(benefit) = &receipt.spell else {
         return false;
     };
-    let level = step.timing.earliest_level.unwrap_or(1);
+    let level = step.timing.earliest_level;
     let expected = match benefit {
         SpellBenefit::Curriculum {
             rank,
@@ -1484,7 +1476,7 @@ mod tests {
                         .or_else(|| row.focus(k).map(|(b, l, _)| (b, l)))
                 };
                 let (terms, level) = read(target).unwrap();
-                assert!((1..=20).contains(&level), "{owner}");
+                assert!(level.is_none_or(|l| (1..=20).contains(&l)), "{owner}");
                 if let Some((
                     _,
                     _,
@@ -1514,7 +1506,7 @@ mod tests {
                                 && [level, *l].iter().all(|start| row
                                     .occurrences
                                     .iter()
-                                    .any(|o| o.minimum_level == *start)))),
+                                    .any(|o| Some(o.minimum_level) == *start)))),
                         "{owner}"
                     );
                 }
@@ -1529,7 +1521,7 @@ mod tests {
         assert_eq!(row.resolved.spells.len(), 4);
         for (i, rank) in [2, 3, 5, 6].into_iter().enumerate() {
             let (benefit, level) = row.member(&row.resolved.spells[i]).unwrap();
-            assert_eq!(level, 17);
+            assert_eq!(level, Some(17));
             assert_eq!(
                 benefit,
                 SpellBenefit::Innate {
@@ -1571,7 +1563,7 @@ mod tests {
         for (i, target) in row.resolved.spells.iter().enumerate() {
             let (rule, level) = row.member(target).unwrap();
             let rank = 1 + (i / 2) as u8;
-            assert_eq!(level, 2 + 2 * rank);
+            assert_eq!(level, Some(2 + 2 * rank));
             assert_eq!(
                 rule.choice_terms(),
                 Some((Pool::Named, Rank::Exact { rank }, choose(1)))
@@ -1612,7 +1604,7 @@ mod tests {
             .iter()
             .map(|s| curse.member(s).unwrap().1)
             .collect::<Vec<_>>();
-        assert_eq!(milestones, [8, 10, 12]);
+        assert_eq!(milestones, [8, 10, 12].map(Some));
     }
 
     #[test]
@@ -1638,7 +1630,7 @@ mod tests {
                     .unwrap()
             })
             .collect::<Vec<_>>();
-        assert_eq!(levels, [1, 1, 3, 9, 1, 6, 12]);
+        assert_eq!(levels, [1, 1, 3, 9, 1, 6, 12].map(Some));
         let (_, _, revelation) = life.focus(&life.resolved.spells[5]).unwrap();
         assert_eq!(revelation, F::AdvancedRevelation);
         assert_ne!(
@@ -1647,7 +1639,10 @@ mod tests {
         );
         let spirit = lookup("Steward of Stone and Fire");
         let (gift, level) = spirit.member(&spirit.resolved.spells[3]).unwrap();
-        assert_eq!((level, gift.duration()), (5, SpellDuration::WhileAttuned));
+        assert_eq!(
+            (level, gift.duration()),
+            (Some(5), SpellDuration::WhileAttuned)
+        );
         assert!(matches!(
             gift,
             SpellBenefit::RepertoireEntry {
@@ -1755,7 +1750,7 @@ mod tests {
                     assert!(unique.insert(target), "{owner} repeats an option");
                     let (terms, level) = row.curriculum_option(target).unwrap();
                     assert_eq!(level, ((rank * 2).saturating_sub(1)).max(1) as u8);
-                    let receipt = spell_award(owner, target, terms, level).receipt;
+                    let receipt = spell_award(owner, target, terms, Some(level)).receipt;
                     let pick = pinned().selection(owner, &receipt).unwrap();
                     if let Some(parent) = parent {
                         let combined = parent.resolved.curriculum[rank]
@@ -1765,7 +1760,8 @@ mod tests {
                         assert!(combined.len() >= if rank == 1 { 2 } else { 1 });
                         if let Some(first) = parent.resolved.curriculum[rank].first() {
                             let (benefit, level) = parent.curriculum_option(first).unwrap();
-                            let root = spell_award(&pick.owner, first, benefit, level).receipt;
+                            let root =
+                                spell_award(&pick.owner, first, benefit, Some(level)).receipt;
                             let base = pinned().selection(&pick.owner, &root).unwrap();
                             assert_eq!(
                                 (&pick.owner, pick.pool, pick.rank),
@@ -1795,7 +1791,7 @@ mod tests {
                 },
                 level
             ),
-            (F::AdvancedSchool, Rank::Exact { rank: 1 }, 8)
+            (F::AdvancedSchool, Rank::Exact { rank: 1 }, Some(8))
         );
     }
 

@@ -569,7 +569,7 @@ fn gifts_keep_the_learning_rank_separate_from_the_printed_rank() {
     };
     assert_eq!(
         (listed_rank, learned_rank, level),
-        (Rank::Exact { rank: 2 }, Rank::Exact { rank: 4 }, 7)
+        (Rank::Exact { rank: 2 }, Rank::Exact { rank: 4 }, Some(7))
     );
     let flames = pinned()
         .source(&key("classfeatures:GTSvbFb36InvuH0w"))
@@ -690,7 +690,7 @@ fn school_options_share_the_same_pick_as_the_feats_direct_options() {
                 ..
             }
         ));
-        assert_eq!(level, 14);
+        assert_eq!(level, Some(14));
     }
 }
 

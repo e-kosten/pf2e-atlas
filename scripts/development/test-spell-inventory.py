@@ -383,6 +383,10 @@ class SpellInventory(unittest.TestCase):
         other = dict(grant, benefit={"kind":"innate", "recipient":"familiar"})
         self.assertEqual(audit.compare_occurrences(receipts(grant, grant, grant), receipts(changed, grant, other),
                                          "receipts"), dict(unchanged=1, changed=1, removed=1, added=1))
+        def study(store):
+            return receipts(dict(grant, benefit=dict(kind="study", grant=store)))
+        self.assertEqual(audit.compare_occurrences(study("familiar"), study("keepsake"), "receipts"),
+                         dict(unchanged=0, changed=0, removed=1, added=1))
         def focus(who):
             return receipts(dict(grant, benefit=dict(kind="focus", role=dict(kind="grant", recipient=who))))
         self.assertEqual(audit.compare_occurrences(focus("caster"), focus("eidolon"), "receipts"),

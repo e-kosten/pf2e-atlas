@@ -17,8 +17,10 @@ import {
 
 async function movePicker(picker: Locator, direction: "ArrowDown" | "ArrowUp") {
   await picker.press("Enter");
+  await expect(picker).toHaveAttribute("aria-expanded", "true");
   await picker.press(direction);
   await picker.press("Enter");
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
 }
 
 const dream = "classfeatures:8dAm3ULUqaK4N5a7";
@@ -1271,11 +1273,30 @@ test("a display-only reference keeps the spell and its actual grant distinct", a
   page,
 }) => {
   await page.goto(progression("familiar-abilities:ReIgBsaM95BTvHpN"));
-  await expect(page.getByRole("heading", { name: /^References/ })).toBeVisible();
-  await expect(page.getByText(/Familiar casts Heal on you/)).toBeVisible();
+  const cast = page.getByRole("region", { name: /^Casting options/ });
+  const references = page.getByRole("region", { name: /^References/ });
+  for (const section of [cast, references])
+    await expect(
+      section.getByRole("link", { name: "Heal", exact: true }),
+    ).toBeVisible();
+  await expect(cast).toContainText("Familiar casts on you once per day · One action");
+  await expect(cast).toContainText("Requires rank-3 spell slots");
+  await expect(cast).not.toContainText("Granted at level");
   await expect(page.getByRole("heading", { name: "Grants", exact: true })).toHaveCount(
     0,
   );
+});
+
+test("indirect curriculum spells share one qualification and keep separate targets", async ({
+  page,
+}) => {
+  await page.goto(progression("feats-srd:aObP7lhSmskzLhr6"));
+  const grants = page.getByRole("region", { name: /^Granted by the dedication/ });
+  await expect(grants.getByText(/Eligible for preparation or repertoire/)).toHaveCount(
+    1,
+  );
+  await expect(grants.getByText(/Granted at level 2/)).toHaveCount(1);
+  await expect(grants.locator("li")).toHaveCount(18);
 });
 
 test("a delayed tradition read keeps sources in place and shows complete named paths", async ({

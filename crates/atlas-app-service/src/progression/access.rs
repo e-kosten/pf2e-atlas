@@ -1139,7 +1139,7 @@ fn shared_spell_notes(entries: &[ProgressionAccessEntryView]) -> Option<usize> {
                 ..
             }
             | SpellBenefit::SpellList {
-                access: ListAccess::ListOnly,
+                access: ListAccess::ListOnly | ListAccess::CurriculumAccess,
                 listed_rank,
                 ..
             } => *listed_rank = atlas_domain::SpellRank::Unspecified,
@@ -1153,7 +1153,7 @@ fn shared_spell_notes(entries: &[ProgressionAccessEntryView]) -> Option<usize> {
             qualification::spell_summary(&source.receipt, None)?.1.len(),
             false,
         ),
-        SpellBenefit::SpellList { .. } if source.condition.is_some() => (1, true),
+        SpellBenefit::SpellList { .. } => (usize::from(source.condition.is_some()), true),
         _ => return None,
     };
     let prefix = first.routes[0].notes.get(..count)?;

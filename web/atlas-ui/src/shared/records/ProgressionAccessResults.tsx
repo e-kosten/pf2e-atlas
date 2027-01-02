@@ -443,10 +443,10 @@ function AccessEntry({
       ? providerComparison(entry.routes, context.parent?.level)
       : undefined;
   const groupedSpell = kind === "fixed_grant" && group?.key.startsWith("spell:");
-  const sharedLevel = group?.level != null || groupedSpell || !!sharedSpellNotes;
+  const sharedLevel = group?.level != null || groupedSpell || sharedSpellNotes != null;
   const comparison = sharedLevel ? undefined : provider;
   const detailsNotes =
-    sharedSpellNotes && provider
+    sharedSpellNotes != null && provider
       ? provider.notes.slice(sharedSpellNotes)
       : groupedSpell || comparison
         ? []
@@ -629,7 +629,7 @@ export function AccessResults({
       ? query.data?.pages[0]?.page.shared_spell_notes
       : undefined;
   const commonSpell =
-    sharedSpellNotes && remaining.length
+    sharedSpellNotes != null && remaining.length
       ? providerComparison(remaining[0].routes)
       : undefined;
   const hasEntries = entries.length > 0;
@@ -676,7 +676,9 @@ export function AccessResults({
           <strong>
             {[commonSpell.role, commonSpell.timing].filter(Boolean).join(" · ")}
           </strong>
-          <p>{commonSpell.notes.slice(0, sharedSpellNotes).join(" ")}</p>
+          {!!sharedSpellNotes && (
+            <p>{commonSpell.notes.slice(0, sharedSpellNotes).join(" ")}</p>
+          )}
         </div>
       )}
       {remaining.length > 0 && (

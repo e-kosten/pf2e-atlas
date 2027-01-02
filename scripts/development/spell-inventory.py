@@ -687,7 +687,7 @@ def expected(owner, review, minds, system, index, sources=None):
             if roles := source.get("roles"):
                 role = roles[number]["kind"]
                 member = source.get("members", {}).get(target, {})
-                level = member.get("level", source.get("threshold", 1))
+                level = member.get("level", source.get("threshold"))
                 if source.get("benefit_duration", {}).get("kind") == "item":
                     level = None
                 if role == "creed" and number >= 4:
@@ -816,6 +816,15 @@ def restriction_guard(event, text):
     return guard
 
 
+def recipient(benefit):
+    if benefit.get("kind") == "focus":
+        return benefit["role"].get("recipient")
+    if benefit.get("kind") == "study" and benefit.get("grant") in (
+            "familiar", "familiar_off_list", "familiar_choice"):
+        return "familiar"
+    return benefit.get("recipient")
+
+
 def compatible(event, receipt):
     kind = event["proposed"]
     benefit = receipt["benefit"] or {}
@@ -942,8 +951,6 @@ def compatible(event, receipt):
         offered = role in ("shared_daily", "new_rituals", "pet_spell", "daily_roll", "temporary_repertoire") or (
             role.endswith("_choice") and role != "permanent_self_choice")
         terms = benefit
-        if role in ("familiar", "familiar_off_list", "familiar_choice"):
-            terms = dict(benefit, recipient="familiar")
         if role == "free_learning":
             terms = dict(benefit, duration=dict(kind="item", condition=benefit.get("condition")))
         if role == "slot_permission":
@@ -952,8 +959,9 @@ def compatible(event, receipt):
                 and receipt["timing"].get("earliest_level") == event["level"]
                 and receipt["role"] == ("offer" if offered else "automatic")
                 and benefit.get("kind") == expected and rank == listed and benefit.get(property) == limit
+                and (event.get("recipient") is None or recipient(benefit) == event["recipient"])
                 and all(event.get(field) is None or event[field] == terms.get(field)
-                        for field in ("cast_rank", "origin", "recipient", "duration"))
+                        for field in ("cast_rank", "origin", "duration"))
                 and (not event.get("prior") or receipt.get("condition") == event["prior"]))
     if kind in ("focus", "mystery_focus", "apparition_focus"):
         rank = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")
@@ -1630,11 +1638,8 @@ def occurrences(records, kind):
                            row["digest"], row["target"], tuple(row["signals"]))
                 detail = row["disposition"]
             else:
-                rule = row.get("benefit") or {}
-                if rule.get("kind") == "focus":
-                    rule = rule["role"]
                 address = (owner, row["field"], row["target"], row["role"], row["lane"],
-                           row["timing"]["trigger"], json.dumps(rule.get("recipient"), sort_keys=True))
+                           row["timing"]["trigger"], recipient(row.get("benefit") or {}))
                 detail = json.dumps({k: v for k, v in row.items() if k not in ("address", "occurrence")}, sort_keys=True)
             result[address][detail] += 1
     return result

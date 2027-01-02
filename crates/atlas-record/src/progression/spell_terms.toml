@@ -47,7 +47,6 @@ role = "battle_font"
 
 ["adventure-specific-actions:46pkhUrd57gTd4th"] # (Affinity Ablaze) Speakers to the Winds: All is One, One is All
 source_hash = "e9412ad6f70e3412c59d941ba56f120a0d75946870d411e9fa750faa07fc24bb"
-threshold = 1
 benefit_origin = { kind = "selected_tradition" }
 requirement = "You must have gained access from the original team. Cast this as an arcane or primal innate spell."
 role = { innate = { kind = "once_per_day_each" } }
@@ -88,7 +87,6 @@ role = { innate = { kind = "once_per_day_each" } }
 ["boons-and-curses:xwhPzOXxX1fON3j4"] # Achaekek - Moderate Boon
 source_hash = "9facc937fdd99bcf435a2fc1c5e4b10dfcccfebcb5fa505afb490a7d6d2b301b"
 tradition = "divine"
-threshold = 1
 role = { innate = { kind = "once_per_day_each" } }
 cast_rank = 0
 
@@ -322,7 +320,6 @@ role = { focus = { kind = "protected_cantrip" } }
 ["boons-and-curses:pf2pAvNcz1Qcbowg"] # Alseta - Moderate Boon
 source_hash = "ebeb9323ab85c518fb3f414449061abc57b5a7ff68275dfd7fe7ca2c2f51f11b"
 tradition = "divine"
-threshold = 1
 role = { innate = { kind = "once_per_day_each" } }
 
 ["feats-srd:ikjPRBeBUWV6hYFF"] # Amp Focus
@@ -529,7 +526,6 @@ role = { innate = { kind = "per_week", count = 2 } }
 ["boons-and-curses:fV0t8xagcbqwvTpQ"] # Asmodeus - Minor Boon
 source_hash = "ec7cfc1c713f993f9c966fcf3856f766d6a14afe17dfedd696db20c45ce934a8"
 tradition = "divine"
-threshold = 1
 requirement = "After failing the Diplomacy check for a consequential request. Target the creature you asked."
 role = { innate = { kind = "single_use" } }
 
@@ -573,7 +569,6 @@ role = { innate = { kind = "at_will" } }
 
 ["familiar-abilities:mKmBgQmPmiLOlEvw"] # Augury
 source_hash = "391c0cb480aab2427a014466e89cabde7f74120f824c2da51f0f0e1f8023efbf"
-threshold = 1
 recipient = "familiar"
 role = { cast = { kind = "daily_cast" } }
 
@@ -1291,7 +1286,6 @@ effects = [
 
 ["actionspf2e:HW8FAK8Gp9GBrFUo"] # Consume Thrall
 source_hash = "4f80b0873db7b846bb2161020b1ecde97d762d6ad97d7391392385aeca98b5b5"
-threshold = 1
 effects = [
     { operation = { kind = "recover_points", count = 1, method = { kind = "per_day", count = 1 } }, text = "Once a day with an empty focus pool, destroy a thrall within 30 feet to regain 1 Focus Point for a grave spell only.", trigger = { kind = "recovery" } },
 ]
@@ -1432,7 +1426,6 @@ effects = [
 
 ["adventure-specific-actions:fsxCcyWpag5iuWOU"] # Delusion
 source_hash = "d4f06ac3b1408047c0fdca3168b185674e4a7d5b90be66e7d9be30a528913859"
-threshold = 1
 tradition = "occult"
 role = { innate = { kind = "shared_daily" } }
 cast_rank = 5
@@ -1483,7 +1476,6 @@ cast_rank = 7
 
 ["feats-srd:w7dOgJvqAqyqSeSQ"] # Devil Allies
 source_hash = "5b7247b8266aa8dd76db33d0e94737304a54b08b38ee8918b470d574db2399d5"
-threshold = 1
 benefit_origin = { kind = "selected_tradition" }
 requirement = "Select the tradition. Summon only devils."
 overrides = [
@@ -1952,7 +1944,6 @@ role = { innate = { kind = "shared_daily" } }
 ["boons-and-curses:nFrCY6tT2B8uxaO3"] # Erastil - Major Boon
 source_hash = "a3fc57851146c06cb721165f6dd50307e0480feb6fe23c9c9a3d49a07dbc731e"
 tradition = "divine"
-threshold = 1
 positions = [1]
 role = { innate = { kind = "unspecified_frequency" } }
 
@@ -2064,7 +2055,6 @@ role = { innate = { kind = "at_will" } }
 
 ["familiar-abilities:jdlefpPcSCIe27vO"] # Familiar Focus
 source_hash = "257769f7ac4f0fe49b5ea2866d1efb53ae03b8f70b52534d178196ac9b6d7fc4"
-threshold = 1
 effects = [
     { operation = { kind = "recover_points", count = 1, method = { kind = "per_day", count = 1 } }, text = "Once a day, your familiar can spend 2 actions to restore 1 Focus Point to your existing pool, up to its maximum.", trigger = { kind = "recovery" } },
 ]
@@ -2342,7 +2332,6 @@ cast_rank = 8
 
 ["actionspf2e:SRdiCXHSLxqu3C67"] # Fortify Focus
 source_hash = "0f90fd92ed66c35ff6c20fc43b315a8e4ae1e1205cc6b1f9de050ff384cdd9d6"
-threshold = 1
 effects = [
     { operation = { kind = "recover_points", count = 1, method = { kind = "none" } }, text = "Touch your designated companion to restore 1 Focus Point if their pool is below its maximum.", trigger = { kind = "recovery" }, recipient = "ally" },
 ]
@@ -2684,7 +2673,6 @@ effects = [
 ["actionspf2e:zRyF20WuVthAUvoC"] # Hellish Impression
 source_hash = "c9edddfbccb9ba95f1e58f3af5c7fee220471781aa284ce93b47bc615e8d818a"
 tradition = "divine"
-threshold = 1
 role = { innate = { kind = "once_per_day_each" } }
 cast_rank = 1
 
@@ -2850,7 +2838,6 @@ role = { focus = { kind = "accessible_focus_choice" } }
 
 ["familiar-abilities:D0ltNUJnN7UjJpA1"] # Innate Surge
 source_hash = "d0b782062c2735771dd3c4355c3a817433b855635f5239f0f21918d4867d8b17"
-threshold = 1
 effects = [
     { operation = { kind = "choose_casting", count = 1, pool = "chosen_source", learned_rank = { kind = "unspecified" }, cast_rank = { kind = "unspecified" }, filter = { kind = "ordinary" }, uses = { kind = "once_per_day_each" } }, text = "Once per day, cast one innate spell from an ancestry feat that you already cast today.", trigger = { kind = "cast" }, duration = { kind = "one_cast" } },
 ]
@@ -2885,7 +2872,6 @@ cast_rank = 8
 ["familiar-abilities:WLqOwdUF41pjNAlo"] # Invisibility
 source_hash = "6f3ce96ec6f8adc484872eaa5bbedf0ad3dcd1d02b51770457324ff816f9eb9c"
 tradition = "divine"
-threshold = 1
 requirement = "The familiar targets itself."
 recipient = "familiar"
 role = { innate = { kind = "once_per_hour" } }
@@ -2904,7 +2890,6 @@ role = { focus = { kind = "order" } }
 
 ["actionspf2e:GBExQI4ZuGcVlMMC"] # Invoke Infernal Focus
 source_hash = "6fd19687366e78d021f72452182d6ae2df3758208881e4c641049e870a7d93de"
-threshold = 1
 effects = [
     { operation = { kind = "recover_points", count = 1, method = { kind = "per_day", count = 1 } }, text = "Once a day while doomed, regain 1 Focus Point and increase your doomed value by 1.", trigger = { kind = "recovery" } },
 ]
@@ -2920,7 +2905,6 @@ role = "focus_grant"
 
 ["boons-and-curses:qTmjEC528YnvPgXE"] # Iomedae - Moderate Boon
 source_hash = "4d71aec93ccafc929d360bc029eebd3db284fddd7b36dfae1c9059eb0f136fe4"
-threshold = 1
 effects = [
     { operation = { kind = "refill_pool", method = "single_use" }, text = "Once, Iomedae replenishes all your Focus Points along with your spells and other daily resources.", trigger = { kind = "recovery" } },
     { operation = { kind = "recall", pool = "none", amount = { kind = "refill" }, slot_rank = { kind = "unspecified" }, limit = { kind = "single_use" } }, text = "Iomedae replenishes your spells as part of this one-time intervention.", trigger = { kind = "recovery" } },
@@ -2935,13 +2919,11 @@ effects = [
 ["boons-and-curses:kCCrjskDIbG0e74O"] # Irori - Major Boon
 source_hash = "c117f431c129f48e579a1cc561bb3ac68d73bde6107adc9e3be0f5fdbbd617ab"
 tradition = "occult"
-threshold = 1
 role = { innate = { kind = "once_per_day_each" } }
 cast_rank = 8
 
 ["boons-and-curses:xrczhivVmi7MrEfz"] # Irori - Moderate Boon
 source_hash = "abb05757b258cc3cecb922fea913056f67ae7ccb72748d33f7195ab664ae405b"
-threshold = 1
 focus_pool = "start"
 benefit_origin = { kind = "granted", tradition = "occult" }
 role = "focus_grant"
@@ -3005,7 +2987,6 @@ role = "slot_permission"
 ["boons-and-curses:LwXdmLWOBUIV1By0"] # Kazutal - Moderate Boon
 source_hash = "961db138a7f8d91ad7f004cbdc0b3142288c9ef1baecf54ff8b283481663e9f2"
 tradition = "divine"
-threshold = 1
 role = { innate = { kind = "once_per_day_each" } }
 
 ["feats-srd:sNth17W3rRvtqjQp"] # Ki Cutting Sight
@@ -3084,7 +3065,6 @@ role = { innate = { kind = "once_per_day_each" } }
 ["boons-and-curses:tFnPBYcAZ0X3GbI5"] # Lamashtu - Moderate Boon
 source_hash = "b84002cae2078de29a9bd82552f5ceec13e53f175f5af07e08bcac1cb6f9bff2"
 tradition = "divine"
-threshold = 1
 role = { innate = { kind = "once_per_day_each" } }
 
 ["feats-srd:gEDi6gYNIozldcUe"] # Leave no Trace
@@ -3179,7 +3159,6 @@ role = { focus = { kind = "grave" } }
 
 ["adventure-specific-actions:zGPkm78SqX1xgnzQ"] # Living Storm
 source_hash = "7c6c83718989d12ce80800c273d02d62c7cc0427fb027fa1541adebf2bde3210"
-threshold = 1
 benefit_origin = { kind = "unknown" }
 requirement = "Requires the Living Storm relic gift. The spell’s tradition and frequency are unspecified."
 role = { innate = { kind = "unspecified_frequency" } }
@@ -3211,7 +3190,6 @@ role = { innate = { kind = "innate_choice" } }
 
 ["feats-srd:jrDCPvkruz8y740Z"] # Locate Lawbreakers
 source_hash = "fc25b2acb9544c50ef385e4143c98c490605d1bee8e6baf7a761ecec8e4cd215"
-threshold = 1
 requirement = "If you belong to the Order of the Gate, heighten to rank 5 at level 14."
 benefit_origin = { kind = "selected_tradition" }
 role = { innate = { kind = "once_per_day_each" } }
@@ -3337,7 +3315,6 @@ role = { innate = { kind = "at_will" } }
 
 ["pathfinder-society-boons:95R55tdobViU7ZWe"] # Magical Mentor
 source_hash = "b3dc83cf7dd380a012e9c2eccda7e8c09f13712f0166ffc267dfe9cb374d86e1"
-threshold = 1
 effects = [
     { operation = { kind = "additional_slots", pool = "available_slots", count = 1, slot_rank = { kind = "highest", offset = 0 }, limit = { kind = "none" } }, text = "A lower-level ally with a Level Bump can prepare or cast one extra spell at their highest slot rank. A PC can benefit from at most two mentor boons.", recipient = "ally" },
 ]
@@ -3477,7 +3454,6 @@ role = { innate = { kind = "once_per_day_each" } }
 
 ["familiar-abilities:ReIgBsaM95BTvHpN"] # Medic
 source_hash = "98d9c428265f8560f5a4d9b786dce047b25571d85e45b76e291ca2635186c979"
-threshold = 1
 recipient = "familiar"
 requirement = "Requires rank-3 spell slots."
 overrides = [{ position = 1, cast_rank = { kind = "highest", offset = 2 } }]
@@ -3585,21 +3561,18 @@ effects = [
 
 ["campaign-effects:JnQi8whNqY7sPW7x"] # Mixed Drink: Dancing Lights
 source_hash = "aefae75103c5a2c78577cf2728c43a5d4161c35ba66cace32c07309d3b4e0058"
-threshold = 1
 benefit_origin = { kind = "granted", tradition = "primal" }
 benefit_duration = { kind = "one_day" }
 role = { innate = { kind = "single_use" } }
 
 ["campaign-effects:cESIlNrgjo1uW71D"] # Mixed Drink: Guidance
 source_hash = "17e7c03ca5242eb8c45271d6ccf82c30233bdd2abfa8265ec29b9cc8dd2c689d"
-threshold = 1
 benefit_origin = { kind = "granted", tradition = "primal" }
 benefit_duration = { kind = "one_day" }
 role = { innate = { kind = "single_use" } }
 
 ["campaign-effects:j8hA7CsmSY90tBqw"] # Mixed Drink: Prestidigitation
 source_hash = "b9fa36d1dbefba1ad076f95ba89be45ff1c6920c06ab135270d8180367e222fd"
-threshold = 1
 benefit_origin = { kind = "granted", tradition = "primal" }
 benefit_duration = { kind = "one_day" }
 role = { innate = { kind = "single_use" } }
@@ -3780,7 +3753,6 @@ roles = [
 
 ["boons-and-curses:8ZNtiMxoJIP1DJ9Q"] # Nethys - Major Boon
 source_hash = "fbc2b51caf5d1a5f06c912fcae6553368f1dbab9b9e4243d43b736662bdcdccb"
-threshold = 1
 effects = [
     { mode = "prepared", trigger = { kind = "concentrate_action" }, operation = { kind = "substitution", pool = "prepared", amount = { kind = "replace", count = 1 }, slot_rank = { kind = "same_as_replaced" }, cast_rank = { kind = "unspecified" }, limit = { kind = "none" } }, text = "Prepared casters can use one concentrate action to replace a prepared spell with another valid for its slot.", duration = { kind = "until_preparation" } },
     { mode = "repertoire", trigger = { kind = "concentrate_action" }, operation = { kind = "swap", pool = "known", amount = { kind = "replace", count = 1 }, listed_rank = { kind = "unspecified" }, learned_rank = { kind = "unspecified" }, cast_rank = { kind = "unspecified" }, limit = { kind = "none" } }, text = "Spontaneous casters can use one concentrate action to replace a repertoire spell with another eligible spell." },
@@ -3788,7 +3760,6 @@ effects = [
 
 ["boons-and-curses:4sZ9tpmPj4LIgPvU"] # Nethys - Major Curse
 source_hash = "ae71982f4f6c58451fe91c0b551c68410b9e9fe22c4c2fb99ecfb439137262bb"
-threshold = 1
 effects = [
     { operation = { kind = "withdrawal", pool = "none", limit = "none" }, text = "You lose all your spellcasting abilities.", origin = { kind = "previous_casting_source" } },
     { operation = { kind = "restriction", pool = "none", slot_rank = { kind = "unspecified" }, limit = "no_future_casting" }, text = "You cannot gain future spellcasting." },
@@ -3796,7 +3767,6 @@ effects = [
 
 ["boons-and-curses:HdPVL76QiDhsLCA9"] # Nethys - Moderate Boon
 source_hash = "54e06e5fc25955d4b07d640affc8e92dd6bb2d300a594c167b40d6cbd23a11e5"
-threshold = 1
 effects = [
     { operation = { kind = "list", pool = "chosen_source", amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, listed_rank = { kind = "unspecified" }, limit = "list_only" }, text = "Add one spell from another tradition to your spell list. Learn it or add it to your repertoire normally." },
 ]
@@ -3828,7 +3798,6 @@ role = { innate = { kind = "at_will" } }
 ["boons-and-curses:8x308UNvYYDuIHXH"] # Nocticula - Moderate Boon
 source_hash = "d04921f95e9767db2a0cfbbf54ff013cf42a0b463b17e611499a6a5bf7821da4"
 tradition = "divine"
-threshold = 1
 requirement = "Only if you already had darkvision."
 role = { innate = { kind = "once_per_day_each" } }
 
@@ -3876,7 +3845,6 @@ role = { repertoire = { kind = "repertoire_choice", count = 2 } }
 
 ["adventure-specific-actions:g6iKvH7Y3InQtZ8K"] # Obsession
 source_hash = "2d92994207fa8177c26f73d66333efdf408221b171e39dcc3fd6c8f4ef2d3ad7"
-threshold = 1
 roles = [
     { innate = { kind = "at_will" } },
     { innate = { kind = "shared_daily" } },
@@ -4040,7 +4008,6 @@ role = { innate = { kind = "once_per_day_each" } }
 ["equipment-srd:fzScFR5aAl0YhtDd"] # Pact of the Herald and Host
 source_hash = "308ebddf5a972bb7ff27ce4dfe1825e5f11adbe87cc71b6a91d6c3e2eb6d050e"
 benefit_origin = { kind = "unknown" }
-threshold = 1
 requirement = "The spell’s tradition matches your bound dragon."
 unlinked = [{ target = "spells-srd:4koZzrnMXhhosn0D", name = "fear" }]
 role = { innate = { kind = "once_per_day_each" } }
@@ -4075,7 +4042,6 @@ cast_rank = 2
 
 ["actionspf2e:ZC4SuXmL79N9VVIW"] # Patron's Claim
 source_hash = "b647d831064fccab62545b5179ece1643ca9d07a651d30c3bba8706f5de44116"
-threshold = 1
 effects = [
     { operation = { kind = "recover_points", count = 1, method = { kind = "once_per_hour" } }, text = "Once an hour, regain 1 Focus Point up to your maximum if the target fails its save and takes damage.", trigger = { kind = "recovery" } },
 ]
@@ -4517,7 +4483,6 @@ role = { innate = { kind = "once_per_day_each" } }
 
 ["actionspf2e:OSefkMgojBLqmRDh"] # Refocus
 source_hash = "e00d9b47a5d0d981c7c6a867bde9476bb09e7defa49a7d52ce7eb9a300dd579a"
-threshold = 1
 effects = [
     { operation = { kind = "recover_points", count = 1, method = { kind = "refocus" } }, text = "With a focus pool, spend 10 minutes Refocusing as your source directs to recover 1 Focus Point.", trigger = { kind = "recovery" } },
 ]
@@ -4633,7 +4598,6 @@ focus_pool = "refocus"
 ["feats-srd:Kz4E8heU12IGcYoi"] # Righteous Resistance
 source_hash = "8a662fc90c61aff46ff3054942882a31d5b966ca62eac724a7cf5907d22b5956"
 tradition = "divine"
-threshold = 1
 requirement = "Self only."
 role = { innate = { kind = "per_day", count = 2 } }
 
@@ -4691,7 +4655,6 @@ effects = [
 
 ["adventure-specific-actions:r5vRpWv3nS8gK7mZ"] # Ripples and Waves
 source_hash = "96c468fb347cd67ff3af286757ae219978ea3d585b459ca6f69c36f398466c1f"
-threshold = 1
 benefit_origin = { kind = "unknown" }
 requirement = "Requires the Ripples and Waves relic gift. The spell’s tradition is unspecified."
 role = { innate = { kind = "at_will" } }
@@ -4774,7 +4737,6 @@ role = { innate = { kind = "once_per_day_each" } }
 
 ["actionspf2e:SowCo0BXngrpatgn"] # Royal Grace
 source_hash = "332bbff8817f494a3422b64de2585eed19e568e97dfd6cedbf9db626c4af497c"
-threshold = 1
 effects = [
     { operation = { kind = "refocus" }, text = "Confer with a doomed knight for 10 minutes. Regardless of the check, the knight gains the benefits of Refocus if they have a focus pool. They become immune to Royal Grace for 24 hours.", trigger = { kind = "recovery" }, recipient = "follower" },
 ]
@@ -4809,7 +4771,6 @@ role = { focus = { kind = "conflux" } }
 
 ["pathfinder-society-boons:YVOyEfO8tTx4jj2q"] # S1-20 - Waters of Warlock's Barrow
 source_hash = "5dee032473c891c4b56d9676c35d8f0b43fd406a0733a2f9ab8a3860a46c3a56"
-threshold = 1
 effects = [
     { operation = { kind = "grant_innate", pool = "chosen_source", cast_rank = { kind = "exact", rank = 1 }, uses = { kind = "unspecified_frequency" }, count = 1 }, text = "Limited use. Cast Disrupting Weapons (Infuse Vitality) as a rank-1 innate spell with the water trait.", origin = { kind = "unknown" } },
 ]
@@ -4817,7 +4778,6 @@ unresolved = "The boon does not specify the tradition or number of uses."
 
 ["pathfinder-society-boons:rJfATB750MbndGeP"] # S2-08 - Baba Yaga's Tutelage
 source_hash = "36ca4ba27d006f6e5a010ed128a91df2a5b7afc878b6a055628d50e4262dba06"
-threshold = 1
 benefit_origin = { kind = "unknown" }
 positions = [1, 2]
 overrides = [
@@ -5203,7 +5163,6 @@ cast_rank = 3
 ["boons-and-curses:AodAErjWnvGZaL4M"] # Sivanah - Moderate Boon
 source_hash = "da6b44e1de9c40194bd9438e1ae707d4b67ab018bb3c5b92440f9e79445b6681"
 tradition = "divine"
-threshold = 1
 role = { innate = { kind = "at_will" } }
 
 ["feats-srd:YpTbTWdsciIRYRzN"] # Skeletal Lancers
@@ -5387,7 +5346,6 @@ effects = [
 
 ["familiar-abilities:asOhEdyF8CWFbR96"] # Spellcasting
 source_hash = "01bd50e0b7d09a17e339ddda56f63918dfa8b0a97cf93b8859a60d2d56c86377"
-threshold = 1
 effects = [
     { operation = { kind = "cast_listed", amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = "chosen_source", listed_rank = { kind = "highest", offset = 5 }, limit = { kind = "per_day", count = 1 } }, text = "Requires rank-6 spell slots. Choose one spell in your repertoire or prepared today, at least five ranks below your highest slot. Once a day, your familiar can cast it with your tradition and statistics. Both of you suffer any caster drawback.", recipient = "familiar" },
 ]
@@ -5892,7 +5850,6 @@ effects = [
 
 ["boons-and-curses:AdNAeWhnq5Is3AZb"] # Torag - Major Boon
 source_hash = "383d92818c3eafde4bbffca5324863f20efacdb5461da80c562d5e6157fb2cab"
-threshold = 1
 effects = [
     { operation = { kind = "permit_recovery" }, text = "If you have Focus Points, you can also recover them by standing guard.", trigger = { kind = "recovery" } },
 ]
@@ -6589,7 +6546,6 @@ requirement = "Choose a different domain each time."
 ["feats-srd:UHejQS4uCNGRI45t"] # Dedication to the Five
 source_hash = "8bb8ce0261b629b22ddc5c2224c48f02018df588f756090962e6b8b02b816ef9"
 kind = "domain"
-threshold = 1
 domain_limit = { kind = "domain_spell" }
 domains = ["duty", "might", "perfection", "protection"]
 tradition = "divine"

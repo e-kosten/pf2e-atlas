@@ -96,7 +96,7 @@ impl SpellAdvancementPreparation {
             row.occurrences
                 .iter()
                 .copied()
-                .filter(|pick| pick.minimum_level >= first)
+                .filter(|pick| Some(pick.minimum_level) >= first)
                 .collect()
         };
         Some(atlas_domain::SpellSelection {

@@ -20,9 +20,8 @@ pub struct ProgressionAward {
 impl ProgressionAward {
     pub fn public_id(&self) -> String {
         let r = &self.award.receipt;
-        if r.spell.is_some()
-            && let Some(at) = &r.occurrence
-        {
+        if r.spell.is_some() {
+            let at = r.occurrence.as_deref().unwrap_or_default();
             return format!("grant:{}:{}:{at}:{}", self.owner, r.field, r.target);
         }
         format!("grant:{}", r.field)

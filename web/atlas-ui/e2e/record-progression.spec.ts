@@ -792,6 +792,7 @@ test("keeps Champion Resiliency's offer and extra requirement when drawing a sin
   await showGraphRoute(page, name, { section: "Required by" });
   await showGraphRoute(page, pool);
   await followGraphRoute(entry, pool);
+  await expect(page.locator(".progression-graph__quick-panel:visible")).toBeVisible();
   await showGraphRoute(page, name);
   await checkOffer(name);
   await followGraphRoute(entry, name);
