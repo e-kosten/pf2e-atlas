@@ -489,8 +489,8 @@ fn earlier_speaker_narrows_named_awards_without_a_second_picker() {
 fn focus_recovery_changes_never_raise_the_pool() {
     use atlas_app_model::SpellPlacement;
     use atlas_domain::{
-        Advancement, Effect, SpellAdvancementEffect, SpellAmount, SpellChange, SpellLimit,
-        SpellTrigger,
+        Advancement, Effect, FocusRefill, SpellAdvancementEffect, SpellChange,
+        SpellOperation as Op, SpellTrigger,
     };
     let atlas = Atlas::open();
     let pools = |provider: &str| {
@@ -511,10 +511,10 @@ fn focus_recovery_changes_never_raise_the_pool() {
                 let Advancement::Spell(spell) = *stage else {
                     return None;
                 };
-                let SpellAdvancementEffect::Rule { rule } = spell.effect else {
+                let SpellAdvancementEffect::Contribution { rule } = spell.effect else {
                     return None;
                 };
-                (rule.change == SpellChange::FocusPool).then_some((
+                (rule.operation.change() == SpellChange::FocusPool).then_some((
                     rule,
                     outcome.presentation.spell_placement,
                     route.notes,
@@ -543,15 +543,16 @@ fn focus_recovery_changes_never_raise_the_pool() {
             panic!("{id}: {rows:?}")
         };
         assert_eq!(rule.trigger, SpellTrigger::Recovery);
-        assert_eq!(rule.amount, SpellAmount::Refill);
         assert_eq!(placement.as_ref(), Some(&SpellPlacement::Change));
         let bonded = id == "QC2ecMZ57MRJlxco";
         assert_eq!(
-            rule.limit,
-            if bonded {
-                SpellLimit::RefocusWithBond
-            } else {
-                SpellLimit::Refocus
+            rule.operation,
+            Op::RefillPool {
+                method: if bonded {
+                    FocusRefill::RefocusWithBond
+                } else {
+                    FocusRefill::Refocus
+                }
             }
         );
         assert!(notes.iter().any(|s| s.contains("all your Focus Points")));
@@ -567,7 +568,7 @@ fn focus_recovery_changes_never_raise_the_pool() {
         let [(rule, placement, _)] = rows.as_slice() else {
             panic!("{id}: {rows:?}")
         };
-        assert_eq!(rule.amount, SpellAmount::Add { count: 1 });
+        assert!(matches!(rule.operation, Op::IncreasePool { count: 1, .. }));
         assert_eq!(placement.as_ref(), Some(&SpellPlacement::Capacity));
     }
     for id in ["ewwhgHZbxHcpMdLn", "nRyfLEs9JfEX2CTc"] {
@@ -575,13 +576,13 @@ fn focus_recovery_changes_never_raise_the_pool() {
         assert!(
             rows.iter()
                 .any(|(rule, _, _)| rule.trigger == SpellTrigger::FirstFocus
-                    && rule.amount == SpellAmount::Minimum { count: 1 })
+                    && matches!(rule.operation, Op::StartPool { count: 1, .. }))
         );
         assert!(
             !rows
                 .iter()
                 .any(|(rule, _, _)| rule.trigger == SpellTrigger::Acquisition
-                    && matches!(rule.amount, SpellAmount::Add { .. }))
+                    && matches!(rule.operation, Op::IncreasePool { .. }))
         );
     }
     assert!(
@@ -593,7 +594,7 @@ fn focus_recovery_changes_never_raise_the_pool() {
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
 fn named_item_permissions_retain_their_conditions_in_the_service() {
-    use atlas_domain::{SpellBenefit, SpellDuration, SpellItemUse::*};
+    use atlas_domain::{SpellDuration, SpellItemUse::*};
     let atlas = Atlas::open();
     for (provider, count, condition, qualification) in [
         (
@@ -669,11 +670,10 @@ fn named_item_permissions_retain_their_conditions_in_the_service() {
             .into_iter()
             .flat_map(|entry| entry.routes)
         {
-            let duration = match route.award.as_ref().and_then(|a| a.receipt.spell.as_ref()) {
-                Some(SpellBenefit::Rule { rule }) => rule.duration,
-                Some(SpellBenefit::Innate { uses, .. }) => uses.duration(),
-                _ => continue,
+            let Some(spell) = route.award.as_ref().and_then(|a| a.receipt.spell.as_ref()) else {
+                continue;
             };
+            let duration = spell.duration();
             seen += 1;
             assert_eq!(duration, SpellDuration::Item { condition }, "{provider}");
             assert!(

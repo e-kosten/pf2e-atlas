@@ -8,7 +8,7 @@ use crate::{
 use atlas_domain::{Capability, Effect, SpellAdvancementEffect as Benefit};
 use atlas_record::progression::spell_list_predicate;
 
-use atlas_domain::{SpellLimit, SpellListFilter};
+use atlas_domain::{RepertoireGrant, SpellListFilter};
 pub(super) fn extends_tradition(offer: &PoolOffer) -> bool {
     matches!(offer.spell.as_ref().map(|s| &s.advancement),Some(Advancement::Spell(s)) if s.effect.pick().is_some_and(|p|p.filter==SpellListFilter::FeyGift))
         || offer.spell.as_ref().is_some_and(|s| !s.gifts.is_empty())
@@ -531,18 +531,23 @@ impl SqliteIndexReader {
                     SpellRank::Exact { rank },
                     Some(SpellTradition::Occult),
                 ),
-                Some(SpellBenefit::Rule { rule }) => {
-                    let limit = match rule.limit {
-                        SpellLimit::Gift => SpellListFilter::BloodlineGiftPool,
-                        SpellLimit::MysteryGift => SpellListFilter::MysteryGiftPool,
+                Some(SpellBenefit::RepertoireEntry {
+                    origin,
+                    learned_rank,
+                    grant,
+                    ..
+                }) => {
+                    let limit = match grant {
+                        RepertoireGrant::Gift => SpellListFilter::BloodlineGiftPool,
+                        RepertoireGrant::MysteryGift => SpellListFilter::MysteryGiftPool,
                         _ => continue,
                     };
-                    let fixed = match rule.origin {
+                    let fixed = match origin {
                         SpellOrigin::Class { tradition } => Some(tradition),
                         SpellOrigin::SelectedTradition => None,
                         _ => continue,
                     };
-                    (limit, rule.learned_rank, fixed)
+                    (limit, learned_rank, fixed)
                 }
                 _ => continue,
             };

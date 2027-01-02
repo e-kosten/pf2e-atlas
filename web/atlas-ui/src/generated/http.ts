@@ -1278,15 +1278,15 @@ export interface CapabilityChange {
 
 export type RecordKey = string;
 
-export type StudySource = {
-  kind: 'spellbook';
-} | {
-  kind: 'dirge';
-} | {
-  kind: 'familiar';
-} | {
-  kind: 'keepsake';
-};
+export type StudySource = typeof StudySource[keyof typeof StudySource];
+
+
+export const StudySource = {
+  spellbook: 'spellbook',
+  dirge: 'dirge',
+  familiar: 'familiar',
+  keepsake: 'keepsake',
+} as const;
 
 /**
  * Exclusions apply to an acquisition source, not every copy of a spell.
@@ -1307,7 +1307,62 @@ export const FontPermission = {
   battle_aura: 'battle_aura',
 } as const;
 
+/**
+ * The condition on the item-supplied permission. A spell learned with
+ * an item's help has its own lifetime, independent of this permission.
+ */
+export type SpellItemUse = typeof SpellItemUse[keyof typeof SpellItemUse];
+
+
+export const SpellItemUse = {
+  worn: 'worn',
+  worn_or_bonded: 'worn_or_bonded',
+  held: 'held',
+  wielded: 'wielded',
+  resonant: 'resonant',
+  wayfinder: 'wayfinder',
+  orbiting: 'orbiting',
+  playing_instrument: 'playing_instrument',
+  consultation: 'consultation',
+  preparation: 'preparation',
+} as const;
+
+export type SpellDuration = {
+  kind: 'lasting';
+} | {
+  kind: 'while_attuned';
+} | {
+  condition: SpellItemUse;
+  kind: 'item';
+} | {
+  kind: 'within_territory';
+} | {
+  kind: 'until_end_of_turn';
+} | {
+  kind: 'until_next_turn';
+} | {
+  kind: 'until_end_of_next_turn';
+} | {
+  kind: 'until_restored';
+} | {
+  kind: 'one_day';
+} | {
+  kind: 'until_preparation';
+} | {
+  kind: 'one_cast';
+} | {
+  kind: 'minutes';
+  /** @minimum 0 */
+  minutes: number;
+} | {
+  kind: 'until_reuse_preparation_or_day';
+} | {
+  kind: 'unknown';
+};
+
 export type SpellAmount = {
+  kind: 'permission';
+} | {
   /** @minimum 0 */
   count: number;
   kind: 'add';
@@ -1315,10 +1370,6 @@ export type SpellAmount = {
   /** @minimum 0 */
   count: number;
   kind: 'total';
-} | {
-  /** @minimum 0 */
-  count: number;
-  kind: 'minimum';
 } | {
   /** @minimum 0 */
   count: number;
@@ -1342,15 +1393,11 @@ export type SpellAmount = {
   output: number;
 } | {
   kind: 'refill';
-} | {
-  /** @minimum 0 */
-  count: number;
-  kind: 'temporary';
-} | {
-  kind: 'permission';
 };
 
 export type SpellRank = {
+  kind: 'unspecified';
+} | {
   /** @minimum 0 */
   base: number;
   kind: 'arcana';
@@ -1410,107 +1457,131 @@ export type SpellRank = {
   ranks: number;
 } | {
   kind: 'printed';
-} | {
-  kind: 'unspecified';
 };
 
-export type SpellChange = {
-  kind: 'list';
+export type SubstitutionTerms = {
+  kind: 'font_permission';
 } | {
-  kind: 'learn_permission';
+  kind: 'interrupted_retains_original';
 } | {
-  kind: 'learned';
+  kind: 'none';
 } | {
-  kind: 'book';
+  kind: 'optional_extension';
+  /** @minimum 0 */
+  minutes: number;
+  /** @minimum 0 */
+  reuse_minutes: number;
 } | {
-  kind: 'repertoire';
+  kind: 'prior_selection';
 } | {
-  kind: 'familiar';
-} | {
-  kind: 'dirge';
-} | {
-  kind: 'signature';
-} | {
-  kind: 'preparation';
-} | {
-  kind: 'capacity';
-} | {
-  kind: 'focus';
-} | {
-  kind: 'focus_pool';
-} | {
-  kind: 'innate';
-} | {
-  kind: 'casting';
-} | {
-  kind: 'substitution';
-} | {
-  kind: 'swap';
-} | {
-  kind: 'heighten';
-} | {
-  kind: 'recall';
-} | {
-  kind: 'exchange';
-} | {
-  kind: 'restriction';
-} | {
-  kind: 'withdrawal';
-} | {
-  kind: 'unknown';
+  kind: 'refocus';
 };
 
-/**
- * The condition on the item-supplied permission. A spell learned with
- * an item's help has its own lifetime, independent of this permission.
- */
-export type SpellItemUse = typeof SpellItemUse[keyof typeof SpellItemUse];
+export type SpellPool = typeof SpellPool[keyof typeof SpellPool];
 
 
-export const SpellItemUse = {
-  worn: 'worn',
-  worn_or_bonded: 'worn_or_bonded',
-  held: 'held',
-  wielded: 'wielded',
-  resonant: 'resonant',
-  wayfinder: 'wayfinder',
-  orbiting: 'orbiting',
-  playing_instrument: 'playing_instrument',
-  consultation: 'consultation',
-  preparation: 'preparation',
+export const SpellPool = {
+  none: 'none',
+  named: 'named',
+  curriculum: 'curriculum',
+  curriculum_and_branch: 'curriculum_and_branch',
+  curriculum_and_sin: 'curriculum_and_sin',
+  element_trait: 'element_trait',
+  common: 'common',
+  common_or_access: 'common_or_access',
+  common_or_access_and_learned: 'common_or_access_and_learned',
+  common_or_learned: 'common_or_learned',
+  common_or_learned_or_access: 'common_or_learned_or_access',
+  known: 'known',
+  spellbook: 'spellbook',
+  spellbook_or_repertoire: 'spellbook_or_repertoire',
+  contract_folio: 'contract_folio',
+  familiar: 'familiar',
+  dirge: 'dirge',
+  keepsake: 'keepsake',
+  prepared: 'prepared',
+  available_slots: 'available_slots',
+  deity_spells: 'deity_spells',
+  bonded_apparition: 'bonded_apparition',
+  red_mantis_school: 'red_mantis_school',
+  chosen_source: 'chosen_source',
 } as const;
 
-export type SpellDuration = {
-  kind: 'lasting';
+export type PreparedSource = {
+  kind: 'known_spell';
 } | {
-  kind: 'while_attuned';
+  kind: 'witch_slot';
+  /** @minimum 0 */
+  minimum_rank: number;
 } | {
-  condition: SpellItemUse;
-  kind: 'item';
+  kind: 'witch_summon';
+};
+
+export type CastingTerms = {
+  kind: 'at_will';
 } | {
-  kind: 'within_territory';
+  kind: 'daily_cast';
 } | {
-  kind: 'until_end_of_turn';
+  kind: 'distinct_ranks';
 } | {
-  kind: 'until_next_turn';
-} | {
-  kind: 'until_end_of_next_turn';
-} | {
-  kind: 'until_restored';
-} | {
-  kind: 'one_day';
-} | {
-  kind: 'until_preparation';
-} | {
-  kind: 'one_cast';
-} | {
-  kind: 'minutes';
+  kind: 'effect_duration';
   /** @minimum 0 */
   minutes: number;
 } | {
-  kind: 'until_reuse_preparation_or_day';
+  /** @minimum 0 */
+  count: number;
+  kind: 'exclude_highest';
 } | {
-  kind: 'unknown';
+  kind: 'no_cost';
+} | {
+  kind: 'no_duration';
+} | {
+  kind: 'none';
+} | {
+  kind: 'once_per_day_each';
+} | {
+  kind: 'once_per_hour';
+} | {
+  kind: 'optional_extension';
+  /** @minimum 0 */
+  minutes: number;
+  /** @minimum 0 */
+  reuse_minutes: number;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'per_day';
+} | {
+  kind: 'prior_selection';
+} | {
+  kind: 'shared_eidolon_uses';
+} | {
+  kind: 'single_use';
+};
+
+export type SpellListFilter = {
+  kind: 'ordinary';
+} | {
+  kind: 'spell_attack';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'minimum_spell_attacks';
+} | {
+  kind: 'cold';
+} | {
+  kind: 'fey_gift';
+} | {
+  kind: 'bloodline_gift_pool';
+} | {
+  kind: 'conscious_mind_gift_pool';
+} | {
+  kind: 'mystery_gift_pool';
+} | {
+  kind: 'illusion_or_mental';
+} | {
+  deals_damage: boolean;
+  kind: 'damage';
 };
 
 /**
@@ -1529,38 +1600,32 @@ export interface SpellUse {
   rank: number;
 }
 
-export type SpellLimit = {
-  kind: 'optional_extension';
+export type InnateUses = {
+  kind: 'at_will';
+} | {
+  kind: 'shared_daily';
+} | {
+  kind: 'once_per_day_each';
+} | {
+  kind: 'every_ten_minutes';
+} | {
+  kind: 'once_per_hour';
+} | {
   /** @minimum 0 */
-  minutes: number;
+  count: number;
+  kind: 'per_day';
+} | {
   /** @minimum 0 */
-  reuse_minutes: number;
+  count: number;
+  kind: 'per_week';
 } | {
-  kind: 'effect_duration';
-  /** @minimum 0 */
-  minutes: number;
+  kind: 'single_use';
 } | {
-  kind: 'optional_effects';
-  /** @minimum 0 */
-  rank: number;
-} | {
-  kind: 'cannot_retain';
-} | {
-  kind: 'retain_same_tradition';
-} | {
-  kind: 'selected_spells';
-} | {
-  kind: 'focus_access';
-} | {
-  kind: 'on_death';
-} | {
-  kind: 'curriculum_access';
+  kind: 'unspecified_frequency';
 } | {
   kind: 'converted_focus';
 } | {
-  kind: 'temporary_repertoire';
-} | {
-  kind: 'heightened_grant';
+  kind: 'converted_focus_cantrip';
 } | {
   /** @minimum 0 */
   face: number;
@@ -1571,257 +1636,64 @@ export type SpellLimit = {
   sides: number;
 } | {
   /** @minimum 0 */
-  daily: number;
-  kind: 'frequency_choice';
-} | {
-  kind: 'turn_replacement';
-} | {
-  kind: 'none';
-} | {
-  kind: 'initial_school';
-} | {
-  kind: 'advanced_school';
-} | {
-  kind: 'curriculum_slot';
-} | {
-  kind: 'muse';
-} | {
-  kind: 'composition';
-} | {
-  kind: 'protected_cantrip';
-} | {
-  kind: 'once_per_day_each';
-} | {
-  kind: 'at_will';
-} | {
-  deals_damage: boolean;
-  kind: 'at_will_damage';
-} | {
-  kind: 'new_rituals';
-} | {
-  class_grant: boolean;
-  kind: 'replaced_spell';
-} | {
-  /** @minimum 0 */
   count: number;
-  kind: 'per_day';
-} | {
-  kind: 'once_per_hour';
-} | {
-  /** @minimum 0 */
-  count: number;
-  kind: 'per_week';
-} | {
-  kind: 'every_ten_minutes';
-} | {
-  kind: 'single_use';
-} | {
-  kind: 'shared_daily_choice';
-} | {
-  kind: 'prepared_daily_choice';
+  kind: 'daily_choice';
 } | {
   kind: 'prepared_cantrip_choice';
 } | {
-  kind: 'daily_choice';
+  kind: 'prepared_daily_choice';
 } | {
-  kind: 'focus_choice';
-} | {
-  kind: 'repertoire_required';
-} | {
-  kind: 'unspecified_frequency';
-} | {
-  kind: 'repertoire_choice';
-} | {
-  kind: 'repertoire_addition';
-} | {
-  kind: 'apparition_addition';
-} | {
-  kind: 'daily_cast';
-} | {
-  kind: 'slot_free_choice';
-} | {
-  kind: 'slot_free_alternative';
-} | {
-  kind: 'fervor';
-} | {
-  kind: 'fervor_focus';
-} | {
-  kind: 'accessible_focus_choice';
-} | {
-  /** @minimum 0 */
-  count: number;
-  kind: 'exclude_highest';
-} | {
-  kind: 'rank_ten';
-} | {
-  kind: 'once_per_rank';
-} | {
-  kind: 'interrupted_retains_original';
-} | {
-  kind: 'protected_repertoire';
-  origin: ProtectedSpellOrigin;
-} | {
-  kind: 'distinct_ranks';
+  kind: 'innate_choice';
 } | {
   higher: SpellUse;
   kind: 'permanent_self_choice';
   lower: SpellUse;
 } | {
-  /** @minimum 0 */
-  daily: number;
-  kind: 'shared_innate_choice';
+  hourly: boolean;
+  kind: 'pet_spell';
 } | {
   kind: 'mythic_innate_choice';
   /** @minimum 0 */
   school_maximum: number;
 } | {
-  kind: 'battle_font';
-} | {
-  kind: 'replacement_slots';
-  /** @minimum 0 */
-  next_lower: number;
-} | {
   /** @minimum 0 */
   daily: number;
-  kind: 'signature_battle_form';
+  kind: 'shared_innate_choice';
+};
+
+export type SpellRecipient = typeof SpellRecipient[keyof typeof SpellRecipient];
+
+
+export const SpellRecipient = {
+  caster: 'caster',
+  follower: 'follower',
+  ally: 'ally',
+  familiar: 'familiar',
+  eidolon: 'eidolon',
+} as const;
+
+export type FocusSpell = {
+  kind: 'initial_school';
 } | {
-  kind: 'two_prepared_one_cast';
+  kind: 'advanced_school';
 } | {
-  kind: 'no_duration';
+  kind: 'composition';
 } | {
-  kind: 'critical_failure_as_failure';
-} | {
-  kind: 'two_ranks_below';
-} | {
-  kind: 'qualification_only';
-} | {
-  kind: 'summon_or_incarnate';
-} | {
-  kind: 'no_cost';
-} | {
-  kind: 'refocus';
-} | {
-  kind: 'refocus_with_bond';
-} | {
-  kind: 'refocus_after_spending';
-} | {
-  kind: 'daily_refill';
-} | {
-  kind: 'focus_cost';
-  /** @minimum 0 */
-  points: number;
-} | {
-  kind: 'successful_check_and_instruction';
-} | {
-  kind: 'retry_after_level_gain';
-} | {
-  kind: 'prior_selection';
-} | {
-  kind: 'consume_written_spell';
-  /** @minimum 0 */
-  minutes: number;
-} | {
-  kind: 'other_witch_familiar';
-} | {
-  kind: 'grimoire_preparation';
-} | {
-  kind: 'signature_versions';
-} | {
-  kind: 'same_rank_inputs';
-  /** @minimum 0 */
-  maximum_increase: number;
-} | {
-  kind: 'one_slot_only';
-} | {
-  kind: 'focus_by_apparitions';
-  /** @minimum 0 */
-  maximum: number;
-  primary_only: boolean;
-} | {
-  kind: 'focus_by_spells';
-  /** @minimum 0 */
-  maximum: number;
-} | {
-  kind: 'focus_cap';
-  /** @minimum 0 */
-  maximum: number;
-} | {
-  kind: 'requires_attunement';
-} | {
-  kind: 'creed';
-} | {
-  kind: 'channel';
-} | {
-  kind: 'both_fonts';
-} | {
-  kind: 'combination';
-} | {
-  kind: 'reservoir';
-} | {
-  kind: 'known_version';
-} | {
-  kind: 'missing_version';
-} | {
-  kind: 'halcyon';
-} | {
-  kind: 'even_level';
-} | {
-  kind: 'spell_attack';
-} | {
-  kind: 'illusion_or_mental';
-} | {
-  hourly: boolean;
-  kind: 'pet_spell';
-} | {
-  /** @minimum 0 */
-  daily: number;
-  kind: 'mental_not_known';
-  /** @minimum 0 */
-  minutes: number;
-} | {
-  kind: 'innate_choice';
-} | {
-  kind: 'list_only';
-} | {
-  kind: 'restricted_cast';
-} | {
-  kind: 'medic';
-} | {
-  kind: 'focus_grant';
-} | {
-  kind: 'ancestry_innate';
-} | {
-  kind: 'lizardfolk_tradition';
-} | {
-  kind: 'at_most';
-} | {
-  kind: 'retraining_only';
-} | {
-  kind: 'mind_only';
-} | {
-  kind: 'flexible_collection';
-} | {
-  kind: 'fixed_cantrip';
-} | {
-  kind: 'cantrip_choice';
-} | {
-  kind: 'order';
-} | {
-  kind: 'conflux';
-} | {
-  kind: 'studious_spell';
-} | {
-  kind: 'grave';
-} | {
-  kind: 'link';
-} | {
-  kind: 'hex_choice';
+  kind: 'protected_cantrip';
 } | {
   kind: 'hex';
 } | {
-  kind: 'familiar_choice';
+  kind: 'hex_choice';
 } | {
-  kind: 'gift';
+  kind: 'conflux';
+} | {
+  kind: 'order';
+} | {
+  kind: 'order_choice';
+} | {
+  kind: 'link';
+} | {
+  kind: 'grave';
 } | {
   kind: 'bloodline';
 } | {
@@ -1829,57 +1701,658 @@ export type SpellLimit = {
 } | {
   kind: 'greater_bloodline';
 } | {
-  kind: 'dirge';
-} | {
-  kind: 'familiar';
-} | {
-  kind: 'fey_gift';
-} | {
-  kind: 'destroy_thrall';
-} | {
-  kind: 'primary_apparition';
-} | {
-  kind: 'psi_recovery';
-} | {
-  kind: 'attuned_signature';
-} | {
-  kind: 'mystery_gift';
-} | {
   kind: 'initial_revelation';
 } | {
   kind: 'advanced_revelation';
 } | {
   kind: 'greater_revelation';
 } | {
-  kind: 'divine_access';
-} | {
-  kind: 'font_permission';
-} | {
-  kind: 'mystery_slot';
-} | {
-  kind: 'converted_focus_cantrip';
-} | {
-  kind: 'free_learning';
-} | {
-  kind: 'keepsake';
-} | {
-  kind: 'prepared_replacement';
-} | {
-  kind: 'slot_permission';
-} | {
-  kind: 'signature_if_known';
-} | {
-  kind: 'shared_eidolon_uses';
+  kind: 'primary_apparition';
 } | {
   kind: 'domain_spell';
 } | {
-  kind: 'alternate_domain';
-} | {
   kind: 'advanced_domain';
 } | {
-  kind: 'apparition_slot';
+  kind: 'alternate_domain';
 } | {
-  kind: 'disputed';
+  kind: 'fervor_focus';
+} | {
+  kind: 'focus_choice';
+} | {
+  kind: 'accessible_focus_choice';
+} | {
+  duration: SpellDuration;
+  kind: 'grant';
+  recipient: SpellRecipient;
+};
+
+export type RepertoireTerms = {
+  kind: 'ancestry_innate';
+} | {
+  kind: 'at_most';
+} | {
+  kind: 'cannot_retain';
+} | {
+  kind: 'divine_access';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'exclude_highest';
+} | {
+  /** @minimum 0 */
+  daily: number;
+  kind: 'mental_not_known';
+  /** @minimum 0 */
+  minutes: number;
+} | {
+  kind: 'missing_version';
+} | {
+  kind: 'none';
+} | {
+  kind: 'once_per_rank';
+} | {
+  kind: 'reservoir';
+} | {
+  kind: 'retraining_only';
+};
+
+export type RestrictionTerms = typeof RestrictionTerms[keyof typeof RestrictionTerms];
+
+
+export const RestrictionTerms = {
+  flexible_collection: 'flexible_collection',
+  lizardfolk_tradition: 'lizardfolk_tradition',
+  no_future_casting: 'no_future_casting',
+  no_refocus_during_rest: 'no_refocus_during_rest',
+  points_committed_until_use_or_expiry: 'points_committed_until_use_or_expiry',
+  required_school: 'required_school',
+  prior_selection: 'prior_selection',
+  qualification_only: 'qualification_only',
+  rank_ten: 'rank_ten',
+} as const;
+
+export type RecallTerms = {
+  kind: 'at_most';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'exclude_highest';
+} | {
+  kind: 'none';
+} | {
+  kind: 'once_per_day_each';
+} | {
+  kind: 'once_per_hour';
+} | {
+  kind: 'once_per_rank';
+} | {
+  kind: 'single_use';
+} | {
+  kind: 'two_ranks_below';
+};
+
+export type HeightenTerms = {
+  kind: 'every_ten_minutes';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'exclude_highest';
+} | {
+  kind: 'heightened_grant';
+} | {
+  kind: 'none';
+} | {
+  kind: 'optional_effects';
+  /** @minimum 0 */
+  rank: number;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'per_day';
+} | {
+  kind: 'prior_selection';
+};
+
+export type SignatureTerms = typeof SignatureTerms[keyof typeof SignatureTerms];
+
+
+export const SignatureTerms = {
+  attuned_signature: 'attuned_signature',
+  halcyon: 'halcyon',
+  known_version: 'known_version',
+  none: 'none',
+  signature_versions: 'signature_versions',
+} as const;
+
+export type LearnPermissionTerms = typeof LearnPermissionTerms[keyof typeof LearnPermissionTerms];
+
+
+export const LearnPermissionTerms = {
+  critical_failure_as_failure: 'critical_failure_as_failure',
+  fey_gift: 'fey_gift',
+  none: 'none',
+  retry_after_level_gain: 'retry_after_level_gain',
+} as const;
+
+export type FocusRefill = typeof FocusRefill[keyof typeof FocusRefill];
+
+
+export const FocusRefill = {
+  daily_refill: 'daily_refill',
+  none: 'none',
+  refocus: 'refocus',
+  refocus_with_bond: 'refocus_with_bond',
+  single_use: 'single_use',
+} as const;
+
+export type PointRecovery = {
+  kind: 'destroy_thrall';
+} | {
+  kind: 'every_ten_minutes';
+} | {
+  kind: 'none';
+} | {
+  kind: 'once_per_hour';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'per_day';
+} | {
+  kind: 'psi_recovery';
+} | {
+  kind: 'refocus';
+} | {
+  kind: 'refocus_after_spending';
+};
+
+export type ListTerms = typeof ListTerms[keyof typeof ListTerms];
+
+
+export const ListTerms = {
+  divine_access: 'divine_access',
+  fervor: 'fervor',
+  halcyon: 'halcyon',
+  list_only: 'list_only',
+  none: 'none',
+  prior_selection: 'prior_selection',
+} as const;
+
+export type SwapTerms = {
+  kind: 'distinct_ranks';
+} | {
+  kind: 'none';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'per_day';
+} | {
+  kind: 'prior_selection';
+} | {
+  kind: 'protected_repertoire';
+  origin: ProtectedSpellOrigin;
+} | {
+  class_grant: boolean;
+  kind: 'replaced_spell';
+} | {
+  kind: 'retain_same_tradition';
+} | {
+  kind: 'selected_spells';
+};
+
+export type CapacityTerms = {
+  kind: 'at_most';
+} | {
+  kind: 'creed';
+} | {
+  kind: 'curriculum_slot';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'exclude_highest';
+} | {
+  kind: 'halcyon';
+} | {
+  kind: 'keepsake';
+} | {
+  kind: 'mind_only';
+} | {
+  kind: 'mystery_slot';
+} | {
+  kind: 'none';
+} | {
+  kind: 'rank_ten';
+} | {
+  kind: 'restricted_cast';
+} | {
+  kind: 'selected_spells';
+} | {
+  kind: 'slot_permission';
+};
+
+export type PreparationTerms = typeof PreparationTerms[keyof typeof PreparationTerms];
+
+
+export const PreparationTerms = {
+  distinct_ranks: 'distinct_ranks',
+  font_permission: 'font_permission',
+  grimoire_preparation: 'grimoire_preparation',
+  no_duration: 'no_duration',
+  none: 'none',
+  selected_spells: 'selected_spells',
+  two_prepared_one_cast: 'two_prepared_one_cast',
+  two_ranks_below: 'two_ranks_below',
+} as const;
+
+export type LearnedTerms = {
+  kind: 'consume_written_spell';
+  /** @minimum 0 */
+  minutes: number;
+} | {
+  kind: 'halcyon';
+} | {
+  kind: 'none';
+} | {
+  kind: 'other_witch_familiar';
+} | {
+  kind: 'successful_check_and_instruction';
+};
+
+export type WithdrawalTerms = typeof WithdrawalTerms[keyof typeof WithdrawalTerms];
+
+
+export const WithdrawalTerms = {
+  none: 'none',
+  prior_selection: 'prior_selection',
+  requires_attunement: 'requires_attunement',
+} as const;
+
+export type SpellOperation = {
+  amount: SpellAmount;
+  cast_rank: SpellRank;
+  kind: 'substitution';
+  limit: SubstitutionTerms;
+  pool: SpellPool;
+  slot_rank: SpellRank;
+} | {
+  kind: 'replace_prepared';
+  source: PreparedSource;
+} | {
+  cast_rank: SpellRank;
+  kind: 'casting';
+  limit: CastingTerms;
+  pool: SpellPool;
+} | {
+  cast_rank: SpellRank;
+  /** @minimum 0 */
+  count: number;
+  kind: 'additional_castings';
+  limit: CastingTerms;
+  pool: SpellPool;
+} | {
+  amount: SpellAmount;
+  cast_rank: SpellRank;
+  kind: 'cast_choice';
+  learned_rank: SpellRank;
+  limit: CastingTerms;
+  pool: SpellPool;
+} | {
+  cast_rank: SpellRank;
+  /** @minimum 0 */
+  count: number;
+  filter: SpellListFilter;
+  kind: 'choose_casting';
+  learned_rank: SpellRank;
+  pool: SpellPool;
+  uses: InnateUses;
+} | {
+  cast_rank: SpellRank;
+  /** @minimum 0 */
+  daily: number;
+  kind: 'cast_battle_form';
+  pool: SpellPool;
+  slot_rank: SpellRank;
+} | {
+  cast_rank: SpellRank;
+  kind: 'heighten_summoning_slot';
+  slot_rank: SpellRank;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'extend_casting';
+  limit: CastingTerms;
+} | {
+  kind: 'cast_prior_list';
+  listed_rank: SpellRank;
+  pool: SpellPool;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'reserve_slot';
+  learned_rank: SpellRank;
+  slot_rank: SpellRank;
+} | {
+  amount: SpellAmount;
+  kind: 'cast_listed';
+  limit: CastingTerms;
+  listed_rank: SpellRank;
+  pool: SpellPool;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'choose_spell_attack';
+  pool: SpellPool;
+  slot_rank: SpellRank;
+} | {
+  cast_rank: SpellRank;
+  /** @minimum 0 */
+  count: number;
+  kind: 'cast_below_slot';
+  pool: SpellPool;
+} | {
+  cast_rank: SpellRank;
+  kind: 'focus_cost';
+  /** @minimum 0 */
+  points: number;
+  pool: SpellPool;
+} | {
+  cast_rank: SpellRank;
+  kind: 'cast_apparition';
+  slot_rank: SpellRank;
+} | {
+  cast_rank: SpellRank;
+  /** @minimum 0 */
+  count: number;
+  filter: SpellListFilter;
+  kind: 'choose_innate';
+  learned_rank: SpellRank;
+  pool: SpellPool;
+  uses: InnateUses;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'choose_ancestry_tradition';
+  pool: SpellPool;
+  uses: InnateUses;
+} | {
+  cast_rank: SpellRank;
+  /** @minimum 0 */
+  count: number;
+  kind: 'grant_innate';
+  pool: SpellPool;
+  uses: InnateUses;
+} | {
+  cast_rank: SpellRank;
+  kind: 'allow_innate';
+  pool: SpellPool;
+  uses: InnateUses;
+} | {
+  kind: 'gain_focus_role';
+  role: FocusSpell;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'choose_focus';
+  role: FocusSpell;
+} | {
+  amount: SpellAmount;
+  kind: 'prior_focus';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'disputed_focus_choice';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'gain_focus';
+} | {
+  amount: SpellAmount;
+  kind: 'primary_apparitions';
+} | {
+  kind: 'allow_focus';
+  role: FocusSpell;
+} | {
+  kind: 'elemental_focus';
+  listed_rank: SpellRank;
+  role: FocusSpell;
+} | {
+  amount: SpellAmount;
+  kind: 'repertoire';
+  learned_rank: SpellRank;
+  limit: RepertoireTerms;
+  pool: SpellPool;
+} | {
+  amount: SpellAmount;
+  kind: 'choose_repertoire';
+  learned_rank: SpellRank;
+  limit: RepertoireTerms;
+  pool: SpellPool;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'attunements';
+} | {
+  kind: 'restriction';
+  limit: RestrictionTerms;
+  pool: SpellPool;
+  slot_rank: SpellRank;
+} | {
+  cast_rank: SpellRank;
+  kind: 'constant_effect';
+  pool: SpellPool;
+} | {
+  amount: SpellAmount;
+  kind: 'recall';
+  limit: RecallTerms;
+  pool: SpellPool;
+  slot_rank: SpellRank;
+} | {
+  amount: SpellAmount;
+  cast_rank: SpellRank;
+  kind: 'heighten';
+  limit: HeightenTerms;
+  pool: SpellPool;
+} | {
+  amount: SpellAmount;
+  kind: 'signature';
+  learned_rank: SpellRank;
+  limit: SignatureTerms;
+  listed_rank: SpellRank;
+  pool: SpellPool;
+} | {
+  kind: 'learn_permission';
+  limit: LearnPermissionTerms;
+  pool: SpellPool;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'start_pool';
+  /** @minimum 0 */
+  maximum: number;
+} | {
+  kind: 'refocus';
+} | {
+  kind: 'refill_pool';
+  method: FocusRefill;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'recover_points';
+  method: PointRecovery;
+} | {
+  kind: 'pool_by_apparitions';
+  /** @minimum 0 */
+  maximum: number;
+  primary_only: boolean;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'increase_pool';
+  /** @minimum 0 */
+  maximum: number;
+} | {
+  /** @minimum 0 */
+  count: number;
+  frequency: PointRecovery;
+  kind: 'temporary_points';
+} | {
+  kind: 'pool_by_spells';
+  /** @minimum 0 */
+  maximum: number;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'start_with_refocus';
+} | {
+  kind: 'permit_recovery';
+} | {
+  excluded_list: SpellTradition;
+  /** @minimum 0 */
+  first_rank: number;
+  kind: 'offer_from_other_lists';
+  /** @minimum 0 */
+  middle_maximum: number;
+  /** @minimum 0 */
+  middle_minimum: number;
+} | {
+  amount: SpellAmount;
+  kind: 'list';
+  limit: ListTerms;
+  listed_rank: SpellRank;
+  pool: SpellPool;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'teach_familiar';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'familiar';
+  learned_rank: SpellRank;
+  pool: SpellPool;
+} | {
+  amount: SpellAmount;
+  cast_rank: SpellRank;
+  kind: 'swap';
+  learned_rank: SpellRank;
+  limit: SwapTerms;
+  listed_rank: SpellRank;
+  pool: SpellPool;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'even_level_innate_swap';
+  /** @minimum 0 */
+  ranks_below: number;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'additional_slots';
+  limit: CapacityTerms;
+  pool: SpellPool;
+  slot_rank: SpellRank;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'total_slots';
+  limit: CapacityTerms;
+  pool: SpellPool;
+  slot_rank: SpellRank;
+} | {
+  kind: 'lift_slot_limit';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'replace_slots';
+  /** @minimum 0 */
+  next_lower: number;
+  slot_rank: SpellRank;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'choose_preparation';
+  learned_rank: SpellRank;
+  limit: PreparationTerms;
+  pool: SpellPool;
+  slot_rank: SpellRank;
+} | {
+  amount: SpellAmount;
+  kind: 'preparation';
+  limit: PreparationTerms;
+  pool: SpellPool;
+  slot_rank: SpellRank;
+} | {
+  amount: SpellAmount;
+  cast_rank: SpellRank;
+  kind: 'change_preparation';
+  limit: PreparationTerms;
+  pool: SpellPool;
+  slot_rank: SpellRank;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'book';
+  learned_rank: SpellRank;
+  pool: SpellPool;
+  store: StudySource;
+} | {
+  kind: 'copy_repertoire';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'add_to_book';
+  pool: SpellPool;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'learn_spells';
+  learned_rank: SpellRank;
+  limit: LearnedTerms;
+  pool: SpellPool;
+} | {
+  /** @minimum 0 */
+  count: number;
+  /** @minimum 0 */
+  exclude: number;
+  kind: 'learn_below_highest';
+  slot_rank: SpellRank;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'learn_on_death';
+  pool: SpellPool;
+} | {
+  kind: 'learned';
+  limit: LearnedTerms;
+  pool: SpellPool;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'lose_slots';
+  slot_rank: SpellRank;
+} | {
+  kind: 'withdrawal';
+  limit: WithdrawalTerms;
+  pool: SpellPool;
+} | {
+  kind: 'split_summoning_slot';
+  /** @minimum 0 */
+  output: number;
+} | {
+  kind: 'combine_spells';
+  /** @minimum 0 */
+  ranks_below: number;
+} | {
+  /** @minimum 0 */
+  input: number;
+  kind: 'blend_slots';
+  /** @minimum 0 */
+  maximum_increase: number;
+} | {
+  /** @minimum 0 */
+  cantrips: number;
+  kind: 'slot_for_cantrips';
+} | {
+  kind: 'unresolved';
 };
 
 export type SpellOrigin = {
@@ -1900,68 +2373,6 @@ export type SpellOrigin = {
   kind: 'selected_tradition';
 } | {
   kind: 'unknown';
-};
-
-export type SpellPool = {
-  kind: 'named';
-} | {
-  kind: 'curriculum';
-} | {
-  kind: 'curriculum_and_branch';
-} | {
-  kind: 'curriculum_and_sin';
-} | {
-  kind: 'element_trait';
-} | {
-  kind: 'common';
-} | {
-  kind: 'common_or_access';
-} | {
-  kind: 'common_or_access_and_learned';
-} | {
-  kind: 'common_or_learned';
-} | {
-  kind: 'common_or_learned_or_access';
-} | {
-  kind: 'known';
-} | {
-  kind: 'spellbook';
-} | {
-  kind: 'spellbook_or_repertoire';
-} | {
-  kind: 'contract_folio';
-} | {
-  kind: 'familiar';
-} | {
-  kind: 'dirge';
-} | {
-  kind: 'keepsake';
-} | {
-  kind: 'prepared';
-} | {
-  kind: 'available_slots';
-} | {
-  kind: 'deity_spells';
-} | {
-  kind: 'bonded_apparition';
-} | {
-  kind: 'red_mantis_school';
-} | {
-  kind: 'chosen_source';
-} | {
-  kind: 'none';
-};
-
-export type SpellRecipient = {
-  kind: 'caster';
-} | {
-  kind: 'follower';
-} | {
-  kind: 'ally';
-} | {
-  kind: 'familiar';
-} | {
-  kind: 'eidolon';
 };
 
 export type SpellTrigger = {
@@ -1986,6 +2397,8 @@ export type SpellTrigger = {
   per_hour: number;
 } | {
   kind: 'absorb_spell';
+} | {
+  kind: 'concentrate_action';
 } | {
   kind: 'domain_claim';
   /** @minimum 0 */
@@ -2016,45 +2429,13 @@ export type SpellTrigger = {
   minutes: number;
 };
 
-export interface SpellRule {
-  amount: SpellAmount;
-  cast_rank: SpellRank;
-  change: SpellChange;
+export interface SpellContribution {
   duration: SpellDuration;
-  learned_rank: SpellRank;
-  limit: SpellLimit;
-  listed_rank: SpellRank;
+  operation: SpellOperation;
   origin: SpellOrigin;
-  pool: SpellPool;
   recipient: SpellRecipient;
-  slot_rank: SpellRank;
   trigger: SpellTrigger;
 }
-
-export type SpellListFilter = {
-  kind: 'ordinary';
-} | {
-  kind: 'spell_attack';
-} | {
-  /** @minimum 0 */
-  count: number;
-  kind: 'minimum_spell_attacks';
-} | {
-  kind: 'cold';
-} | {
-  kind: 'fey_gift';
-} | {
-  kind: 'bloodline_gift_pool';
-} | {
-  kind: 'conscious_mind_gift_pool';
-} | {
-  kind: 'mystery_gift_pool';
-} | {
-  kind: 'illusion_or_mental';
-} | {
-  deals_damage: boolean;
-  kind: 'damage';
-};
 
 export type RankStudy = {
   kind: 'book';
@@ -2138,8 +2519,8 @@ export type SpellAdvancementEffect = {
   kind: 'font_slots';
   permission: FontPermission;
 } | {
-  kind: 'rule';
-  rule: SpellRule;
+  kind: 'contribution';
+  rule: SpellContribution;
 } | {
   /** @minimum 0 */
   count: number;
@@ -3375,6 +3756,30 @@ export type CapabilityGuard = {
 };
 };
 
+export type CastGrant = {
+  kind: 'restricted_cast';
+} | {
+  kind: 'medic';
+} | {
+  kind: 'repertoire_required';
+} | {
+  kind: 'on_death';
+} | {
+  kind: 'daily_cast';
+} | {
+  kind: 'fervor';
+} | {
+  kind: 'slot_free_choice';
+} | {
+  kind: 'slot_free_alternative';
+} | {
+  /** @minimum 0 */
+  daily: number;
+  kind: 'frequency_choice';
+} | {
+  kind: 'halcyon';
+};
+
 export type CastingTrack = typeof CastingTrack[keyof typeof CastingTrack];
 
 
@@ -4202,16 +4607,76 @@ export const ReceiptRole = {
   display_only: 'display_only',
 } as const;
 
-/**
- * At-will access lasts as long as the source permits. A daily use
- * shared by several spells is spent on one member chosen at casting.
- */
-export type InnateUses = {
-  duration: SpellDuration;
-  kind: 'at_will';
+export type RepertoireGrant = {
+  kind: 'gift';
 } | {
-  kind: 'shared_daily';
+  kind: 'mystery_gift';
+} | {
+  kind: 'muse';
+} | {
+  kind: 'attuned_signature';
+} | {
+  kind: 'apparition_addition';
+} | {
+  kind: 'repertoire_addition';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'repertoire_choice';
+} | {
+  kind: 'fixed_cantrip';
+} | {
+  kind: 'cantrip_choice';
+} | {
+  kind: 'temporary_repertoire';
 };
+
+export type StudyGrant = typeof StudyGrant[keyof typeof StudyGrant];
+
+
+export const StudyGrant = {
+  studious_spell: 'studious_spell',
+  keepsake: 'keepsake',
+  familiar: 'familiar',
+  familiar_off_list: 'familiar_off_list',
+  familiar_choice: 'familiar_choice',
+  dirge: 'dirge',
+} as const;
+
+export type ListAccess = typeof ListAccess[keyof typeof ListAccess];
+
+
+export const ListAccess = {
+  list_only: 'list_only',
+  focus_access: 'focus_access',
+  curriculum_access: 'curriculum_access',
+} as const;
+
+export type PreparationGrant = {
+  kind: 'creed';
+  /** @minimum 0 */
+  slot: number;
+} | {
+  kind: 'battle_font';
+} | {
+  kind: 'both_fonts';
+} | {
+  cast_rank: SpellRank;
+  kind: 'restricted';
+} | {
+  cast_rank: SpellRank;
+  condition: SpellItemUse;
+  kind: 'item';
+};
+
+export type Replacement = typeof Replacement[keyof typeof Replacement];
+
+
+export const Replacement = {
+  channel: 'channel',
+  prepared_replacement: 'prepared_replacement',
+  turn_replacement: 'turn_replacement',
+} as const;
 
 export type PsiCantripRole = typeof PsiCantripRole[keyof typeof PsiCantripRole];
 
@@ -4228,10 +4693,18 @@ export const PsiCantripRole = {
  * spell slot nor a choice of one item from the deity's list.
  */
 export type SpellBenefit = {
+  kind: 'focus';
+  origin: SpellOrigin;
+  rank: SpellRank;
+  role: FocusSpell;
+} | {
   cast_rank: SpellRank;
+  duration: SpellDuration;
   kind: 'innate';
   listed_rank: SpellRank;
   origin: SpellOrigin;
+  recipient: SpellRecipient;
+  trigger: SpellTrigger;
   uses: InnateUses;
 } | {
   kind: 'curriculum';
@@ -4249,8 +4722,63 @@ export type SpellBenefit = {
   /** @minimum 0 */
   minimum_remaining_slot: number;
 } | {
-  kind: 'rule';
-  rule: SpellRule;
+  grant: RepertoireGrant;
+  kind: 'repertoire_entry';
+  learned_rank: SpellRank;
+  listed_rank: SpellRank;
+  origin: SpellOrigin;
+  trigger: SpellTrigger;
+} | {
+  grant: StudyGrant;
+  kind: 'study';
+  learned_rank: SpellRank;
+  origin: SpellOrigin;
+  trigger: SpellTrigger;
+} | {
+  access: ListAccess;
+  kind: 'spell_list';
+  listed_rank: SpellRank;
+  origin: SpellOrigin;
+  trigger: SpellTrigger;
+} | {
+  kind: 'prepare';
+  listed_rank: SpellRank;
+  origin: SpellOrigin;
+  permission: PreparationGrant;
+} | {
+  kind: 'substitute';
+  listed_rank: SpellRank;
+  origin: SpellOrigin;
+  replacement: Replacement;
+} | {
+  cast_rank: SpellRank;
+  duration: SpellDuration;
+  kind: 'cast';
+  listed_rank: SpellRank;
+  origin: SpellOrigin;
+  recipient: SpellRecipient;
+  trigger: SpellTrigger;
+  uses: CastGrant;
+} | {
+  cast_rank: SpellRank;
+  kind: 'heighten_grant';
+  listed_rank: SpellRank;
+  origin: SpellOrigin;
+} | {
+  kind: 'signature_if_known';
+  listed_rank: SpellRank;
+  origin: SpellOrigin;
+} | {
+  condition: SpellItemUse;
+  kind: 'free_learning';
+  listed_rank: SpellRank;
+  origin: SpellOrigin;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'ritual_choice';
+  /** @minimum 0 */
+  rank: number;
 } | {
   kind: 'psi_cantrip';
   role: PsiCantripRole;

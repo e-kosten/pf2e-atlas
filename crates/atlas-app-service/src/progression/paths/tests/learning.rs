@@ -39,7 +39,7 @@ fn rules(
                 return None;
             };
             let change = match spell.effect {
-                SpellAdvancementEffect::Rule { rule } => rule.change,
+                SpellAdvancementEffect::Contribution { rule } => rule.operation.change(),
                 SpellAdvancementEffect::Adaptation { effect } => effect.change(),
                 _ => return None,
             };
@@ -546,12 +546,7 @@ fn ancestry_innate_keeps_shared_uses_separate_from_lasting_grants() {
         )
         .unwrap();
     for (target, expected) in [
-        (
-            "spells-srd:BBvV7qoXGdw09q1C",
-            InnateUses::AtWill {
-                duration: SpellDuration::Lasting,
-            },
-        ),
+        ("spells-srd:BBvV7qoXGdw09q1C", InnateUses::AtWill),
         ("spells-srd:qvwIwJ9QBihy8R0t", InnateUses::SharedDaily),
         ("spells-srd:9F4qWQ1ITWFSNDiz", InnateUses::SharedDaily),
         ("spells-srd:YIMampGpij4Y30yE", InnateUses::SharedDaily),
@@ -604,7 +599,14 @@ fn ancestry_innate_keeps_shared_uses_separate_from_lasting_grants() {
             .unwrap();
         assert_eq!(rules(&atlas, mage, restored.visit_scope.as_deref()), rows);
         assert_eq!(award.target.to_string(), target);
-        assert!(matches!(award.spell, Some(SpellBenefit::Innate {uses,..}) if uses == expected));
+        let duration = if expected == InnateUses::SharedDaily {
+            SpellDuration::OneCast
+        } else {
+            SpellDuration::Lasting
+        };
+        assert!(
+            matches!(award.spell,Some(SpellBenefit::Innate{uses,duration:d,..}) if uses==expected&&d==duration)
+        );
     }
 }
 

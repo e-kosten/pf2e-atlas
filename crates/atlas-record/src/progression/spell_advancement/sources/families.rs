@@ -96,28 +96,24 @@ fn entries(section: ElementRef<'_>) -> Option<Vec<String>> {
 }
 
 fn row(html: &Html, kind: Kind, branch: Option<String>) -> Option<SourceRule> {
-    use Limit::{
-        AdvancedBloodline, AdvancedRevelation, AttunedSignature, Bloodline, Gift, GreaterBloodline,
-        GreaterRevelation, InitialRevelation, MysteryGift, PrimaryApparition,
-    };
     let (class, titles, focus, gift) = match kind {
         Kind::Apparition => (
             "Animist",
             &["Apparition Spells"][..],
             "Vessel Spell",
-            AttunedSignature,
+            Member::Repertoire(Entry::AttunedSignature),
         ),
         Kind::Mystery => (
             "Oracle",
             &["Granted Spells"][..],
             "Revelation Spells",
-            MysteryGift,
+            Member::Repertoire(Entry::MysteryGift),
         ),
         Kind::Roster => (
             "Sorcerer",
             &["Sorcerous Gifts", "Granted Spells"][..],
             "Bloodline Spells",
-            Gift,
+            Member::Repertoire(Entry::Gift),
         ),
         _ => return None,
     };
@@ -145,7 +141,7 @@ fn row(html: &Html, kind: Kind, branch: Option<String>) -> Option<SourceRule> {
         if ranks != [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] || !body(focus).starts_with(SPELL) {
             return None;
         }
-        roles.push(PrimaryApparition);
+        roles.push(Member::Focus(F::PrimaryApparition));
     } else {
         if entries(focus)? != ["initial", "advanced", "greater"] {
             return None;
@@ -154,7 +150,11 @@ fn row(html: &Html, kind: Kind, branch: Option<String>) -> Option<SourceRule> {
             if ranks.len() != 4 || ranks[0] != 0 {
                 return None;
             }
-            roles.extend([InitialRevelation, AdvancedRevelation, GreaterRevelation]);
+            roles.extend([
+                Member::Focus(F::InitialRevelation),
+                Member::Focus(F::AdvancedRevelation),
+                Member::Focus(F::GreaterRevelation),
+            ]);
             domains = self::domains(html)?;
         } else {
             source_tradition = tradition(html);
@@ -164,7 +164,11 @@ fn row(html: &Html, kind: Kind, branch: Option<String>) -> Option<SourceRule> {
                 return None;
             }
             let gaps: Vec<_> = (0..=9).filter(|r| !ranks.contains(r)).collect();
-            roles.extend([Bloodline, AdvancedBloodline, GreaterBloodline]);
+            roles.extend([
+                Member::Focus(F::Bloodline),
+                Member::Focus(F::AdvancedBloodline),
+                Member::Focus(F::GreaterBloodline),
+            ]);
             // Focus ranks are not a learned repertoire slot.
             ranks.resize(roles.len(), 0);
             if branch.is_some() {
@@ -200,7 +204,10 @@ fn row(html: &Html, kind: Kind, branch: Option<String>) -> Option<SourceRule> {
                         return None;
                     }
                     branches.extend(std::iter::repeat_n(name, row.len()));
-                    roles.extend(std::iter::repeat_n(Gift, row.len()));
+                    roles.extend(std::iter::repeat_n(
+                        Member::Repertoire(Entry::Gift),
+                        row.len(),
+                    ));
                     ranks.extend(row);
                 }
                 if seen.len() < 2 {
@@ -233,7 +240,6 @@ fn row(html: &Html, kind: Kind, branch: Option<String>) -> Option<SourceRule> {
 // Only the labelled grant section supplies members. Other links in a
 // study can illustrate its play style without granting those spells.
 fn prepared_feature(html: &Html, class: &str) -> Option<SourceRule> {
-    use Limit::{Conflux, Familiar, FamiliarChoice, Hex, Order, StudiousSpell};
     let mut row = SourceRule {
         kind: Kind::Roster,
         mode: Some(CastingMode::Prepared),
@@ -255,7 +261,7 @@ fn prepared_feature(html: &Html, class: &str) -> Option<SourceRule> {
             if all.len() != 1 || !spell.starts_with(SPELL) {
                 return None;
             }
-            row.role = Some(Order);
+            row.role = Some(Member::Focus(F::Order));
             ("Druid", SpellTradition::Primal)
         }
         "magus" => {
@@ -270,7 +276,12 @@ fn prepared_feature(html: &Html, class: &str) -> Option<SourceRule> {
                 return None;
             }
             row.positions = (suffix + 1..=all.len()).collect();
-            row.roles = vec![Conflux, StudiousSpell, StudiousSpell, StudiousSpell];
+            row.roles = vec![
+                Member::Focus(F::Conflux),
+                Member::Study(StudyGrant::StudiousSpell),
+                Member::Study(StudyGrant::StudiousSpell),
+                Member::Study(StudyGrant::StudiousSpell),
+            ];
             ("Magus", SpellTradition::Arcane)
         }
         "witch" => {
@@ -290,8 +301,12 @@ fn prepared_feature(html: &Html, class: &str) -> Option<SourceRule> {
                 return None;
             }
             row.roles = match learned.matches(SPELL).count() {
-                1 => vec![Hex, Familiar],
-                2 if learned.contains(" or ") => vec![Hex, FamiliarChoice, FamiliarChoice],
+                1 => vec![Member::Focus(F::Hex), Member::Study(StudyGrant::Familiar)],
+                2 if learned.contains(" or ") => vec![
+                    Member::Focus(F::Hex),
+                    Member::Study(StudyGrant::FamiliarChoice),
+                    Member::Study(StudyGrant::FamiliarChoice),
+                ],
                 _ => return None,
             };
             ("Witch", tradition(html)?)
@@ -303,7 +318,7 @@ fn prepared_feature(html: &Html, class: &str) -> Option<SourceRule> {
     Some(row)
 }
 
-fn lesson_roles(html: &Html) -> Option<Vec<Limit>> {
+fn lesson_roles(html: &Html) -> Option<Vec<Member>> {
     let mut paragraphs = html.root_element().child_elements();
     let p = paragraphs.next()?;
     if p.value().name() != "p" || paragraphs.next().is_some() {
@@ -331,7 +346,10 @@ fn lesson_roles(html: &Html) -> Option<Vec<Limit>> {
     .find_map(|prefix| rest.strip_prefix(prefix))?
     .strip_suffix('.')?;
     if spell(learned) {
-        return Some(vec![Limit::Hex, Limit::Familiar]);
+        return Some(vec![
+            Member::Focus(F::Hex),
+            Member::Study(StudyGrant::Familiar),
+        ]);
     }
     let (head, last) = learned
         .strip_prefix("your choice of ")?
@@ -339,11 +357,11 @@ fn lesson_roles(html: &Html) -> Option<Vec<Limit>> {
     let mut choices = head.split(", ");
     (spell(last) && choices.clone().count() == 3 && choices.all(spell)).then(|| {
         vec![
-            Limit::Hex,
-            Limit::FamiliarChoice,
-            Limit::FamiliarChoice,
-            Limit::FamiliarChoice,
-            Limit::FamiliarChoice,
+            Member::Focus(F::Hex),
+            Member::Study(StudyGrant::FamiliarChoice),
+            Member::Study(StudyGrant::FamiliarChoice),
+            Member::Study(StudyGrant::FamiliarChoice),
+            Member::Study(StudyGrant::FamiliarChoice),
         ]
     })
 }
@@ -356,7 +374,13 @@ fn lessons_require_the_actual_learning_clause() {
             "<p>You gain the {link} hex, and your familiar learns {tail}.</p>"
         )))
     };
-    assert_eq!(lesson(&link), Some(vec![Limit::Hex, Limit::Familiar]));
+    assert_eq!(
+        lesson(&link),
+        Some(vec![
+            Member::Focus(F::Hex),
+            Member::Study(StudyGrant::Familiar)
+        ])
+    );
     assert!(lesson("").is_none());
     assert!(lesson(&format!("nothing. For example {link}")).is_none());
     assert!(
@@ -480,6 +504,9 @@ fn hybrid_study_ignores_examples_before_its_spell_sections() {
     assert!(prepared_feature(&malformed, "magus").is_none());
     let source = prepared_feature(&Html::parse_fragment(&text), "magus").unwrap();
     assert_eq!(source.positions, [2, 3, 4, 5]);
-    assert_eq!(source.roles[0], Limit::Conflux);
-    assert_eq!(source.roles[1..], [Limit::StudiousSpell; 3]);
+    assert_eq!(source.roles[0], Member::Focus(F::Conflux));
+    assert_eq!(
+        source.roles[1..],
+        [Member::Study(StudyGrant::StudiousSpell); 3]
+    );
 }

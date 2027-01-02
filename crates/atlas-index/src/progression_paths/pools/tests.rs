@@ -778,7 +778,7 @@ fn spell_list_search_parity_and_trigger_witnesses() {
             };
             use atlas_domain::SpellOrigin;
             let origin = match benefit.effect {
-                Benefit::Rule { rule } => match rule.origin {
+                Benefit::Contribution { rule } => match rule.origin {
                     SpellOrigin::Class { .. } => "class",
                     SpellOrigin::Archetype { .. } if spelling.trigger.is_some() => "tier",
                     SpellOrigin::Archetype { .. } => "archetype",

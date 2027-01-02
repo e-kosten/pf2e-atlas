@@ -1,12 +1,13 @@
 //! Spell acquisitions consume verified schedule milestones. Daily rows remain totals.
 use super::{
-    sources::{self, Kind, SourceRule, choose, rule},
+    sources::{self, Kind, Member, SourceRule, contribution},
     *,
 };
 use crate::progression::{class_sources::ClassCasting, timing};
+use atlas_domain::SpellOperation as Op;
 use atlas_domain::{
-    SpellAmount as Amount, SpellChange as Change, SpellLimit as Limit, SpellOrigin,
-    SpellPool as Pool, SpellRank as Rank, SpellRule, SpellTrigger as Trigger,
+    FocusSpell as F, SpellAmount as Amount, SpellChange as Change, SpellContribution, SpellOrigin,
+    SpellPool as Pool, SpellRank as Rank, SpellTrigger as Trigger,
 };
 mod classes;
 mod schools;
@@ -43,12 +44,12 @@ impl Benefits<'_> {
         ));
     }
 
-    fn add(&mut self, level: Option<u8>, terms: SpellRule, text: impl Into<String>) {
+    fn add(&mut self, level: Option<u8>, terms: SpellContribution, text: impl Into<String>) {
         self.qualified(
             level,
             terms,
             text,
-            self.source.condition(terms.limit),
+            self.source.condition(sources::focus_role(terms.operation)),
             self.source.selector,
             None,
         );
@@ -57,16 +58,18 @@ impl Benefits<'_> {
     fn qualified(
         &mut self,
         level: Option<u8>,
-        terms: SpellRule,
+        terms: SpellContribution,
         text: impl Into<String>,
         condition: Option<atlas_domain::ActivationCondition>,
         selector: Option<atlas_domain::ClassTraditionSource>,
-        affected_spell: Option<atlas_domain::RecordKey>,
+        event: Option<&sources::Supplement>,
     ) {
         let tradition = terms.tradition();
         let text = text.into();
         let stage = SpellAdvancement {
-            affected_spell,
+            affected_spell: event
+                .and_then(|e| e.member)
+                .map(|n| self.source.spells[n.get() - 1].clone()),
             varies_by_tradition: self.source.alternatives || self.source.selector.is_some(),
             field: if self.source.kind == Kind::TraditionChoice {
                 "/system/rules/0/choices"
@@ -77,26 +80,19 @@ impl Benefits<'_> {
             level,
             tradition,
             mode: match self.source.kind {
-                Kind::Benefit if terms.trigger == Trigger::AbsorbSpell => {
-                    Some(if terms.change == Change::Substitution {
-                        CastingMode::Prepared
-                    } else {
-                        CastingMode::Repertoire
-                    })
-                }
-                Kind::Expansion => Some(if terms.change == Change::Capacity {
+                Kind::Expansion => Some(if terms.operation.change() == Change::Capacity {
                     CastingMode::Prepared
                 } else {
                     CastingMode::Repertoire
                 }),
-                _ => self.source.mode,
+                _ => event.and_then(|e| e.mode).or(self.source.mode),
             },
             archetype: self.source.path.as_ref().map(|p| p.entry.clone()),
-            effect: Effect::Rule { rule: terms },
+            effect: Effect::Contribution { rule: terms },
             journal: None,
             written: text,
         };
-        if terms.change == Change::Unknown {
+        if terms.operation.change() == Change::Unknown {
             self.unresolved.push(stage);
             return;
         }
@@ -188,11 +184,9 @@ impl Benefits<'_> {
     fn initial_focus(&mut self, count: u8) {
         self.add(
             None,
-            SpellRule {
+            SpellContribution {
                 trigger: Trigger::FirstFocus,
-                amount: Amount::Minimum { count },
-                limit: Limit::FocusCap { maximum: 3 },
-                ..rule(self.source.origin(), Change::FocusPool)
+                ..contribution(self.source.origin(), Op::StartPool { count, maximum: 3 })
             },
             format!(
                 "Start with {count} Focus {} in a shared pool of up to 3.",
@@ -269,36 +263,34 @@ impl Benefits<'_> {
     fn prepare(&mut self, table: Option<&ClassCasting>) {
         use Kind::*;
         let src = self.source;
-        let base = |c| rule(src.origin(), c);
+
         let tenth = Rank::Exact { rank: 10 };
         if let Some(text) = &src.unresolved {
-            self.add(
-                None,
-                SpellRule {
-                    limit: Limit::Disputed,
-                    ..base(Change::Unknown)
-                },
-                text,
-            )
+            self.add(None, contribution(src.origin(), Op::Unresolved), text)
         }
         match src.focus_pool {
             Some(sources::FocusPool::Start) => self.initial_focus(1),
             Some(sources::FocusPool::Increase) => self.add(
                 None,
-                SpellRule {
-                    amount: Amount::Add { count: 1 },
-                    limit: Limit::FocusCap { maximum: 3 },
-                    ..base(Change::FocusPool)
-                },
+                contribution(
+                    src.origin(),
+                    Op::IncreasePool {
+                        count: 1,
+                        maximum: 3,
+                    },
+                ),
                 "Increase your focus pool by 1, to a maximum of 3.",
             ),
             Some(sources::FocusPool::Refocus) => self.add(
                 None,
-                SpellRule {
-                    amount: Amount::Refill,
+                SpellContribution {
                     trigger: Trigger::Recovery,
-                    limit: Limit::Refocus,
-                    ..base(Change::FocusPool)
+                    ..contribution(
+                        src.origin(),
+                        Op::RefillPool {
+                            method: atlas_domain::FocusRefill::Refocus,
+                        },
+                    )
                 },
                 "When you Refocus, regain all your Focus Points instead of 1.",
             ),
@@ -306,13 +298,13 @@ impl Benefits<'_> {
         }
         for event in &src.effects {
             let terms = event.terms(src.origin());
-            if src.alternatives && terms.is_list_pick() && terms.tradition().is_none() {
+            if src.alternatives && terms.pick().is_some() && terms.tradition().is_none() {
                 use SpellTradition::*;
                 let first = self.grants.len();
                 for tradition in [Arcane, Divine, Occult, Primal] {
                     self.add(
                         event.level,
-                        SpellRule {
+                        SpellContribution {
                             origin: SpellOrigin::Granted { tradition },
                             ..terms
                         },
@@ -330,12 +322,12 @@ impl Benefits<'_> {
                 event.text.clone(),
                 src.event_condition(event, terms),
                 src.selector,
-                event.member.map(|n| src.spells[n.get() - 1].clone()),
+                Some(event),
             );
         }
         match src.kind {
             Path | Benefit => {}
-            Adaptation=>self.adaptation(),
+            Adaptation => self.adaptation(),
             TraditionChoice => self.tradition_choice(),
             Casting => {
                 if let Some(table) = table {
@@ -347,65 +339,77 @@ impl Benefits<'_> {
             Familiar => {
                 for (limit, text) in [
                     (
-                        Limit::ConsumeWrittenSpell { minutes: 60 },
+                        atlas_domain::LearnedTerms::ConsumeWrittenSpell { minutes: 60 },
                         "Your familiar can learn a spell from your tradition by consuming a written copy over 1 hour. Use a scroll or a copy prepared with Learn a Spell.",
                     ),
-                    (
-                        Limit::OtherWitchFamiliar,
-                        "Use Learn a Spell at the usual cost to teach your familiar a spell of your tradition from another witch’s familiar. Both familiars must be present throughout. You can’t prepare directly from the other familiar.",
-                    ),
+                    (atlas_domain::LearnedTerms::OtherWitchFamiliar, "Use Learn a Spell at the usual cost to teach your familiar a spell of your tradition from another witch’s familiar. Both familiars must be present throughout. You can’t prepare directly from the other familiar."),
                 ] {
                     self.add(
                         None,
-                        SpellRule {
+                        SpellContribution {
                             recipient: atlas_domain::SpellRecipient::Familiar,
                             trigger: Trigger::LearningSuccess,
-                            pool: Pool::ChosenSource,
-                            limit,
-                            ..base(Change::Learned)
+                            ..contribution(
+                                src.origin(),
+                                Op::Learned {
+                                    pool: Pool::ChosenSource,
+                                    limit,
+                                },
+                            )
                         },
                         text,
                     );
                 }
                 self.add(
                     None,
-                    SpellRule {
+                    SpellContribution {
                         recipient: atlas_domain::SpellRecipient::Familiar,
-                        pool: Pool::Known,
                         trigger: Trigger::DailyPreparations,
-                    duration: atlas_domain::SpellDuration::Lasting,
-                        ..base(Change::Recall)
+                        duration: atlas_domain::SpellDuration::Lasting,
+                        ..contribution(
+                            src.origin(),
+                            Op::Recall {
+                                pool: Pool::Known,
+                                amount: Amount::Permission,
+                                slot_rank: Rank::Unspecified,
+                                limit: atlas_domain::RecallTerms::None,
+                            },
+                        )
                     },
                     "A replacement familiar retains the prior familiar’s spells. Existing preparations survive its loss.",
                 );
             }
             Fey => self.add(
                 None,
-                SpellRule {
-                    pool: Pool::ChosenSource,
-                    limit: Limit::FeyGift,
-                    ..base(Change::LearnPermission)
-                },
+                contribution(
+                    src.origin(),
+                    Op::LearnPermission {
+                        pool: Pool::ChosenSource,
+                        limit: atlas_domain::LearnPermissionTerms::FeyGift,
+                    },
+                ),
                 "With a fey eidolon you can also learn arcane illusion or mental spells. Cast them as primal spells.",
             ),
             Roster => {
-                if src.roles.contains(&Limit::HexChoice)
-                    || src.roles.contains(&Limit::Link)
-                    || src.roles.contains(&Limit::Conflux)
+                if src.roles.contains(&Member::Focus(F::HexChoice))
+                    || src.roles.contains(&Member::Focus(F::Link))
+                    || src.roles.contains(&Member::Focus(F::Conflux))
                 {
                     self.initial_focus(1)
                 }
-                if src.roles.len() == 3 && src.roles.contains(&Limit::Grave) {
+                if src.roles.len() == 3 && src.roles.contains(&Member::Focus(F::Grave)) {
                     self.initial_focus(2);
                     self.add(
                         None,
-                        SpellRule {
+                        SpellContribution {
                             trigger: Trigger::Recovery,
-                            amount: Amount::Add {
-                                count: 2,
-                            },
-                            limit: Limit::DestroyThrall,
-                            ..base(Change::FocusPool)
+                            ..contribution(
+                                src.origin(),
+                                Op::RecoverPoints {
+                                    count: 2,
+                                    method: atlas_domain::PointRecovery::DestroyThrall,
+                                },
+                            )
                         },
                         "When you begin Refocusing with a thrall, you can destroy it to regain 2 points.",
                     );
@@ -413,21 +417,19 @@ impl Benefits<'_> {
             }
             InitialFocus => {
                 let psychic = src.class_name.as_deref() == Some("Psychic");
-                self.initial_focus(if psychic {
-                    2
-                } else {
-                    1
-                });
+                self.initial_focus(if psychic { 2 } else { 1 });
                 if psychic {
                     self.add(
                         None,
-                        SpellRule {
+                        SpellContribution {
                             trigger: Trigger::Recovery,
-                            amount: Amount::Add {
-                                count: 2,
-                            },
-                            limit: Limit::PsiRecovery,
-                            ..base(Change::FocusPool)
+                            ..contribution(
+                                src.origin(),
+                                Op::RecoverPoints {
+                                    count: 2,
+                                    method: atlas_domain::PointRecovery::PsiRecovery,
+                                },
+                            )
                         },
                         "Refocus restores 2 points instead of 1 if you’ve spent points only on amps or psychic abilities since your last Refocus.",
                     );
@@ -435,15 +437,13 @@ impl Benefits<'_> {
             }
             FocusGrowth => self.add(
                 None,
-                SpellRule {
-                    amount: Amount::Add {
+                contribution(
+                    src.origin(),
+                    Op::IncreasePool {
                         count: 1,
-                    },
-                    limit: Limit::FocusCap {
                         maximum: 3,
                     },
-                    ..base(Change::FocusPool)
-                },
+                ),
                 "Increase your focus pool by 1, up to 3 points.",
             ),
             DivineAccess => self.divine_access(),
@@ -456,64 +456,76 @@ impl Benefits<'_> {
             }
             WidenFont => self.add(
                 None,
-                SpellRule {
+                SpellContribution {
                     trigger: Trigger::DailyPreparations,
                     duration: atlas_domain::SpellDuration::UntilPreparation,
-                    pool: Pool::Named,
-                    limit: Limit::FontPermission,
-                    ..base(Change::Preparation)
+                    ..contribution(
+                        src.origin(),
+                        Op::Preparation {
+                            pool: Pool::Named,
+                            amount: Amount::Permission,
+                            slot_rank: Rank::Unspecified,
+                            limit: atlas_domain::PreparationTerms::FontPermission,
+                        },
+                    )
                 },
                 "Prepare Heal or Harm in your font slots, in any combination.",
             ),
             Channel => self.add(
                 None,
-                SpellRule {
+                SpellContribution {
                     trigger: Trigger::Cast,
-                    pool: Pool::Named,
-                    limit: Limit::FontPermission,
                     duration: atlas_domain::SpellDuration::OneCast,
-                    ..base(Change::Substitution)
+                    ..contribution(
+                        src.origin(),
+                        Op::Substitution {
+                            pool: Pool::Named,
+                            amount: Amount::Permission,
+                            slot_rank: Rank::Unspecified,
+                            cast_rank: Rank::Unspecified,
+                            limit: atlas_domain::SubstitutionTerms::FontPermission,
+                        },
+                    )
                 },
                 "Use a healing font spell for an eligible restorative spell of the same rank when casting.",
             ),
             RestrictedSlot => self.add(
                 None,
-                SpellRule {
-                    amount: Amount::Add {
+                contribution(
+                    src.origin(),
+                    Op::AdditionalSlots {
+                        pool: Pool::ChosenSource,
                         count: 1,
+                        slot_rank: Rank::Highest { offset: 0 },
+                        limit: atlas_domain::CapacityTerms::MysterySlot,
                     },
-                    slot_rank: Rank::Highest {
-                        offset: 0,
-                    },
-                    limit: Limit::MysterySlot,
-                    pool: Pool::ChosenSource,
-                    ..base(Change::Capacity)
-                },
+                ),
                 "1 additional highest-rank slot for heightened mystery spells or spells learned through Divine Access or Mysterious Repertoire.",
             ),
             // Each reviewed domain is one member of the named focus choice.
             Domain => {}
             Incarnation => self.add(
                 None,
-                SpellRule {
-                    slot_rank: tenth,
-                    cast_rank: tenth,
-                    limit: Limit::ApparitionSlot,
-                    pool: Pool::ChosenSource,
-                    ..base(Change::Casting)
-                },
+                contribution(
+                    src.origin(),
+                    Op::CastApparition {
+                        slot_rank: tenth,
+                        cast_rank: tenth,
+                    },
+                ),
                 "The rank-10 apparition slot can cast heightened apparition spells or Avatar using your primary apparition’s form.",
             ),
             PreparedTenth => self.add(
                 None,
-                SpellRule {
-                    slot_rank: tenth,
-                    amount: Amount::Add {
+                contribution(
+                    src.origin(),
+                    Op::AdditionalSlots {
+                        pool: Pool::None,
                         count: 1,
+                        slot_rank: tenth,
+                        limit: atlas_domain::CapacityTerms::RankTen,
                     },
-                    limit: Limit::RankTen,
-                    ..base(Change::Capacity)
-                },
+                ),
                 "Gain a rank-10 prepared animist slot, separate from your apparition slot.",
             ),
             School | Trunk | Runelord | Elemental => self.curriculum(),
@@ -522,15 +534,15 @@ impl Benefits<'_> {
             Composition => {
                 self.add(
                     None,
-                    SpellRule {
-                        amount: Amount::Minimum {
-                            count: 1,
-                        },
+                    SpellContribution {
                         trigger: Trigger::FirstFocus,
-                        limit: Limit::FocusCap {
-                            maximum: 3,
-                        },
-                        ..base(Change::FocusPool)
+                        ..contribution(
+                            src.origin(),
+                            Op::StartPool {
+                                count: 1,
+                                maximum: 3,
+                            },
+                        )
                     },
                     "Start a shared focus pool with 1 point. Composition cantrips cost no Focus Points.",
                 );
@@ -538,29 +550,31 @@ impl Benefits<'_> {
             PreparedCapstone | Magnum => self.tenth_rank(),
             ArchwizardMight | Encore => self.add(
                 None,
-                SpellRule {
-                    slot_rank: tenth,
-                    amount: Amount::Add {
+                contribution(
+                    src.origin(),
+                    Op::AdditionalSlots {
+                        pool: Pool::None,
                         count: 1,
+                        slot_rank: tenth,
+                        limit: atlas_domain::CapacityTerms::RankTen,
                     },
-                    limit: Limit::RankTen,
-                    ..base(Change::Capacity)
-                },
+                ),
                 "Gain a second rank-10 slot.",
             ),
             Substitution => self.add(
                 None,
-                SpellRule {
-                    pool: Pool::Known,
-                    trigger: Trigger::Substitution {
-                        minutes: 10,
-                    },
-                    amount: Amount::Replace {
-                        count: 1,
-                    },
-                    slot_rank: Rank::SameAsReplaced,
-                    limit: Limit::InterruptedRetainsOriginal,
-                    ..base(Change::Substitution)
+                SpellContribution {
+                    trigger: Trigger::Substitution { minutes: 10 },
+                    ..contribution(
+                        src.origin(),
+                        Op::Substitution {
+                            pool: Pool::Known,
+                            amount: Amount::Replace { count: 1 },
+                            slot_rank: Rank::SameAsReplaced,
+                            cast_rank: Rank::Unspecified,
+                            limit: atlas_domain::SubstitutionTerms::InterruptedRetainsOriginal,
+                        },
+                    )
                 },
                 "Spend 10 minutes to replace 1 prepared spell from your book. Interruption leaves the original prepared.",
             ),
@@ -568,33 +582,42 @@ impl Benefits<'_> {
             Staff => self.staff(),
             ArcaneCantrip => self.add(
                 None,
-                SpellRule {
-                    pool: Pool::CommonOrAccess,
-                    amount: choose(1),
-                    learned_rank: Rank::Cantrip,
-                    cast_rank: Rank::HalfLevelUp,
-                    limit: Limit::AtWill,
-                    ..base(Change::Innate)
-                },
+                contribution(
+                    src.origin(),
+                    Op::ChooseInnate {
+                        pool: Pool::CommonOrAccess,
+                        count: 1,
+                        learned_rank: Rank::Cantrip,
+                        cast_rank: Rank::HalfLevelUp,
+                        uses: atlas_domain::InnateUses::AtWill,
+                        filter: atlas_domain::SpellListFilter::Ordinary,
+                    },
+                ),
                 "Choose 1 arcane cantrip to cast at will as an innate spell.",
             ),
             Learn => {
                 self.add(
                     None,
-                    SpellRule {
-                        pool: Pool::ChosenSource,
-                        limit: Limit::RetryAfterLevelGain,
-                        ..base(Change::LearnPermission)
-                    },
+                    contribution(
+                        src.origin(),
+                        Op::LearnPermission {
+                            pool: Pool::ChosenSource,
+                            limit: atlas_domain::LearnPermissionTerms::RetryAfterLevelGain,
+                        },
+                    ),
                     "Requires the appropriate tradition and skill, instruction or writing, time and materials. If you fail, you can try that spell again after you gain a level.",
                 );
                 self.add(
                     None,
-                    SpellRule {
-                        pool: Pool::ChosenSource,
-                        limit: Limit::SuccessfulCheckAndInstruction,
+                    SpellContribution {
                         trigger: Trigger::LearningSuccess,
-                        ..base(Change::Learned)
+                        ..contribution(
+                            src.origin(),
+                            Op::Learned {
+                                pool: Pool::ChosenSource,
+                                limit: atlas_domain::LearnedTerms::SuccessfulCheckAndInstruction,
+                            },
+                        )
                     },
                     "Success allows learning under your casting source’s rules.",
                 );
@@ -602,75 +625,85 @@ impl Benefits<'_> {
             Expansion => self.expand_cantrips(),
             Split => self.add(
                 None,
-                SpellRule {
-                    pool: Pool::Known,
+                SpellContribution {
                     trigger: Trigger::DailyPreparations,
                     duration: atlas_domain::SpellDuration::UntilPreparation,
-                    slot_rank: Rank::Highest {
-                        offset: 1,
-                    },
-                    amount: choose(2),
-                    limit: Limit::TwoPreparedOneCast,
-                    ..base(Change::Preparation)
+                    ..contribution(
+                        src.origin(),
+                        Op::ChoosePreparation {
+                            pool: Pool::Known,
+                            count: 2,
+                            slot_rank: Rank::Highest { offset: 1 },
+                            learned_rank: Rank::Unspecified,
+                            limit: atlas_domain::PreparationTerms::TwoPreparedOneCast,
+                        },
+                    )
                 },
                 "Prepare 2 spells in one slot below your highest rank. Casting one expends both preparations.",
             ),
             Potential => self.add(
                 None,
-                SpellRule {
-                    pool: Pool::Known,
+                SpellContribution {
                     trigger: Trigger::DailyPreparations,
                     duration: atlas_domain::SpellDuration::UntilPreparation,
-                    cast_rank: Rank::SlotMinus {
-                        ranks: 2,
-                    },
-                    amount: Amount::Replace {
-                        count: 1,
-                    },
-                    limit: Limit::TwoRanksBelow,
-                    ..base(Change::Casting)
+                    ..contribution(
+                        src.origin(),
+                        Op::CastBelowSlot {
+                            count: 1,
+                            pool: Pool::Known,
+                            cast_rank: Rank::SlotMinus { ranks: 2 },
+                        },
+                    )
                 },
                 "Reserve 1 slot. Pick a book spell when casting, at a rank 2 below the slot.",
             ),
             Prodigy => self.add(
                 None,
-                SpellRule {
-                    limit: Limit::CriticalFailureAsFailure,
-                    ..base(Change::LearnPermission)
-                },
+                contribution(
+                    src.origin(),
+                    Op::LearnPermission {
+                        pool: Pool::None,
+                        limit: atlas_domain::LearnPermissionTerms::CriticalFailureAsFailure,
+                    },
+                ),
                 "Treat a critical failure to Learn a Spell as a failure.",
             ),
             Reprepare => self.add(
                 None,
-                SpellRule {
-                    trigger: Trigger::Substitution {
-                        minutes: 10,
-                    },
-                    pool: Pool::Prepared,
-                    slot_rank: Rank::Through {
-                        maximum: 4,
-                    },
-                    limit: Limit::NoDuration,
-                    ..base(Change::Preparation)
+                SpellContribution {
+                    trigger: Trigger::Substitution { minutes: 10 },
+                    ..contribution(
+                        src.origin(),
+                        Op::Preparation {
+                            pool: Pool::Prepared,
+                            amount: Amount::Permission,
+                            slot_rank: Rank::Through { maximum: 4 },
+                            limit: atlas_domain::PreparationTerms::NoDuration,
+                        },
+                    )
                 },
                 "Reprepare a spell cast today, rank 4 or lower with no duration. Spell Substitution also allows a different spell without a duration. The slot retains that restriction until daily preparations.",
             ),
             ExtraMuse => self.add(
                 None,
-                SpellRule {
-                    limit: Limit::QualificationOnly,
-                    ..base(Change::Restriction)
-                },
+                contribution(
+                    src.origin(),
+                    Op::Restriction {
+                        pool: Pool::None,
+                        slot_rank: Rank::Unspecified,
+                        limit: atlas_domain::RestrictionTerms::QualificationOnly,
+                    },
+                ),
                 "A different muse qualifies you for feats without granting its spell.",
             ),
             Advanced => self.add(
                 None,
-                SpellRule {
-                    limit: Limit::AdvancedSchool,
-                    pool: Pool::ChosenSource,
-                    cast_rank: Rank::HalfLevelUp,
-                    ..base(Change::Focus)
-                },
+                contribution(
+                    src.origin(),
+                    Op::AllowFocus {
+                        role: atlas_domain::FocusSpell::AdvancedSchool,
+                    },
+                ),
                 "Gain the advanced focus spell from the school you chose.",
             ),
             _ => {}
@@ -681,21 +714,30 @@ impl Benefits<'_> {
         ) {
             self.add(
                 None,
-                SpellRule {
+                SpellContribution {
                     trigger: Trigger::Cast,
-                    limit: Limit::FocusCost { points: 1 },
-                    cast_rank: Rank::HalfLevelUp,
-                    ..base(Change::Casting)
+                    ..contribution(
+                        src.origin(),
+                        Op::FocusCost {
+                            points: 1,
+                            cast_rank: Rank::HalfLevelUp,
+                            pool: Pool::None,
+                        },
+                    )
                 },
                 "A non-cantrip focus spell costs 1 Focus Point.",
             );
             self.add(
                 None,
-                SpellRule {
+                SpellContribution {
                     trigger: Trigger::Recovery,
-                    limit: Limit::Refocus,
-                    amount: Amount::Add { count: 1 },
-                    ..base(Change::FocusPool)
+                    ..contribution(
+                        src.origin(),
+                        Op::RecoverPoints {
+                            count: 1,
+                            method: atlas_domain::PointRecovery::Refocus,
+                        },
+                    )
                 },
                 "Refocus restores 1 point. Daily preparations restore the pool.",
             );
@@ -703,15 +745,15 @@ impl Benefits<'_> {
         if matches!(src.kind, School | Unified | Runelord | Trunk | Elemental) {
             self.add(
                 None,
-                SpellRule {
-                    amount: Amount::Minimum {
-                        count: 1,
-                    },
+                SpellContribution {
                     trigger: Trigger::FirstFocus,
-                    limit: Limit::FocusCap {
-                        maximum: 3,
-                    },
-                    ..base(Change::FocusPool)
+                    ..contribution(
+                        src.origin(),
+                        Op::StartPool {
+                            count: 1,
+                            maximum: 3,
+                        },
+                    )
                 },
                 "An initial school spell starts a shared focus pool of 1. Focus spells heighten to half your level, rounded up.",
             );

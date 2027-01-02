@@ -102,7 +102,7 @@ function Choices({ entries, pages, complete }: Props) {
     groups.set(key, group);
   }
   for (const group of groups.values()) {
-    if (award(group[0]).spell_selection?.pool.kind === "named")
+    if (award(group[0]).spell_selection?.pool === "named")
       group.sort((a, b) => a.title.localeCompare(b.title));
   }
   const mixed = entries.some((entry) => !award(entry).spell_group);
@@ -123,9 +123,7 @@ function Choices({ entries, pages, complete }: Props) {
   );
   // A common allowance does not imply identical restrictions for its members.
   const conditions = (entry: Entry) =>
-    award(entry).spell_selection?.pool.kind === "named"
-      ? (entry.routes[0].notes ?? [])
-      : [];
+    award(entry).spell_selection?.pool === "named" ? (entry.routes[0].notes ?? []) : [];
   const common = !complete
     ? []
     : conditions(entries[0]).filter((term) =>

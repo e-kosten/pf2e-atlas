@@ -1138,8 +1138,8 @@ fn grants_page_atomically_and_reverse_prioritizes_named_sources() {
     assert!(
         matches!(&spells.entries[..], [entry] if matches!(&entry.outcome,
         atlas_domain::Effect::Advancement(a) if matches!(a.as_ref(),atlas_domain::Advancement::Spell(s)
-            if matches!(s.effect, atlas_domain::SpellAdvancementEffect::Rule { rule }
-                if rule.limit == atlas_domain::SpellLimit::IllusionOrMental && rule.picks() == Some(2)))))
+            if matches!(s.effect, atlas_domain::SpellAdvancementEffect::Contribution { rule }
+                if matches!(rule.operation,atlas_domain::SpellOperation::ChooseInnate{filter:atlas_domain::SpellListFilter::IllusionOrMental,..}) && rule.operation.picks() == Some(2)))))
     );
     let page = read(&broad, 0);
     assert_eq!(page.grants.values().next().unwrap().ranks().count(), 3);

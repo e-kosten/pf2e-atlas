@@ -1,7 +1,7 @@
 //! Earlier innate spells can be granted directly, offered through a checked
 //! literal decision, or chosen from a list. Each list has its own conditions.
 use super::*;
-use atlas_domain::{SpellChange, SpellPool};
+use atlas_domain::SpellPool;
 
 pub type InnateReceipt = (Box<atlas_domain::Receipt>, Option<ActivationCondition>);
 
@@ -86,9 +86,20 @@ impl SqliteIndexReader {
                 }
                 (Some(Effect::Advancement(stage)), None) => {
                     if let Advancement::Spell(source) = stage.as_ref()
-                        && let Benefit::Rule { rule } = source.effect
-                        && rule.change == SpellChange::Innate
-                        && rule.pool == SpellPool::Named
+                        && let Benefit::Contribution { rule } = source.effect
+                        && matches!(
+                            rule.operation,
+                            atlas_domain::SpellOperation::GrantInnate {
+                                pool: SpellPool::Named,
+                                ..
+                            } | atlas_domain::SpellOperation::AllowInnate {
+                                pool: SpellPool::Named,
+                                ..
+                            } | atlas_domain::SpellOperation::ChooseInnate {
+                                pool: SpellPool::Named,
+                                ..
+                            }
+                        )
                     {
                         if named.insert(key.0, source.clone()).is_some() {
                             return Err(IndexError::Invalid(

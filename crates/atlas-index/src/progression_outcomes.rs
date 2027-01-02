@@ -137,7 +137,7 @@ macro_rules! effect_operations {
 }
 
 use atlas_domain::{
-    BookStudy, RankStudy, RepertoireStudy, SpellChange as Destination, SpellRank, SpellRule,
+    BookStudy, RankStudy, RepertoireStudy, SpellContribution, SpellOperation, SpellRank,
     StudySource,
 };
 
@@ -157,17 +157,17 @@ effect_operations! {
         |Spell::SwapOnLearning{..}|Spell::RetrainRepertoire{..}|Spell::LearnHeightenedUnlessSignature
         |Spell::SignaturePerRank|Spell::ReassignSignatureAtSameRank|Spell::Adaptation{..}=>"spell_rule",
         Spell::SpellbookAdditions {store:StudySource::Spellbook|StudySource::Keepsake, study:BookStudy::Cantrips,..}
-        | Spell::Rule { rule: SpellRule { change: Destination::Book, learned_rank: SpellRank::Cantrip, .. } } => "spellbook_cantrips",
+        | Spell::Contribution { rule: SpellContribution {operation:SpellOperation::Book{learned_rank: SpellRank::Cantrip,..},..} } => "spellbook_cantrips",
         Spell::PrepareCantrips { .. } => "prepare_cantrips",
         Spell::RepertoireAdditions { study:RepertoireStudy::Cantrips|RepertoireStudy::WithoutSlots,..} => "repertoire_cantrips",
-        Spell::Rule { rule: SpellRule { change: Destination::Repertoire, learned_rank: SpellRank::Cantrip, .. } } => "repertoire_cantrips",
+        Spell::Contribution { rule: SpellContribution {operation:SpellOperation::ChooseRepertoire{learned_rank: SpellRank::Cantrip,..},..} } => "repertoire_cantrips",
         Spell::RankAdditions { study: RankStudy::Book { store:StudySource::Spellbook|StudySource::Keepsake,.. }, .. } => "spellbook_additions",
         Spell::RankAdditions { study: RankStudy::Repertoire { .. },.. } => "repertoire_additions",
         Spell::SpellSlot { .. } => "spell_slot",
         Spell::SlotCapacity { .. } => "slot_capacity",
-        Spell::Rule { rule: SpellRule { change: Destination::Innate, learned_rank: SpellRank::Cantrip, .. } } => "innate_cantrip",
+        Spell::Contribution { rule: SpellContribution {operation:SpellOperation::ChooseAncestryTradition{..}|SpellOperation::ChooseInnate{learned_rank: SpellRank::Cantrip,..},..} } => "innate_cantrip",
         Spell::SignatureSpell { .. } => "signature_spell",
-        Spell::SpellbookAdditions{..}|Spell::RepertoireAdditions{..}|Spell::Rule { .. } | Spell::RankAdditions { .. } | Spell::FontSlots { .. } => "spell_rule",
+        Spell::SpellbookAdditions{..}|Spell::RepertoireAdditions{..}|Spell::Contribution { .. } | Spell::RankAdditions { .. } | Spell::FontSlots { .. } => "spell_rule",
     }
 }
 
@@ -187,7 +187,7 @@ fn spell_role(a: &Advancement) -> Option<String> {
             Spell::SwapOnLearning { .. } | Spell::RetrainRepertoire { .. } => Swap,
             Spell::SignaturePerRank | Spell::ReassignSignatureAtSameRank => Signature,
             Spell::Adaptation { effect } => effect.change(),
-            Spell::Rule { rule } => rule.change,
+            Spell::Contribution { rule } => rule.operation.change(),
             Spell::SpellbookAdditions { store, .. }
             | Spell::RankAdditions {
                 study: RankStudy::Book { store, .. },

@@ -229,10 +229,12 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
             assert_ne!(psi.condition, sorcerer.condition);
             assert!(matches!(
                 psi.source.effect,
-                atlas_domain::SpellAdvancementEffect::Rule {
-                    rule: atlas_domain::SpellRule {
-                        change: atlas_domain::SpellChange::Repertoire,
-                        learned_rank: atlas_domain::SpellRank::Cantrip,
+                atlas_domain::SpellAdvancementEffect::Contribution {
+                    rule: atlas_domain::SpellContribution {
+                        operation: atlas_domain::SpellOperation::ChooseRepertoire {
+                            learned_rank: atlas_domain::SpellRank::Cantrip,
+                            ..
+                        },
                         ..
                     }
                 }

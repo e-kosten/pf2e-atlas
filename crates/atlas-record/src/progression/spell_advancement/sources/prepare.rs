@@ -183,7 +183,7 @@ impl Evidence {
             };
             row.font = options;
         }
-        if row.role == Some(Limit::TemporaryRepertoire) {
+        if row.role == Some(Member::Repertoire(Entry::TemporaryRepertoire)) {
             use atlas_foundry_model::generated::AbilitySystemSourceFrequencyPer::PT1H;
             row.per_hour = access::feat_source(record)
                 .and_then(|f| f.system.as_value()?.frequency.as_value())
@@ -271,10 +271,11 @@ impl Evidence {
                 return Err(format!("Unverified spell branches on {key}"));
             }
             for event in &row.effects {
-                if let Some(member) = event.member
-                    && (event.enhancement.is_none() || member.get() > row.spells.len())
-                {
-                    return Err(format!("Invalid enhancement target on {key}"));
+                if !event.valid_for(row) {
+                    return Err(format!(
+                        "Invalid spell contribution on {key}: {:?}",
+                        event.operation
+                    ));
                 }
             }
             for terms in row.overrides.drain(..) {
@@ -309,7 +310,9 @@ impl Evidence {
             {
                 if matches!(
                     role,
-                    Limit::Gift | Limit::MysteryGift | Limit::AttunedSignature
+                    Member::Repertoire(Entry::Gift)
+                        | Member::Repertoire(Entry::MysteryGift)
+                        | Member::Repertoire(Entry::AttunedSignature)
                 ) && (printed > given || (*printed == 0) != (*given == 0))
                 {
                     return Err(format!("Invalid learned rank on {key}"));
@@ -337,7 +340,7 @@ impl Evidence {
                 let mut traditions = row
                     .effects
                     .iter()
-                    .filter(|e| e.change == Change::Innate)
+                    .filter(|e| e.operation.change() == Change::Innate)
                     .filter_map(|e| e.terms(row.origin()).tradition())
                     .collect::<Vec<_>>();
                 if row.kind == Kind::ArcaneCantrip {
@@ -413,7 +416,7 @@ impl Evidence {
 }
 
 impl SourceRule {
-    fn school(&self) -> bool {
+    pub(super) fn school(&self) -> bool {
         matches!(
             self.kind,
             Kind::School | Kind::Trunk | Kind::Branch | Kind::Sin | Kind::Runelord
@@ -460,7 +463,7 @@ impl SourceRule {
             }
             self.spells = tail.to_vec();
         } else if matches!(self.kind, Kind::Mystery | Kind::Apparition)
-            || self.kind == Kind::Roster && self.roles.contains(&Limit::Gift)
+            || self.kind == Kind::Roster && self.roles.contains(&Member::Repertoire(Entry::Gift))
         {
             families::resolve(self, links)?;
         } else if self.uses_linked_spells() {
@@ -639,7 +642,7 @@ pub(super) fn reviews() -> Result<BTreeMap<RecordKey, SourceRule>, String> {
             ..Default::default()
         };
         if class == "necromancer" {
-            row.role = Some(Limit::Dirge);
+            row.role = Some(Member::Study(StudyGrant::Dirge));
         }
         if rows
             .insert(RecordKey::parse(key).map_err(|e| format!("{e:?}"))?, row)
@@ -649,6 +652,153 @@ pub(super) fn reviews() -> Result<BTreeMap<RecordKey, SourceRule>, String> {
         }
     }
     Ok(rows)
+}
+
+impl Supplement {
+    fn valid_for(&self, row: &SourceRule) -> bool {
+        use CastingMode::{Prepared, Repertoire};
+        use atlas_domain::PreparedSource;
+        let terms = self.terms(row.origin());
+        if !valid_amount(self.operation)
+            || self.member.is_some_and(|n| {
+                n.get() > row.spells.len()
+                    || self.enhancement.is_none()
+                        && !matches!(self.operation, Op::ReplacePrepared { .. })
+            })
+            || self.mode.is_some() && (row.alternatives || row.mode.is_some())
+            || self.text.trim().is_empty()
+        {
+            return false;
+        }
+        use Trigger as T;
+        let cadence = match (terms.trigger, self.mode, self.operation) {
+            (
+                T::AbsorbSpell | T::ConcentrateAction,
+                Some(Prepared),
+                Op::Substitution {
+                    pool: Pool::Prepared,
+                    ..
+                },
+            )
+            | (T::AbsorbSpell, Some(Repertoire), Op::Casting { .. } | Op::ExtendCasting { .. })
+            | (
+                T::ConcentrateAction,
+                Some(Repertoire),
+                Op::Swap {
+                    pool: Pool::Known, ..
+                },
+            )
+            | (T::Substitution { .. }, Some(Prepared), Op::ReplacePrepared { .. }) => true,
+            (T::AbsorbSpell | T::ConcentrateAction, ..) | (_, Some(_), _) => false,
+            (trigger, None, Op::StartPool { .. } | Op::StartWithRefocus { .. }) => {
+                trigger == T::FirstFocus
+            }
+            (trigger, None, Op::IncreasePool { .. }) => trigger == T::Acquisition,
+            (
+                trigger,
+                None,
+                Op::RefillPool { .. }
+                | Op::RecoverPoints { .. }
+                | Op::Refocus
+                | Op::PermitRecovery
+                | Op::TemporaryPoints { .. },
+            ) => trigger == T::Recovery,
+            _ => true,
+        };
+        if !cadence {
+            return false;
+        }
+        match self.operation {
+            Op::StartPool { count, maximum } | Op::IncreasePool { count, maximum } => {
+                maximum == 3 && count <= maximum
+            }
+            Op::StartWithRefocus { count } | Op::RecoverPoints { count, .. } => count <= 3,
+            Op::ReplacePrepared { source } => {
+                self.mode == Some(Prepared)
+                    && self.trigger.is_none()
+                    && terms.duration == SpellDuration::UntilPreparation
+                    && match source {
+                        PreparedSource::KnownSpell => {
+                            self.member.is_some() && row.role == Some(Member::SignatureIfKnown)
+                        }
+                        PreparedSource::WitchSlot { .. } => {
+                            self.member.is_some()
+                                && row.role == Some(Member::Study(StudyGrant::FamiliarOffList))
+                        }
+                        PreparedSource::WitchSummon => {
+                            self.member.is_none() && row.spells.is_empty()
+                        }
+                    }
+            }
+            Op::OfferFromOtherLists {
+                first_rank,
+                middle_minimum,
+                middle_maximum,
+                ..
+            } => {
+                terms.recipient == SpellRecipient::Follower
+                    && first_rank > 0
+                    && first_rank < middle_minimum
+                    && middle_minimum <= middle_maximum
+                    && middle_maximum <= 10
+            }
+            _ => true,
+        }
+    }
+}
+
+// Only some operations can change an existing benefit or be optional.
+// Reject a declaration that would silently turn a pick into a grant.
+fn valid_amount(operation: Op) -> bool {
+    use Amount::*;
+    use Op::*;
+    let (amount, allowed) = match operation {
+        CastChoice { amount, .. } | CastListed { amount, .. } | ChooseRepertoire { amount, .. } => {
+            (amount, matches!(amount, Choose { .. }))
+        }
+        ChangePreparation { amount, .. } => {
+            (amount, matches!(amount, Replace { .. } | Within { .. }))
+        }
+        Heighten { amount, .. } => (
+            amount,
+            matches!(amount, Add { .. } | Permission | Replace { .. }),
+        ),
+        List { amount, .. } => (amount, matches!(amount, Choose { .. } | Permission)),
+        Preparation { amount, .. } => (
+            amount,
+            matches!(amount, Add { .. } | Permission | Total { .. }),
+        ),
+        PrimaryApparitions { amount } => (amount, matches!(amount, Choose { .. } | Within { .. })),
+        PriorFocus { amount } => (amount, matches!(amount, Choose { .. } | Add { .. })),
+        Recall { amount, .. } => (
+            amount,
+            matches!(
+                amount,
+                Add { .. } | Exchange { .. } | Permission | Refill | Replace { .. }
+            ),
+        ),
+        Repertoire { amount, .. } => (
+            amount,
+            matches!(amount, Add { .. } | Permission | Within { .. }),
+        ),
+        Signature { amount, .. } => (
+            amount,
+            matches!(
+                amount,
+                Add { .. } | Permission | Choose { .. } | Replace { .. } | Within { .. }
+            ),
+        ),
+        Substitution { amount, .. } => (
+            amount,
+            matches!(
+                amount,
+                Permission | Choose { .. } | Replace { .. } | Within { .. }
+            ),
+        ),
+        Swap { amount, .. } => (amount, matches!(amount, Permission | Replace { .. })),
+        _ => return true,
+    };
+    allowed && !matches!(amount, Choose { minimum, maximum, .. } if minimum>maximum)
 }
 
 #[cfg(test)]
@@ -714,5 +864,52 @@ mod tests {
             };
             assert!(bad.resolve(&links).is_err());
         }
+    }
+    #[test]
+    fn incomplete_or_incompatible_contributions_cannot_be_published() {
+        let row = SourceRule::default();
+        let parse = |operation| {
+            serde_json::from_value::<Supplement>(
+                serde_json::json!({"operation":operation,"text":"Test benefit"}),
+            )
+        };
+        let mut pick = serde_json::json!({"kind":"choose_innate","pool":"common","learned_rank":{"kind":"cantrip"},"cast_rank":{"kind":"half_level_up"},"filter":{"kind":"ordinary"},"uses":{"kind":"at_will"}});
+        assert!(parse(pick.clone()).is_err());
+        pick["count"] = 0.into();
+        assert!(parse(pick.clone()).is_err());
+        assert!(parse(serde_json::json!({"kind":"split_summoning_slot","output":0})).is_err());
+        assert!(
+            parse(serde_json::json!({"kind":"blend_slots","input":0,"maximum_increase":2}))
+                .is_err()
+        );
+        pick["count"] = 1.into();
+        pick["learned_rank"] = serde_json::json!({"kind":"exact","rank":11});
+        assert!(parse(pick.clone()).is_err());
+        pick["learned_rank"] = serde_json::json!({"kind":"cantrip"});
+        pick["uses"] = serde_json::json!({"kind":"per_week","count":0});
+        assert!(parse(pick.clone()).is_err());
+        pick["uses"]["count"] = 1.into();
+        assert!(parse(pick).unwrap().valid_for(&row));
+        assert!(parse(serde_json::json!({"kind":"start_pool","count":1,"maximum":3,"amount":{"kind":"exchange","input":1,"output":1}})).is_err());
+        let mut recovery =
+            parse(serde_json::json!({"kind":"refill_pool","method":"refocus"})).unwrap();
+        assert!(!recovery.valid_for(&row));
+        recovery.trigger = Some(Trigger::Recovery);
+        assert!(recovery.valid_for(&row));
+        recovery.mode = Some(CastingMode::Prepared);
+        assert!(!recovery.valid_for(&row));
+        let mut exchange = review(&RecordKey::parse("boons-and-curses:8ZNtiMxoJIP1DJ9Q").unwrap())
+            .unwrap()
+            .effects[0]
+            .clone();
+        assert!(exchange.valid_for(&row));
+        exchange.mode = Some(CastingMode::Repertoire);
+        assert!(!exchange.valid_for(&row));
+        exchange.operation = Op::Casting {
+            pool: Pool::ChosenSource,
+            cast_rank: Rank::Unspecified,
+            limit: atlas_domain::CastingTerms::SingleUse,
+        };
+        assert!(!exchange.valid_for(&row));
     }
 }

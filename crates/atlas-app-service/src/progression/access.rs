@@ -1120,7 +1120,7 @@ fn grant_page<'a>(
 // Printed rank stays with each target. A temporary choice also keeps its
 // individual activation conditions. Never use shared wording as the group key.
 fn shared_spell_notes(entries: &[ProgressionAccessEntryView]) -> Option<usize> {
-    use atlas_domain::{SpellBenefit, SpellChange, SpellLimit};
+    use atlas_domain::{ListAccess, RepertoireGrant, SpellBenefit};
     fn terms(entry: &ProgressionAccessEntryView) -> Option<&atlas_app_model::ProgressionAwardView> {
         let [route] = entry.routes.as_slice() else {
             return None;
@@ -1130,30 +1130,36 @@ fn shared_spell_notes(entries: &[ProgressionAccessEntryView]) -> Option<usize> {
     }
     let [first, _, ..] = entries else { return None };
     let source = terms(first)?;
-    let SpellBenefit::Rule { rule } = source.receipt.spell.as_ref()? else {
-        return None;
-    };
-    let (count, list) = match (rule.change, rule.limit) {
-        (SpellChange::Repertoire, SpellLimit::TemporaryRepertoire)
-            if source.spell_budget.is_some() =>
-        {
-            (
-                qualification::spell_summary(&source.receipt, None)?.1.len(),
-                false,
-            )
+    let common = |r: &atlas_domain::Receipt| {
+        let mut benefit = r.spell.clone()?;
+        match &mut benefit {
+            SpellBenefit::RepertoireEntry {
+                grant: RepertoireGrant::TemporaryRepertoire,
+                listed_rank,
+                ..
+            }
+            | SpellBenefit::SpellList {
+                access: ListAccess::ListOnly,
+                listed_rank,
+                ..
+            } => *listed_rank = atlas_domain::SpellRank::Unspecified,
+            _ => return None,
         }
-        (SpellChange::List, SpellLimit::ListOnly) if source.condition.is_some() => (1, true),
+        Some(benefit)
+    };
+    let terms_key = common(&source.receipt)?;
+    let (count, list) = match &terms_key {
+        SpellBenefit::RepertoireEntry { .. } if source.spell_budget.is_some() => (
+            qualification::spell_summary(&source.receipt, None)?.1.len(),
+            false,
+        ),
+        SpellBenefit::SpellList { .. } if source.condition.is_some() => (1, true),
         _ => return None,
     };
     let prefix = first.routes[0].notes.get(..count)?;
     for entry in entries {
         let award = terms(entry)?;
-        let SpellBenefit::Rule { rule: other } = award.receipt.spell.as_ref()? else {
-            return None;
-        };
-        let mut other = *other;
-        other.listed_rank = rule.listed_rank;
-        if other != *rule
+        if common(&award.receipt)? != terms_key
             || entry.routes[0].provider != first.routes[0].provider
             || (list && award.condition != source.condition)
             || award.spell_budget != source.spell_budget

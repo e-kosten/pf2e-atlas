@@ -1,8 +1,9 @@
 use super::*;
 use crate::progression::class_sources::{ClassCasting, DailyCasting};
 use atlas_domain::{
-    ActivationCondition, GuardTest, ProtectedSpellOrigin, SpellChange as Change,
-    SpellLimit as Limit, SpellRank as Rank, SpellRule, SpellTrigger as Trigger,
+    ActivationCondition, GuardTest, ProtectedSpellOrigin, RepertoireGrant as Entry,
+    SpellBenefit as B, SpellChange as Change, SpellContribution, SpellOperation as Op,
+    SpellRank as Rank, SpellTrigger as Trigger,
 };
 
 fn key(s: &str) -> RecordKey {
@@ -47,14 +48,17 @@ fn stages(grants: Vec<Grant>) -> Vec<(SpellAdvancement, Option<ActivationConditi
         .collect()
 }
 
-fn terms(stage: &SpellAdvancement) -> SpellRule {
-    let Effect::Rule { rule } = stage.effect else {
+fn terms(stage: &SpellAdvancement) -> SpellContribution {
+    let Effect::Contribution { rule } = stage.effect else {
         panic!("{stage:?}")
     };
     rule
 }
 
-fn pinned_feat_rules(path: &str, level: u8) -> Vec<(SpellRule, atlas_domain::OutcomeTrigger)> {
+fn pinned_feat_rules(
+    path: &str,
+    level: u8,
+) -> Vec<(SpellContribution, atlas_domain::OutcomeTrigger)> {
     pinned_rules("feats-srd", &format!("feats/class/{path}"), Some(level))
 }
 
@@ -146,7 +150,7 @@ fn pinned_rules(
     pack: &str,
     path: &str,
     level: Option<u8>,
-) -> Vec<(SpellRule, atlas_domain::OutcomeTrigger)> {
+) -> Vec<(SpellContribution, atlas_domain::OutcomeTrigger)> {
     let grants = pinned_grants(pack, path);
     grants
         .into_iter()
@@ -169,7 +173,7 @@ fn pinned_rules(
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn focus_capacity_counts_all_attuned_apparitions_or_only_the_primary_ones() {
-    use atlas_domain::{OutcomeTrigger, SpellAmount};
+    use atlas_domain::OutcomeTrigger;
     let circle = pinned_feat_rules("animist/level-1/circle-of-spirits", 1);
     let medium = pinned_rules("classfeatures", "class-features/medium", Some(9));
     for (rows, primary_only, trigger, timing) in [
@@ -183,15 +187,14 @@ fn focus_capacity_counts_all_attuned_apparitions_or_only_the_primary_ones() {
     ] {
         let mut pools = rows
             .into_iter()
-            .filter(|(rule, _)| rule.change == Change::FocusPool);
+            .filter(|(rule, _)| rule.operation.change() == Change::FocusPool);
         let (rule, when) = pools.next().unwrap();
         assert!(pools.next().is_none());
         assert_eq!(when, timing);
         assert_eq!(rule.trigger, trigger);
-        assert_eq!(rule.amount, SpellAmount::Permission);
         assert_eq!(
-            rule.limit,
-            Limit::FocusByApparitions {
+            rule.operation,
+            Op::PoolByApparitions {
                 maximum: 3,
                 primary_only
             }
@@ -215,8 +218,16 @@ fn grimoire_use_qualifies_daily_preparation_without_requiring_continued_equipmen
             panic!("{path}: {rows:?}")
         };
         assert_eq!(rule.duration, SpellDuration::UntilPreparation);
-        assert_eq!(rule.slot_rank, Rank::Exact { rank });
-        assert_eq!(rule.limit, Limit::GrimoirePreparation);
+        assert!(
+            matches!(rule.operation,Op::Preparation{slot_rank:Rank::Exact{rank:actual},..} if actual==rank)
+        );
+        assert!(matches!(
+            rule.operation,
+            Op::Preparation {
+                limit: atlas_domain::PreparationTerms::GrimoirePreparation,
+                ..
+            }
+        ));
     }
 }
 
@@ -224,7 +235,7 @@ fn grimoire_use_qualifies_daily_preparation_without_requiring_continued_equipmen
 fn explicit_durations_survive_daily_preparation_defaults() {
     let mut event: sources::Supplement = serde_json::from_value(serde_json::json!({
         "text": "An explicitly limited use", "trigger":{"kind":"daily_preparations"},
-        "duration":{"kind":"one_cast"}, "change":{"kind":"preparation"}
+        "duration":{"kind":"one_cast"}, "operation":{"kind":"permit_recovery"}
     }))
     .unwrap();
     use atlas_domain::{SpellDuration, SpellOrigin::PreviousCastingSource};
@@ -239,7 +250,7 @@ fn explicit_durations_survive_daily_preparation_defaults() {
     );
 }
 
-pub(super) fn summoning_slots() -> [SpellRule; 2] {
+pub(super) fn summoning_slots() -> [SpellContribution; 2] {
     [
         ("summoner/level-6/master-summoner", 6),
         ("summoner/level-20/legendary-summoner", 20),
@@ -256,25 +267,18 @@ pub(super) fn summoning_slots() -> [SpellRule; 2] {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn master_summoner_exchanges_slots_and_legendary_only_increases_cast_rank() {
-    use atlas_domain::SpellAmount;
     let [exchange, cast] = summoning_slots();
     for rule in [exchange, cast] {
         assert_eq!(rule.trigger, Trigger::DailyPreparations);
-        assert_eq!(rule.limit, Limit::SummonOrIncarnate);
     }
-    assert_eq!(exchange.change, Change::Exchange);
+    assert_eq!(exchange.operation, Op::SplitSummoningSlot { output: 2 });
     assert_eq!(
-        exchange.amount,
-        SpellAmount::Exchange {
-            input: 1,
-            output: 2
+        cast.operation,
+        Op::HeightenSummoningSlot {
+            slot_rank: Rank::Exact { rank: 9 },
+            cast_rank: Rank::Exact { rank: 10 }
         }
     );
-    assert_eq!(exchange.slot_rank, Rank::SameAsReplaced);
-    assert_eq!(cast.change, Change::Casting);
-    assert_eq!(cast.amount, SpellAmount::Permission);
-    assert_eq!(cast.slot_rank, Rank::Exact { rank: 9 });
-    assert_eq!(cast.cast_rank, Rank::Exact { rank: 10 });
 }
 
 #[test]
@@ -286,7 +290,7 @@ fn spell_mastery_prepares_the_same_four_choices_in_restricted_slots() {
     let benefit = |change, trigger, timing| {
         let (rule, when) = rows
             .iter()
-            .find(|(rule, _)| rule.change == change && rule.trigger == trigger)
+            .find(|(rule, _)| rule.operation.change() == change && rule.trigger == trigger)
             .unwrap();
         assert_eq!(*when, timing);
         assert_eq!(
@@ -298,40 +302,58 @@ fn spell_mastery_prepares_the_same_four_choices_in_restricted_slots() {
         *rule
     };
     let choice = benefit(Change::Preparation, Trigger::Acquisition, When::Acquisition);
-    assert_eq!(choice.pool, SpellPool::Spellbook);
-    assert_eq!(
-        choice.amount,
-        SpellAmount::Choose {
-            minimum: 4,
-            maximum: 4,
-            distinct: true
+    assert!(matches!(
+        choice.operation,
+        Op::ChoosePreparation {
+            pool: SpellPool::Spellbook,
+            count: 4,
+            learned_rank: Rank::Through { maximum: 9 },
+            limit: atlas_domain::PreparationTerms::DistinctRanks,
+            ..
         }
-    );
-    assert_eq!(choice.learned_rank, Rank::Through { maximum: 9 });
-    assert_eq!(choice.limit, Limit::DistinctRanks);
-    assert!(!choice.is_list_pick());
-
+    ));
+    assert!(choice.pick().is_none());
     let prepared = benefit(
         Change::Preparation,
         Trigger::DailyPreparations,
         When::DailyPreparations,
     );
     let slots = benefit(Change::Capacity, Trigger::Acquisition, When::Acquisition);
+    assert!(matches!(
+        prepared.operation,
+        Op::Preparation {
+            pool: SpellPool::ChosenSource,
+            amount: SpellAmount::Total { count: 4 },
+            limit: atlas_domain::PreparationTerms::SelectedSpells,
+            ..
+        }
+    ));
+    assert_eq!(
+        slots.operation,
+        Op::AdditionalSlots {
+            pool: SpellPool::ChosenSource,
+            count: 4,
+            slot_rank: Rank::Printed,
+            limit: atlas_domain::CapacityTerms::SelectedSpells
+        }
+    );
     for rule in [prepared, slots] {
-        assert_eq!(rule.pool, SpellPool::ChosenSource);
-        assert_eq!(rule.limit, Limit::SelectedSpells);
-        assert_eq!(rule.picks(), None);
+        assert_eq!(rule.operation.picks(), None);
     }
-    assert_eq!(prepared.amount, SpellAmount::Total { count: 4 });
-    assert_eq!(slots.amount, SpellAmount::Add { count: 4 });
-    assert_eq!(slots.slot_rank, Rank::Printed);
     let swap = benefit(
         Change::Swap,
         Trigger::RetrainingDays { days: 7 },
         When::Event,
     );
-    assert_eq!(swap.pool, SpellPool::ChosenSource);
-    assert_eq!(swap.limit, Limit::DistinctRanks);
+
+    assert!(matches!(
+        swap.operation,
+        Op::Swap {
+            pool: SpellPool::ChosenSource,
+            limit: atlas_domain::SwapTerms::DistinctRanks,
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -347,11 +369,23 @@ fn learning_restricts_failed_retries_without_awarding_the_spell_on_attempt() {
     assert_eq!(rows.len(), 2);
     let attempt = terms(&rows[0].0);
     let success = terms(&rows[1].0);
-    assert_eq!(attempt.change, Change::LearnPermission);
-    assert_eq!(attempt.limit, Limit::RetryAfterLevelGain);
-    assert_eq!(success.change, Change::Learned);
+    assert_eq!(attempt.operation.change(), Change::LearnPermission);
+    assert!(matches!(
+        attempt.operation,
+        Op::LearnPermission {
+            limit: atlas_domain::LearnPermissionTerms::RetryAfterLevelGain,
+            ..
+        }
+    ));
+    assert_eq!(success.operation.change(), Change::Learned);
     assert_eq!(success.trigger, Trigger::LearningSuccess);
-    assert_eq!(success.limit, Limit::SuccessfulCheckAndInstruction);
+    assert!(matches!(
+        success.operation,
+        Op::Learned {
+            limit: atlas_domain::LearnedTerms::SuccessfulCheckAndInstruction,
+            ..
+        }
+    ));
 }
 
 fn prepared_rules(feature: &str) -> Vec<Effect> {
@@ -413,7 +447,7 @@ fn witches_teach_the_familiar_without_also_learning_the_spell_themselves() {
     assert!(
         casting
             .iter()
-            .all(|effect| !matches!(effect,Effect::Rule{rule} if rule.change==Change::Learned))
+            .all(|effect| !matches!(effect,Effect::Contribution{rule} if rule.operation.change()==Change::Learned))
     );
     assert!(
         casting
@@ -426,13 +460,13 @@ fn witches_teach_the_familiar_without_also_learning_the_spell_themselves() {
     let learning = prepared_rules("classfeatures:yksPhweBZYVCsE1A")
         .into_iter()
         .filter_map(|effect| {
-            if let Effect::Rule { rule } = effect {
+            if let Effect::Contribution { rule } = effect {
                 Some(rule)
             } else {
                 None
             }
         })
-        .filter(|rule| rule.change == Change::Learned)
+        .filter(|rule| rule.operation.change() == Change::Learned)
         .collect::<Vec<_>>();
     assert_eq!(learning.len(), 2);
     assert!(
@@ -442,16 +476,20 @@ fn witches_teach_the_familiar_without_also_learning_the_spell_themselves() {
                 && rule.origin == SpellOrigin::SelectedTradition
                 && rule.trigger == Trigger::LearningSuccess)
     );
-    assert!(
-        learning
-            .iter()
-            .any(|rule| rule.limit == Limit::ConsumeWrittenSpell { minutes: 60 })
-    );
-    assert!(
-        learning
-            .iter()
-            .any(|rule| rule.limit == Limit::OtherWitchFamiliar)
-    );
+    assert!(learning.iter().any(|rule| matches!(
+        rule.operation,
+        Op::Learned {
+            limit: atlas_domain::LearnedTerms::ConsumeWrittenSpell { minutes: 60 },
+            ..
+        }
+    )));
+    assert!(learning.iter().any(|rule| matches!(
+        rule.operation,
+        Op::Learned {
+            limit: atlas_domain::LearnedTerms::OtherWitchFamiliar,
+            ..
+        }
+    )));
 }
 
 #[test]
@@ -508,23 +546,43 @@ fn gifts_keep_the_learning_rank_separate_from_the_printed_rank() {
         .source(&key("classfeatures:5Wxjghw7lHuCxjZz"))
         .unwrap();
     let (gift, _) = nymph.member(&key("spells-srd:b515AZlB0sridKSq")).unwrap();
-    assert_eq!(gift.limit, Limit::Gift);
-    assert_eq!(gift.learned_rank, Rank::Exact { rank: 2 });
+    assert!(matches!(
+        gift,
+        B::RepertoireEntry {
+            grant: Entry::Gift,
+            learned_rank: Rank::Exact { rank: 2 },
+            ..
+        }
+    ));
     assert_eq!(nymph.tradition, Some(SpellTradition::Primal));
     let phoenix = pinned()
         .source(&key("classfeatures:TWR1wbPJuCLnGdFZ"))
         .unwrap();
     let (cleanse, level) = phoenix.member(&key("spells-srd:SUKaxVZW2TlM8lu0")).unwrap();
+    let B::RepertoireEntry {
+        listed_rank,
+        learned_rank,
+        ..
+    } = cleanse
+    else {
+        panic!()
+    };
     assert_eq!(
-        (cleanse.listed_rank, cleanse.learned_rank, level),
+        (listed_rank, learned_rank, level),
         (Rank::Exact { rank: 2 }, Rank::Exact { rank: 4 }, 7)
     );
     let flames = pinned()
         .source(&key("classfeatures:GTSvbFb36InvuH0w"))
         .unwrap();
     let (gift, _) = flames.member(&key("spells-srd:sxQZ6yqTn0czJxVd")).unwrap();
-    assert_eq!(gift.limit, Limit::MysteryGift);
-    assert_eq!(gift.learned_rank, Rank::Exact { rank: 3 });
+    assert!(matches!(
+        gift,
+        B::RepertoireEntry {
+            grant: Entry::MysteryGift,
+            learned_rank: Rank::Exact { rank: 3 },
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -611,9 +669,21 @@ fn school_options_share_the_same_pick_as_the_feats_direct_options() {
     assert!(original.member(&shared).is_none());
     for spell in &extra.spells {
         let (rule, level) = extra.member(spell).unwrap();
-        assert_eq!(rule.picks(), Some(1));
-        assert_eq!(rule.selection_rank(), Rank::Unspecified);
-        assert_eq!(rule.cast_rank, Rank::HalfLevelUp);
+        assert_eq!(
+            rule.choice_terms(),
+            Some((
+                atlas_domain::SpellPool::Named,
+                Rank::Unspecified,
+                sources::choose(1)
+            ))
+        );
+        assert!(matches!(
+            rule,
+            B::Innate {
+                cast_rank: Rank::HalfLevelUp,
+                ..
+            }
+        ));
         assert_eq!(level, 14);
     }
 }
@@ -677,15 +747,21 @@ fn pinned_entry_guards_and_class_expansion_keep_distinct_benefits() {
                 classes.insert(value.clone());
             }
         });
-        if let Effect::Rule { rule } = s.effect {
+        if let Effect::Contribution { rule } = s.effect {
             match s.mode.unwrap() {
                 CastingMode::Prepared => {
-                    assert_eq!(rule.change, Change::Capacity);
-                    assert_eq!(rule.slot_rank, Rank::Cantrip);
+                    assert_eq!(rule.operation.change(), Change::Capacity);
+                    assert!(matches!(
+                        rule.operation,
+                        Op::AdditionalSlots {
+                            slot_rank: Rank::Cantrip,
+                            ..
+                        }
+                    ));
                 }
                 CastingMode::Repertoire => {
-                    assert_eq!(rule.change, Change::Repertoire);
-                    assert_eq!(rule.picks(), Some(2));
+                    assert_eq!(rule.operation.change(), Change::Repertoire);
+                    assert_eq!(rule.operation.picks(), Some(2));
                 }
             }
         } else {
@@ -730,9 +806,17 @@ fn dedication_cantrips_keep_casting_history_separate_from_access_and_attack_limi
     let named = pinned().source(&key("feats-srd:OGCb4N1RL0w6JkR8")).unwrap();
     for target in ["spells-srd:Qw3fnUlaUbnn7ipC", "spells-srd:OhD2Z6rIGGD5ocZA"] {
         let (choice, _) = named.member(&key(target)).unwrap();
-        assert_eq!(choice.trigger, Trigger::WithoutSlotCasting);
-        assert_eq!(choice.pool, Pool::Named);
-        assert_eq!(choice.picks(), Some(1));
+        assert!(matches!(
+            choice,
+            B::RepertoireEntry {
+                trigger: Trigger::WithoutSlotCasting,
+                ..
+            }
+        ));
+        assert_eq!(
+            choice.choice_terms(),
+            Some((Pool::Named, Rank::Cantrip, sources::choose(1)))
+        );
     }
     let bloodrager = read("bloodrager/bloodrager-dedication");
     assert_eq!(bloodrager.len(), 2);
@@ -768,7 +852,7 @@ fn dedication_cantrips_keep_casting_history_separate_from_access_and_attack_limi
                 rule.trigger,
                 rule.change,
                 match spell.effect {
-                    Effect::Rule { rule } => rule.origin,
+                    Effect::Contribution { rule } => rule.origin,
                     Effect::RepertoireAdditions { .. } => SpellOrigin::Archetype {
                         tradition: spell.tradition.unwrap(),
                     },
@@ -823,7 +907,92 @@ fn speaker_spells_use_the_same_permanent_answer_across_providers() {
             };
             assert_eq!(members[target], branch);
             assert_eq!(row.member_tradition(target), Some(tradition));
-            assert_eq!(row.member(target).unwrap().0.picks(), picks);
+            assert_eq!(
+                row.member(target)
+                    .unwrap()
+                    .0
+                    .choice_terms()
+                    .map(|(_, _, m)| match m {
+                        atlas_domain::SpellAmount::Choose { maximum, .. } => maximum,
+                        _ => panic!(),
+                    }),
+                picks
+            );
         }
     }
+}
+
+#[test]
+#[ignore = "requires the pinned source"]
+fn list_offers_and_preparation_exchanges_preserve_their_restrictions() {
+    use atlas_domain::{PreparedSource, SpellRecipient};
+    let offers = stages(pinned_grants(
+        "feats-srd",
+        "feats/archetype/godling/assume-godhood",
+    ));
+    let [(offer, _)] = offers.as_slice() else {
+        panic!("one offer to followers")
+    };
+    let rule = terms(offer);
+    assert_eq!(rule.recipient, SpellRecipient::Follower);
+    assert_eq!(rule.operation.picks(), Some(3));
+    assert_eq!(
+        rule.operation,
+        Op::OfferFromOtherLists {
+            excluded_list: SpellTradition::Divine,
+            first_rank: 1,
+            middle_minimum: 2,
+            middle_maximum: 3
+        }
+    );
+    let boon = stages(pinned_grants(
+        "boons-and-curses",
+        "boons-and-curses/nethys-major-boon",
+    ));
+    assert_eq!(boon.len(), 2);
+    for (branch, _) in boon {
+        assert_eq!(terms(&branch).trigger, Trigger::ConcentrateAction);
+        assert!(matches!(
+            (branch.mode, terms(&branch).operation),
+            (Some(CastingMode::Prepared), Op::Substitution { .. })
+                | (Some(CastingMode::Repertoire), Op::Swap { .. })
+        ));
+    }
+    let summon = stages(pinned_grants(
+        "feats-srd",
+        "feats/class/witch/level-4/rites-of-convocation",
+    ));
+    let [(exchange, _)] = summon.as_slice() else {
+        panic!("one open choice")
+    };
+    assert_eq!(exchange.affected_spell, None);
+    assert_eq!(
+        terms(exchange).trigger,
+        Trigger::Substitution { minutes: 10 }
+    );
+    assert_eq!(
+        terms(exchange).operation,
+        Op::ReplacePrepared {
+            source: PreparedSource::WitchSummon
+        }
+    );
+    assert_eq!(terms(exchange).operation.picks(), Some(1));
+    let rites = stages(pinned_grants(
+        "feats-srd",
+        "feats/class/witch/level-14/rites-of-transfiguration",
+    ));
+    let [(rite, _)] = rites.as_slice() else {
+        panic!("one exchange")
+    };
+    assert_eq!(
+        rite.affected_spell,
+        Some(key("spells-srd:dN8QBNuTiaBHCKUe"))
+    );
+    assert_eq!(terms(rite).trigger, Trigger::Substitution { minutes: 10 });
+    assert_eq!(
+        terms(rite).operation,
+        Op::ReplacePrepared {
+            source: PreparedSource::WitchSlot { minimum_rank: 6 }
+        }
+    );
 }

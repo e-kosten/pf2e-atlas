@@ -43,10 +43,13 @@ pub use progression::{
 };
 mod spell_rule;
 pub use spell_rule::{
-    AdaptedSpell, BookStudy, ProtectedSpellOrigin, RankStudy, RepertoireStudy, SpellAdmission,
-    SpellAmount, SpellChange, SpellDomain, SpellDuration, SpellItemUse, SpellLimit,
-    SpellListFilter, SpellOccurrence, SpellOrigin, SpellPick, SpellPool, SpellRank, SpellRecipient,
-    SpellRule, SpellSelection, SpellTrigger, SpellUse, StudySource,
+    AdaptedSpell, BookStudy, CapacityTerms, CastingTerms, FocusRefill, FocusSpell, HeightenTerms,
+    LearnPermissionTerms, LearnedTerms, ListTerms, PointRecovery, PreparationTerms, PreparedSource,
+    ProtectedSpellOrigin, RankStudy, RecallTerms, RepertoireStudy, RepertoireTerms,
+    RestrictionTerms, SignatureTerms, SpellAdmission, SpellAmount, SpellChange, SpellContribution,
+    SpellDomain, SpellDuration, SpellItemUse, SpellListFilter, SpellOccurrence, SpellOperation,
+    SpellOrigin, SpellPick, SpellPool, SpellRank, SpellRecipient, SpellSelection, SpellTrigger,
+    SpellUse, StudySource, SubstitutionTerms, SwapTerms, WithdrawalTerms,
 };
 mod spell_advancement;
 pub use spell_advancement::{
@@ -61,7 +64,8 @@ mod deferred;
 pub use deferred::{ContributionMember, Contributor, DeferredGrantScope, PriorPrompt};
 mod receipt;
 pub use receipt::{
-    AwardDeclaration, InnateUses, PsiCantripRole, Receipt, ReceiptLane, ReceiptRole, SpellBenefit,
+    AwardDeclaration, CastGrant, InnateUses, ListAccess, PreparationGrant, PsiCantripRole, Receipt,
+    ReceiptLane, ReceiptRole, RepertoireGrant, Replacement, SpellBenefit, StudyGrant,
 };
 mod grant;
 pub use grant::{

@@ -150,7 +150,7 @@ export function namedSpellDetails(choice: GraphChoice, nested: boolean) {
     return [
       award.spell_group_note,
       ...(choice.item.qualifications ?? []),
-      ...(award.spell_selection.pool.kind === "named" && "mechanism" in choice.route
+      ...(award.spell_selection.pool === "named" && "mechanism" in choice.route
         ? (choice.route.notes ?? [])
         : []),
     ];

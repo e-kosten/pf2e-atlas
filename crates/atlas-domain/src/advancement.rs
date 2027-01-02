@@ -233,7 +233,11 @@ impl Advancement {
                 | crate::SpellAdvancementEffect::RetrainRepertoire { .. }
                 | crate::SpellAdvancementEffect::LearnHeightenedUnlessSignature
                 | crate::SpellAdvancementEffect::ReassignSignatureAtSameRank => Fixed,
-                crate::SpellAdvancementEffect::Rule { rule } if rule.picks().is_none() => Fixed,
+                crate::SpellAdvancementEffect::Contribution { rule }
+                    if rule.operation.picks().is_none() =>
+                {
+                    Fixed
+                }
                 crate::SpellAdvancementEffect::Adaptation {
                     effect:
                         crate::AdaptedSpell::PrepareAsClass

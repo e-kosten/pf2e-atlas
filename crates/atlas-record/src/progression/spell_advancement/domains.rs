@@ -1,7 +1,7 @@
 //! Read the two independent columns of each domain page. The granting
 //! feature supplies the selection, stage and timing.
 use super::*;
-use atlas_domain::{SpellDomain, SpellLimit};
+use atlas_domain::{FocusSpell, SpellDomain};
 use sources::{Kind, SourceRule};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -86,8 +86,8 @@ pub(super) fn expand(
             return Err(format!("Unknown spell domain on {}", row.name));
         }
         let advanced = match row.domain_limit {
-            Some(SpellLimit::DomainSpell | SpellLimit::AlternateDomain) => false,
-            Some(SpellLimit::AdvancedDomain) => true,
+            Some(FocusSpell::DomainSpell | FocusSpell::AlternateDomain) => false,
+            Some(FocusSpell::AdvancedDomain) => true,
             _ => return Err(format!("Invalid domain stage on {}", row.name)),
         };
         for d in domains

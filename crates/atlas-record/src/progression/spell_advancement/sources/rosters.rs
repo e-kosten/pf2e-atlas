@@ -10,7 +10,7 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
                     && prior
                         .effects
                         .iter()
-                        .filter(|e| e.terms(prior.origin()).picks().is_some())
+                        .filter(|e| e.operation.picks().is_some())
                         .count()
                         == 1
             })
@@ -37,7 +37,9 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
         let prior = rules
             .get(&owner)
             .filter(|p| {
-                p.role == Some(Limit::FocusChoice) && p.spells.len() > 1 && p.exclude_from.is_none()
+                p.role == Some(Member::Focus(F::FocusChoice))
+                    && p.spells.len() > 1
+                    && p.exclude_from.is_none()
             })
             .ok_or_else(|| format!("Missing earlier focus choice on {key}"))?;
         let (spells, ranks, origin) = (
@@ -55,7 +57,7 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
             .iter()
             .map(|spell| (spell.clone(), vec![owner.clone()]))
             .collect();
-        row.roles = vec![Limit::FocusChoice; spells.len()];
+        row.roles = vec![Member::Focus(F::FocusChoice); spells.len()];
         row.spells = spells;
         row.printed_ranks = ranks;
         row.benefit_origin = origin;
@@ -65,9 +67,9 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
     let mut orders = BTreeMap::<RecordKey, Vec<RecordKey>>::new();
     for (key, order) in rules
         .iter()
-        .filter(|(_, r)| r.kind == Kind::Roster && r.roles.contains(&Limit::Order))
+        .filter(|(_, r)| r.kind == Kind::Roster && r.roles.contains(&Member::Focus(F::Order)))
     {
-        if order.roles != [Limit::Order]
+        if order.roles != [Member::Focus(F::Order)]
             || order.printed_ranks != [1]
             || order.spells.len() != 1
             || order.tradition != Some(SpellTradition::Primal)
@@ -89,7 +91,7 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
         }
         row.indirect.clone_from(&orders);
         row.spells.extend(orders.keys().cloned());
-        row.roles = vec![Limit::Order; orders.len()];
+        row.roles = vec![Member::Focus(F::Order); orders.len()];
         row.printed_ranks = vec![1; orders.len()];
     }
     // Access to a fixed curriculum does not grant the school’s own
@@ -122,7 +124,7 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
                 }
                 row.spells.push(spell);
                 row.printed_ranks.push(rank as u8);
-                row.roles.push(Limit::CurriculumAccess);
+                row.roles.push(Member::Access(ListAccess::CurriculumAccess));
             }
         }
     }
@@ -138,7 +140,9 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
             .roster_source
             .as_ref()
             .ok_or_else(|| format!("Missing roster source on {key}"))?;
-        let Some(&role @ Limit::MythicInnateChoice { school_maximum }) = row.roles.first() else {
+        let Some(&role @ Member::Innate(InnateUses::MythicInnateChoice { school_maximum })) =
+            row.roles.first()
+        else {
             return Err(format!("Missing roster terms on {key}"));
         };
         if row.roles.iter().any(|&r| r != role) || !(1..=9).contains(&school_maximum) {

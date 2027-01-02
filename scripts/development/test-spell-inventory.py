@@ -140,44 +140,42 @@ class SpellInventory(unittest.TestCase):
     def test_domain_requires_a_positive_matching_domain(self):
         event = dict(proposed="domain", target=SPELL, listed=1, level=1,
                      conditions="fire", limit="domain_spell")
-        rule = dict(listed_rank=dict(kind="exact", rank=1), limit=dict(kind="domain_spell"),
-                    change=dict(kind="focus"), amount=dict(kind="choose", minimum=1, maximum=1, distinct=True))
+        focus = dict(kind="focus", rank=dict(kind="exact", rank=1), role=dict(kind="domain_spell"))
         guard = dict(kind="test", value=dict(kind="capability", test=dict(
             restriction=dict(text="fire · Choose a Player Core domain or another you have access to."))))
         receipt = dict(target=SPELL, field=audit.DESCRIPTION, role="offer", condition=guard,
-                       timing=dict(earliest_level=1), benefit=dict(kind="rule", rule=rule))
+                       timing=dict(earliest_level=1), benefit=focus, picks=1, distinct=True)
         self.assertTrue(audit.compatible(event, receipt))
         self.assertFalse(audit.compatible(event, dict(receipt, condition=dict(kind="not", value=guard))))
         self.assertFalse(audit.compatible(dict(event, conditions="ire"), receipt))
 
     def test_hex_is_an_automatic_focus_grant(self):
         event = dict(proposed="named_hex", target=SPELL, listed=0, level=1, limit=dict(kind="hex"))
-        rule = dict(listed_rank=dict(kind="cantrip"), limit=dict(kind="hex"),
-                    change=dict(kind="focus"), amount=dict(kind="add", count=1))
+        focus = dict(kind="focus", rank=dict(kind="cantrip"), role=dict(kind="hex"))
         receipt = dict(target=SPELL, field=audit.DESCRIPTION, role="automatic",
-                       timing=dict(earliest_level=1), benefit=dict(kind="rule", rule=rule))
+                       timing=dict(earliest_level=1), benefit=focus)
         self.assertTrue(audit.compatible(event, receipt))
-        rule["change"] = dict(kind="swap")
+        focus["kind"] = "swap"
         self.assertFalse(audit.compatible(event, receipt))
 
     def test_named_spells_check_member_timing_and_the_full_limit(self):
-        limit = dict(kind="daily_choice")
-        source = dict(kind="benefit", roles=[limit], picks=2, threshold=4, printed_ranks=[3],
+        limit = dict(kind="daily_choice", count=2)
+        source = dict(kind="benefit", roles=[limit], threshold=4, printed_ranks=[3],
                       spells=[SPELL], members={SPELL: dict(level=6)})
         event, = audit.expected(FEAT, None, {}, {}, {}, {FEAT: source})
-        rule = dict(listed_rank=dict(kind="exact", rank=3), limit=limit,change=dict(kind="innate"),
-                    amount=dict(kind="choose", minimum=2,maximum=2,distinct=True))
-        receipt = dict(target=SPELL, field=audit.DESCRIPTION, role="offer",
-                       timing=dict(earliest_level=6), benefit=dict(kind="rule", rule=rule))
+        rule = dict(kind="innate", listed_rank=dict(kind="exact", rank=3), uses=dict(kind="daily_choice", count=2))
+        receipt = dict(target=SPELL, field=audit.DESCRIPTION, role="offer", picks=2, distinct=True,
+                       timing=dict(earliest_level=6), benefit=rule)
         self.assertTrue(audit.compatible(event, receipt))
         self.assertFalse(audit.compatible(event, dict(receipt, timing=dict(earliest_level=4))))
         self.assertFalse(audit.compatible(dict(event, origin=dict(kind="unknown")), receipt))
-        self.assertFalse(audit.compatible(dict(event, recipient=dict(kind="eidolon")), receipt))
+        self.assertFalse(audit.compatible(dict(event, recipient="eidolon"), receipt))
         self.assertFalse(audit.compatible(dict(event, cast_rank=dict(kind="half_level_up")), receipt))
-        rule["change"] = dict(kind="focus")
+        rule["kind"] = "focus"
         self.assertFalse(audit.compatible(event, receipt))
-        rule["change"] = dict(kind="innate")
-        rule["amount"]["maximum"] = 1
+        rule["kind"] = "innate"
+        self.assertFalse(audit.compatible(event, dict(receipt, picks=1)))
+        rule["uses"]["count"] = 1
         self.assertFalse(audit.compatible(event, receipt))
 
     def test_independent_controls_cover_nested_localized_and_structured_sources(self):
@@ -205,7 +203,7 @@ class SpellInventory(unittest.TestCase):
         markup = f"@UUID[{UUID}] @UUID[{UUID} II] @UUID[{UUID}]"
         record = dict(type="feat", system=dict(description=dict(value=markup), level=dict(value=7)))
         source = dict(kind="benefit", source_hash="abc", positions=[3, 1],
-                      role=dict(kind="daily_choice", picks=1))
+                      role=dict(innate=dict(kind="daily_choice", count=1)))
         issues = []
         rows = audit.source_terms({FEAT: (owner, record)}, {FEAT: source},
                                   {"Fireball": {SPELL}}, {SPELL: 3}, issues)
@@ -228,16 +226,16 @@ class SpellInventory(unittest.TestCase):
 
     def test_full_refocus_control_rejects_capacity_and_unconditional_bond(self):
         text = "Whenever you Refocus while your bonded item is in your possession, completely refill your focus pool."
-        rule = dict(change=dict(kind="focus_pool"), trigger=dict(kind="recovery"),
-                    amount=dict(kind="refill"), limit=dict(kind="refocus_with_bond"))
+        operation = dict(kind="refill_pool", method="refocus_with_bond")
         def check(**overrides):
             issues = []
-            pools = [dict(grant=dict(effect=dict(kind="rule", rule=rule | overrides)))]
+            rule = dict(trigger=overrides.pop("trigger", dict(kind="recovery")), operation=operation | overrides)
+            pools = [dict(grant=dict(effect=dict(kind="contribution", rule=rule)))]
             audit.check_effects(FEAT, text, {}, pools, audit.Counter(), issues)
             return issues
         self.assertEqual(check(), [])
         for changed in [dict(amount=dict(kind="add", count=1)), dict(trigger=dict(kind="acquisition")),
-                        dict(limit=dict(kind="refocus"))]:
+                        dict(method="refocus")]:
             self.assertEqual(check(**changed), [[FEAT, "wrong_refocus_benefit"]])
 
     def test_adaptive_choice_requires_all_branches_and_an_earlier_source(self):
@@ -274,8 +272,8 @@ class SpellInventory(unittest.TestCase):
 
     def test_retained_spell_requires_the_daily_book_pick_and_does_not_expire(self):
         owner = "feats-srd:yaxf1Tpk5iwPCSpW"
-        rule = dict(change=dict(kind="swap"), duration=dict(kind="lasting"),
-                    limit=dict(kind="retain_same_tradition"))
+        rule = dict(duration=dict(kind="lasting"),
+                    operation=dict(kind="swap", limit=dict(kind="retain_same_tradition")))
         guard = dict(kind="test", value=dict(kind="prior_selection", flag="spell-choice", value="a-daily-spell",
                                              providers=["feats-srd:4HZTLPKPteEFsa7n"]))
         row = dict(grant=dict(effect=dict(rule=rule)), condition=guard)
@@ -369,11 +367,11 @@ class SpellInventory(unittest.TestCase):
 
     def test_reconciliation_preserves_repeats_and_separates_reclassification_from_new_evidence(self):
         grant = dict(field="x", target="y", role="automatic", lane="fixed",
-                     timing={"trigger": "acquisition"}, benefit={"rule": {"recipient": "caster"}})
+                     timing={"trigger": "acquisition"}, benefit={"kind":"innate", "recipient":"caster"})
         def receipts(*rows):
             return {FEAT: {"receipts": rows}}
         changed = dict(grant, timing={"trigger": "acquisition", "earliest_level": 6})
-        other = dict(grant, benefit={"rule": {"recipient": "familiar"}})
+        other = dict(grant, benefit={"kind":"innate", "recipient":"familiar"})
         self.assertEqual(audit.compare_occurrences(receipts(grant, grant, grant), receipts(changed, grant, other),
                                          "receipts"), dict(unchanged=1, changed=1, removed=1, added=1))
         lead = dict(field="x", paragraph=1, occurrence=0, digest="abc", target="y",

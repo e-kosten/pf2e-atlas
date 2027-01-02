@@ -290,7 +290,7 @@ def published(db):
                         address=address, occurrence=value.get("occurrence"),
                         condition=step.get("condition"), producer=contributor.get("producer"),
                         scope=contributor.get("scope")))
-                    if (value.get("spell") or {}).get("kind") == "curriculum":
+                    if value["role"] == "offer":
                         options = (grant.get("choice") or {}).get("options", [])
                         if len(options) == 1 and step.get("option") == 0 and step.get("slot") == 0:
                             receipts[owner][-1]["picks"] = options[0]["picks"]
@@ -463,6 +463,16 @@ def tagged_repertoire(markup, tags, index):
     return dict(kind="apparition", references="all", printed_labels=labels)
 
 
+def source_role(member):
+    """Read the role attached to each occurrence, independent of Rust's selection grouping."""
+    if isinstance(member, str):
+        return dict(kind=member)
+    (family, terms), = member.items()
+    if family == "new_rituals":
+        return dict(kind=family, **terms)
+    return dict(kind=terms) if isinstance(terms, str) else terms
+
+
 def source_terms(owners, terms, index, printed, issues):
     """Only use reviewed terms for the meaning of independently observed passages."""
     sources = {}
@@ -472,6 +482,12 @@ def source_terms(owners, terms, index, printed, issues):
         system = doc.get("system") or {}
         markup = system.get("description", {}).get("value", "")
         review = terms.get(key)
+        if review:
+            review = {"kind": "benefit", **review}
+            if "role" in review:
+                review["role"] = source_role(review["role"])
+            if "roles" in review:
+                review["roles"] = [source_role(member) for member in review["roles"]]
         tags = system.get("traits", {}).get("otherTags", [])
         if key.startswith("classfeatures:") and {"animist-apparition", "sorcerer-bloodline", "oracle-mystery"}.intersection(tags) and "class-archetype" not in tags:
             try:
@@ -682,7 +698,9 @@ def expected(owner, review, minds, system, index, sources=None):
                     level = 6 if role == "advanced_bloodline" else 10
                 yield dict(field=DESCRIPTION, target=target, proposed="named_" + role,
                            conditions=kind, level=level, listed=source["printed_ranks"][number],
-                           limit=roles[number], picks=source.get("picks"), cast_rank=member.get("cast_rank"),
+                           learned=source["ranks"][number] if role=="gift" else None,
+                           slot=(2 if number<4 else 3 if number<6 else 4) if role=="creed" else None,
+                           limit=roles[number], picks=roles[number].get("count"), cast_rank=member.get("cast_rank"),
                            prior=member.get("prior"), origin=member.get("origin", source.get("benefit_origin")),
                            recipient=source.get("recipient"),
                            duration=source.get("benefit_duration"),
@@ -696,12 +714,15 @@ def expected(owner, review, minds, system, index, sources=None):
                 level = ({"initial": 1, "advanced": 6, "greater": 12, "vessel spell": 1}[label]
                          if focus else max(1, label*2-1))
                 yield dict(field=DESCRIPTION, target=target, proposed=kind + ("_focus" if focus else "_repertoire"),
-                           conditions=kind, level=level, listed=rank)
+                           conditions=kind, level=level, listed=rank,
+                           role=("primary_apparition" if kind == "apparition" else f"{label}_revelation") if focus else None)
                 continue
             role = {"muse": "muse_repertoire"}.get(kind, "focus")
             advanced = kind == "runelord" or (number and kind not in ("composition", "muse"))
             yield dict(field=DESCRIPTION, target=target, proposed=role, conditions=kind,
                        listed=source["printed_ranks"][number],
+                       role=(("protected_cantrip" if number else "composition") if kind == "composition"
+                             else ("advanced_school" if advanced else "initial_school")),
                        level=8 if advanced else 1)
     if owner.startswith("deities:"):
         for rank, uuid in sorted(system.get("spells", {}).items()):
@@ -771,11 +792,11 @@ def expansion_branches(pools):
         if len(matches) != 1 or matches[0].get("tradition") != tradition:
             return False
         rule = matches[0]["effect"].get("rule", {})
-        amount = dict(kind="choose", minimum=2, maximum=2, distinct=True) if tradition else dict(kind="add", count=2)
-        if rule.get("change") != dict(kind="repertoire" if tradition else "capacity") or rule.get("amount") != amount:
+        amount = dict(kind="choose", minimum=2, maximum=2, distinct=True) if tradition else 2
+        if rule.get("operation", {}).get("kind") != ("choose_repertoire" if tradition else "additional_slots") or rule.get("operation", {}).get("amount" if tradition else "count") != amount:
             return False
-        if tradition and (rule.get("learned_rank") != dict(kind="cantrip")
-                          or rule.get("pool") != dict(kind="common_or_access")):
+        if tradition and (rule.get("operation", {}).get("learned_rank") != dict(kind="cantrip")
+                          or rule.get("operation", {}).get("pool") != "common_or_access"):
             return False
     return len(pools) == len(branches)
 
@@ -788,15 +809,13 @@ def compatible(event, receipt):
     kind = event["proposed"]
     benefit = receipt["benefit"] or {}
     if kind == "order_magic":
-        rule = benefit.get("rule", {})
         return (receipt["target"] == event["target"] and receipt["role"] == "offer"
                 and receipt["field"] == DESCRIPTION and receipt["condition"] == event["conditions"]
                 and receipt["timing"] == dict(trigger="acquisition", earliest_level=4)
-                and benefit.get("kind") == "rule" and rule.get("change") == dict(kind="focus")
-                and rule.get("limit") == dict(kind="order")
-                and rule.get("origin") == dict(kind="class", tradition="primal")
-                and rule.get("listed_rank") == dict(kind="exact", rank=1)
-                and rule.get("amount") == dict(kind="choose", minimum=1, maximum=1, distinct=True))
+                and benefit == dict(kind="focus", role=dict(kind="order_choice"),
+                                    origin=dict(kind="class", tradition="primal"),
+                                    rank=dict(kind="exact", rank=1))
+                and receipt.get("picks") == 1 and receipt.get("distinct") is True)
     if kind == "learn_ritual":
         literal = event["literal"]
         guard = None
@@ -849,28 +868,16 @@ def compatible(event, receipt):
                     return False
             case _:
                 return False
-        rule = benefit.get("rule", {})
         return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
-                and receipt["role"] == "offer" and benefit.get("kind") == "rule"
+                and receipt["role"] == "offer" and benefit.get("kind") == "focus"
                 and receipt["timing"].get("earliest_level") == event["level"]
-                and rule.get("listed_rank") == dict(kind="exact", rank=event["listed"])
-                and rule.get("limit") == dict(kind=event["limit"])
-                and rule.get("change") == dict(kind="focus")
-                and rule.get("amount") == dict(kind="choose", minimum=1, maximum=1, distinct=True))
+                and benefit.get("rank") == dict(kind="exact", rank=event["listed"])
+                and benefit.get("role") == dict(kind=event["limit"])
+                and receipt.get("picks") == 1 and receipt.get("distinct") is True)
     if kind.startswith("named_"):
-        rule = benefit.get("rule", {})
         role = kind.removeprefix("named_")
         listed = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")
         limit = event["limit"]
-        if role == "hex" and (rule.get("change") != dict(kind="focus")
-                              or rule.get("amount") != dict(kind="add", count=1)):
-            return False
-        if role in ("daily_choice","repertoire_choice","new_rituals"):
-            count = event.get("picks")
-            change = {"daily_choice":"innate", "repertoire_choice":"repertoire", "new_rituals":"learned"}[role]
-            if not count or rule.get("change") != dict(kind=change) or rule.get("amount") != dict(
-                    kind="choose", minimum=count, maximum=count, distinct=True):
-                return False
         if restriction := event.get("restriction"):
             guard = dict(kind="test", value=dict(kind="capability", test=dict(
                 restriction=dict(text=restriction))))
@@ -879,40 +886,92 @@ def compatible(event, receipt):
                     kind="option", family="class", producer=None, value=label.lower())), guard])
             if receipt.get("condition") != guard:
                 return False
-        if role in ("shared_daily_choice", "at_will"):
-            shared = role == "shared_daily_choice"
-            uses = dict(kind="shared_daily") if shared else dict(
-                kind="at_will", duration=event.get("duration") or dict(kind="lasting"))
+        if role in {"bloodline", "advanced_bloodline", "greater_bloodline", "focus_grant", "focus_choice", "accessible_focus_choice", "fervor_focus",
+                    "grave", "order", "conflux", "protected_cantrip", "hex", "hex_choice", "link"}:
+            expected_role = (dict(kind="grant", recipient=event.get("recipient") or "caster",
+                                  duration=event.get("duration") or dict(kind="lasting"))
+                             if role == "focus_grant" else limit)
             return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
                     and receipt["timing"].get("earliest_level") == event["level"]
-                    and receipt["role"] == ("offer" if shared else "automatic")
-                    and benefit.get("kind") == "innate" and benefit.get("listed_rank") == listed
-                    and benefit.get("uses") == uses
-                    and all(event.get(field) is None or event[field] == benefit.get(field)
-                            for field in ("cast_rank", "origin"))
+                    and receipt["role"] == ("conditional" if role in ("advanced_bloodline", "greater_bloodline")
+                                            else "offer" if role.endswith("_choice") else "automatic")
+                    and benefit.get("kind") == "focus" and benefit.get("rank") == listed
+                    and benefit.get("role") == expected_role
+                    and (not event.get("origin") or event["origin"] == benefit.get("origin"))
                     and (not event.get("prior") or receipt.get("condition") == event["prior"]))
         if role == "permanent_self_choice":
-            # TOML omits an override when the ordinary spell duration applies.
             limit = dict(kind=role, **{k: {"minutes": None, **limit[k]} for k in ("lower", "higher")})
+        if role in ("daily_choice", "repertoire_choice", "new_rituals"):
+            count = event.get("picks")
+            if not count or receipt.get("picks") != count or receipt.get("distinct") is not True:
+                return False
+            limit = dict(limit, count=count)
+        expected = "innate"
+        property = "uses"
+        rank = benefit.get("listed_rank")
+        if role in ("gift", "cantrip_choice", "fixed_cantrip", "apparition_addition", "repertoire_addition", "temporary_repertoire", "repertoire_choice"):
+            expected, property = "repertoire_entry", "grant"
+        elif role in ("daily_cast", "frequency_choice", "medic", "slot_free_choice", "slot_free_alternative",
+                      "restricted_cast", "repertoire_required", "on_death", "fervor", "halcyon"):
+            expected = "cast"
+        elif role in ("dirge", "studious_spell", "familiar_choice", "familiar", "familiar_off_list", "keepsake"):
+            expected, property, limit = "study", "grant", role
+            rank = benefit.get("learned_rank")
+        elif role in ("focus_access", "list_only", "curriculum_access"):
+            expected, property, limit = "spell_list", "access", role
+        elif role in ("channel", "turn_replacement", "prepared_replacement"):
+            expected, property, limit = "substitute", "replacement", role
+        elif role == "new_rituals":
+            expected, property, limit = "ritual_choice", "count", count
+            rank = dict(kind="exact", rank=benefit.get("rank"))
+        elif role in ("free_learning", "signature_if_known", "heightened_grant"):
+            expected = "heighten_grant" if role == "heightened_grant" else role
+            property, limit = "kind", expected
+        elif role in ("creed", "both_fonts", "battle_font"):
+            expected, property = "prepare", "permission"
+            if role == "creed":
+                limit = dict(kind=role, slot=event["slot"])
+        elif role == "slot_permission":
+            expected, property = "prepare", "permission"
+            limit = dict(kind="restricted", cast_rank=event.get("cast_rank") or dict(kind="same_as_replaced"))
+            if duration := event.get("duration"):
+                limit.update(duration)
+
+        if role == "gift":
+            learned = event["learned"]
+            if benefit.get("learned_rank") != (dict(kind="exact",rank=learned) if learned else dict(kind="cantrip")):
+                return False
+        offered = role in ("shared_daily", "new_rituals", "pet_spell", "daily_roll", "temporary_repertoire") or (
+            role.endswith("_choice") and role != "permanent_self_choice")
+        terms = benefit
+        if role in ("familiar", "familiar_off_list", "familiar_choice"):
+            terms = dict(benefit, recipient="familiar")
+        if role == "free_learning":
+            terms = dict(benefit, duration=dict(kind="item", condition=benefit.get("condition")))
+        if role == "slot_permission":
+            terms = dict(benefit, cast_rank=limit["cast_rank"], duration=event.get("duration"))
         return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
                 and receipt["timing"].get("earliest_level") == event["level"]
-                and receipt["role"] == ("offer" if role in ("new_rituals", "pet_spell", "daily_roll", "temporary_repertoire") or (role.endswith("_choice") and role != "permanent_self_choice") else "automatic")
-                and benefit.get("kind") == "rule" and rule.get("listed_rank") == listed
-                and rule.get("limit") == limit
-                and all(event.get(field) is None or event[field] == rule.get(field)
+                and receipt["role"] == ("offer" if offered else "automatic")
+                and benefit.get("kind") == expected and rank == listed and benefit.get(property) == limit
+                and all(event.get(field) is None or event[field] == terms.get(field)
                         for field in ("cast_rank", "origin", "recipient", "duration"))
-                and (not event.get("prior") or receipt.get("condition") == event["prior"])
-                )
-    if kind.startswith(("mystery_", "apparition_")):
-        rule = benefit.get("rule", {})
+                and (not event.get("prior") or receipt.get("condition") == event["prior"]))
+    if kind in ("focus", "mystery_focus", "apparition_focus"):
+        rank = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")
+        return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
+                and receipt["timing"].get("earliest_level") == event["level"]
+                and receipt["role"] == ("conditional" if event["role"] in ("advanced_school", "advanced_revelation", "greater_revelation") else "automatic") and benefit.get("kind") == "focus"
+                and benefit.get("rank") == rank and benefit.get("role") == dict(kind=event["role"]))
+    if kind in ("mystery_repertoire", "apparition_repertoire", "muse_repertoire"):
+        role = {"mystery_repertoire": "mystery_gift", "apparition_repertoire": "attuned_signature",
+                "muse_repertoire": "muse"}[kind]
         listed = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")
         return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
                 and receipt["timing"].get("earliest_level") == event["level"]
-                and receipt["role"] == "automatic" and benefit.get("kind") == "rule"
-                and rule.get("listed_rank") == listed
-                and rule.get("duration", {}).get("kind") ==
-                ("while_attuned" if kind.startswith("apparition_") else "lasting")
-                and rule.get("change", {}).get("kind") == kind.split("_")[1])
+                and receipt["role"] == "automatic" and benefit.get("kind") == "repertoire_entry"
+                and benefit.get("listed_rank") == listed and benefit.get("grant") == dict(kind=role)
+                and (kind != "apparition_repertoire" or benefit.get("trigger") == dict(kind="attunement")))
     if kind == "book":
         rank = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")
         return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
@@ -921,16 +980,6 @@ def compatible(event, receipt):
                 and receipt["role"] == "offer" and benefit.get("kind") == "curriculum"
                 and benefit.get("rank") == rank and benefit.get("tradition") == "arcane"
                 and receipt.get("picks") == event["picks"] and receipt.get("distinct") is True)
-    if kind in ("muse_repertoire", "innate", "focus"):
-        rule = benefit.get("rule", {})
-        rank = rule.get("learned_rank" if kind == "muse_repertoire" else "listed_rank", {})
-        if rank != (dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")):
-            return False
-        return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
-                and receipt["timing"].get("earliest_level") == event["level"]
-                and receipt["role"] == "automatic"
-                and benefit.get("kind") == "rule"
-                and rule.get("change", {}).get("kind") == kind.removeprefix("muse_"))
     category = "devotion" if kind == "devotion_choice" else kind
     offered = kind in ("cleric_list", "devotion_choice") or "producer" in event
     if "producer" in event:
@@ -1000,11 +1049,11 @@ def check_spell_dependencies(owner, pools, issues):
     for row in pools:
         grant = row["grant"]
         rule = grant.get("effect", {}).get("rule", {})
-        change = rule.get("change", {}).get("kind")
+        change = rule.get("operation", {}).get("kind")
         tradition = grant.get("tradition")
         guard = row.get("condition") or {}
         check = guard.get("value") if guard.get("kind") == "test" else {}
-        if owner in {base, greater, acumen} and change == "innate":
+        if owner in {base, greater, acumen} and change == "choose_innate":
             seen[tradition] += 1
             if owner == base:
                 valid = check.get("test", {}).get("restriction") == dict(
@@ -1031,12 +1080,12 @@ def check_spell_dependencies(owner, pools, issues):
                 valid = guard == dict(kind="all", value=[feat, pick])
             else:
                 valid = guard == feat
-        elif owner == book and change in ("repertoire", "signature"):
+        elif owner == book and change in ("choose_repertoire", "signature"):
             seen[change] += 1
-            added = change == "repertoire"
+            added = change == "choose_repertoire"
             amount = dict(kind="choose", minimum=1, maximum=1, distinct=True) if added else dict(kind="within", count=1)
-            valid = (rule["pool"]["kind"] == "spellbook" and rule["amount"] == amount
-                     and rule["limit"]["kind"] == ("missing_version" if added else "known_version")
+            valid = (rule["operation"]["pool"] == "spellbook" and rule["operation"]["amount"] == amount
+                     and rule["operation"]["limit"] == (dict(kind="missing_version") if added else "known_version")
                      and rule["duration"]["kind"] == "until_preparation")
         elif owner == expand and change == "learn_permission":
             skill = {"arcane": "Arcana", "divine": "Religion", "primal": "Nature"}[tradition]
@@ -1052,11 +1101,11 @@ def check_spell_dependencies(owner, pools, issues):
                      and check.get("value") == ("a-cantrip" if owner == swap else "a-daily-spell")
                      and rule["duration"]["kind"] ==
                      ("until_preparation" if owner == expand else "lasting")
-                     and (owner == swap or rule["limit"]["kind"] ==
+                     and (owner == swap or rule["operation"]["limit"]["kind"] ==
                           ("cannot_retain" if owner == expand else "retain_same_tradition")))
         elif owner == tinkerer:
             seen[tradition] += 1
-            valid = (change == "casting" and rule["limit"]["kind"] == "at_will"
+            valid = (change == "choose_casting" and rule["operation"]["uses"]["kind"] == "at_will"
                      and check.get("test", {}).get("restriction") ==
                      dict(text=f"If this selection uses the {tradition} tradition.")
                      and rule["duration"] == dict(kind="item", condition="wayfinder"))
@@ -1067,7 +1116,7 @@ def check_spell_dependencies(owner, pools, issues):
     expected = {base: dict(divine=3, occult=3), greater: dict(divine=3, occult=3),
                 **{key: dict(extra_use=1) for key in paragon},
                 **{key: dict(modifier=1) for key in (keep, expand, swap)},
-                book: dict(repertoire=1, signature=1), acumen: dict(arcane=1, divine=1, occult=1, primal=1)}
+                book: dict(choose_repertoire=1, signature=1), acumen: dict(arcane=1, divine=1, occult=1, primal=1)}
     if seen != expected.get(acumen if owner == tinkerer else owner, {}):
         issues.append([owner, "wrong_choice_branches", dict(seen)])
 
@@ -1082,11 +1131,10 @@ def check_effects(owner, markup, declaration, pools, totals, issues):
             and re.search(r"regain all your focus points|completely refill your focus pool", markup, re.I)):
         totals["full_refocus"] += 1
         focused = [g["effect"]["rule"] for g in grants
-                   if g.get("effect", {}).get("rule", {}).get("change") == dict(kind="focus_pool")]
+                   if g.get("effect", {}).get("rule", {}).get("operation", {}).get("kind") == "refill_pool"]
         limit = "refocus_with_bond" if "bonded item is in your possession" in markup else "refocus"
         if (len(focused) != 1 or focused[0].get("trigger") != dict(kind="recovery")
-                or focused[0].get("amount") != dict(kind="refill")
-                or focused[0].get("limit") != dict(kind=limit)):
+                or focused[0].get("operation") != dict(kind="refill_pool", method=limit)):
             issues.append([owner, "wrong_refocus_benefit"])
     if owner == "feats-srd:DBWfPOYZaupwo3rz":
         expected = {"arcane", "divine", "occult", "primal"}
@@ -1113,31 +1161,35 @@ def check_effects(owner, markup, declaration, pools, totals, issues):
                     ("forbid_heightening_and_signature_at_first_rank", None)])):
             issues.append([owner, "wrong_adapted_spell_choice"])
     if focus := declaration.get("focus_pool"):
-        trigger, amount, limit = {
-            "start": ("first_focus", dict(kind="minimum", count=1), dict(kind="focus_cap", maximum=3)),
-            "increase": ("acquisition", dict(kind="add", count=1), dict(kind="focus_cap", maximum=3)),
-            "refocus": ("recovery", dict(kind="refill"), dict(kind="refocus")),
-        }[focus]
-        actual = [g["effect"]["rule"] for g in grants if g.get("effect", {}).get("rule", {}).get(
-            "change") == dict(kind="focus_pool")]
-        if len(actual) != 1 or (actual[0]["trigger"], actual[0]["amount"], actual[0]["limit"]) != (
-                dict(kind=trigger), amount, limit):
+        expected = {
+            "start": ("first_focus", dict(kind="start_pool", count=1, maximum=3)),
+            "increase": ("acquisition", dict(kind="increase_pool", count=1, maximum=3)),
+            "refocus": ("recovery", dict(kind="refill_pool", method="refocus")),
+        }
+        trigger, operation = expected[focus]
+        kinds = {op["kind"] for _, op in expected.values()}
+        actual = [g["effect"]["rule"] for g in grants
+                  if g.get("effect", {}).get("rule", {}).get("operation", {}).get("kind") in kinds]
+        if len(actual) != 1 or (actual[0]["trigger"], actual[0]["operation"]) != (dict(kind=trigger), operation):
             issues.append([owner, "wrong_focus_pool", focus])
     # Explicit terms check loss or alteration in the projection. Only the independent
     # pin controls above and in acceptance can detect missing declarations.
     for term in declaration.get("effects", []):
-        if term["change"]["kind"] == "unknown":
+        if term["operation"]["kind"] == "unresolved":
             continue
-        fields = {k: v for k, v in term.items() if k not in ("level", "text", "enhancement", "member", "trained")}
+        fields = {k: v for k, v in term.items() if k not in ("level", "text", "mode", "enhancement", "member", "trained", "operation")}
         matches = [i for i, g in enumerate(grants)
                    if g.get("level") == term.get("level")
+                   and ("mode" not in term or g.get("mode") == term["mode"])
                    and (not term.get("enhancement") or
                         (conditions[i] or {}).get("value", {}).get("family") == "enhancement"
                         and conditions[i]["value"].get("label_token") == term["enhancement"])
                    and g.get("affected_spell") == (declaration["spells"][term["member"]-1]
                                                    if "member" in term else None)
                    and g.get("written") == term["text"]
-                   and all(g.get("effect", {}).get("rule", {}).get(k) == v for k, v in fields.items())]
+                   and all(g.get("effect", {}).get("rule", {}).get(k) == v for k, v in fields.items())
+                   and all(g["effect"].get("rule", {}).get("operation", {}).get(k) == v
+                           for k, v in term["operation"].items())]
         if not matches:
             issues.append([owner, "missing_or_changed_effect", term])
         else:
@@ -1152,15 +1204,15 @@ def check_controls(report):
     # Acquisition level is only an earliest level for triggered benefits.
     for owner, event, effects in [
         ("feats-srd:bEdFgywri7fABhBT", dict(kind="absorb_spell"), {"casting", "substitution"}),
-        ("feats-srd:S3hN7qK7aiCDTrpM", dict(kind="absorb_spell"), {"casting", "substitution"}),
-        ("feats-srd:vsSbYfsRTHveef24", dict(kind="psychic_duel_start"), {"casting"}),
-        ("feats-srd:6rGdm00nWbS267LF", dict(kind="domain_claim", maximum=4), {"focus"}),
+        ("feats-srd:S3hN7qK7aiCDTrpM", dict(kind="absorb_spell"), {"extend_casting", "substitution"}),
+        ("feats-srd:vsSbYfsRTHveef24", dict(kind="psychic_duel_start"), {"cast_choice"}),
+        ("feats-srd:6rGdm00nWbS267LF", dict(kind="domain_claim", maximum=4), {"prior_focus"}),
     ]:
         seen = []
         for row in records.get(owner, {}).get("symbolic", []):
             grant = row["grant"]
             rule = grant.get("effect", {}).get("rule", {})
-            change = rule.get("change", {}).get("kind")
+            change = rule.get("operation", {}).get("kind")
             if change not in effects:
                 continue
             seen.append(change)
@@ -1170,8 +1222,8 @@ def check_controls(report):
                 extended = owner == "feats-srd:S3hN7qK7aiCDTrpM"
                 mode = "prepared" if change == "substitution" else "repertoire"
                 if (grant.get("mode") != mode or rule.get("duration") != dict(kind="minutes", minutes=10)
-                        or extended and (rule.get("amount") != dict(kind="within", count=3)
-                                         or rule.get("limit") != dict(kind="optional_extension", minutes=60, reuse_minutes=60))):
+                        or extended and ((rule["operation"].get("count") if change == "extend_casting" else rule["operation"]["amount"].get("count")) != 3
+                                         or rule.get("operation", {}).get("limit") != dict(kind="optional_extension", minutes=60, reuse_minutes=60))):
                     problems.append([owner, "wrong_absorption", change])
         if sorted(seen) != sorted(effects):
             problems.append([owner, "wrong_triggered_effects", seen])
@@ -1183,16 +1235,15 @@ def check_controls(report):
     for owner, count, expected in [
         ("feats-srd:XhblStN7dwnWKmrO", 9, dict(learned_rank=dict(kind="blood_magic", base=3, surging=4, exultant=7),
                                               trigger=dict(kind="after_harvest_blood", per_hour=1),
-                                              duration=dict(kind="until_reuse_preparation_or_day"))),
-        ("equipment-srd:1bippAJ938UHQQQV", 5, dict(duration=dict(kind="item", condition="worn_or_bonded"),
-                                                  change=dict(kind="preparation"))),
-        ("equipment-srd:dP5OmTGy0NJl4a1D", 5, dict(duration=dict(kind="item", condition="consultation"),
-                                                  change=dict(kind="learn_permission"))),
+                                              kind="repertoire_entry", grant=dict(kind="temporary_repertoire"))),
+        ("equipment-srd:1bippAJ938UHQQQV", 5, dict(kind="prepare", permission=dict(kind="item", condition="worn_or_bonded",
+                                                  cast_rank=dict(kind="half_level_up")))),
+        ("equipment-srd:dP5OmTGy0NJl4a1D", 5, dict(kind="free_learning", condition="consultation")),
         ("feats-srd:blMeVamjGz4ODWxq", 1, dict(origin=dict(kind="innate", tradition="arcane"),
-                                              kind="innate", uses=dict(kind="at_will", duration=dict(kind="lasting")),
+                                              kind="innate", uses=dict(kind="at_will"), duration=dict(kind="lasting"),
                                               cast_rank=dict(kind="arcana", base=1, master=3, legendary=4))),
         ("feats-srd:C2PmqTxQgWGTHluf", 2, dict(origin=dict(kind="innate", tradition="arcane"),
-                                              change=dict(kind="innate"), limit=dict(kind="once_per_day_each"),
+                                              kind="innate", uses=dict(kind="once_per_day_each"),
                                               cast_rank=dict(kind="exact", rank=2))),
     ]:
         receipts = records.get(owner, {}).get("receipts", [])
@@ -1200,7 +1251,7 @@ def check_controls(report):
             terms.get(field) != value
             for r in receipts
             for benefit in [r["benefit"] or {}]
-            for terms in [benefit.get("rule", benefit)]
+            for terms in [benefit]
             for field, value in expected.items()
         ):
             problems.append([owner, "wrong_spell_terms"])
@@ -1390,7 +1441,7 @@ def check_tiers(records):
                 continue
             producers = [row for kind, row, condition in published_effects(supplier)
                          if kind == "rank_additions" and condition == guard and
-                         (row["effect"]["study"].get("store") or row["effect"]["study"])["kind"]
+                         row["effect"]["study"].get("store", row["effect"]["study"]["kind"])
                          == ({"book": "spellbook"}.get(entry["track"], entry["track"])) and
                          all(grant[k] == row[k] for k in ("archetype", "mode", "tradition"))]
             if len(producers) != 1:
@@ -1495,10 +1546,11 @@ def acceptance(report):
         pools = records.get(owner, {}).get("symbolic", [])
         rule = pools[0]["grant"]["effect"].get("rule", {}) if len(pools) == 1 else {}
         if (rule.get("origin") != dict(kind="innate", tradition="arcane")
-                or rule.get("amount") != dict(kind="choose", minimum=1, maximum=1, distinct=True)
-                or rule.get("learned_rank") != dict(kind="cantrip")
-                or rule.get("cast_rank") != dict(kind="half_level_up")
-                or rule.get("limit") != dict(kind="at_will")):
+                or rule.get("operation", {}).get("kind") != "choose_innate"
+                or rule["operation"].get("count") != 1
+                or rule.get("operation", {}).get("learned_rank") != dict(kind="cantrip")
+                or rule.get("operation", {}).get("cast_rank") != dict(kind="half_level_up")
+                or rule.get("operation", {}).get("uses") != dict(kind="at_will")):
             problems.append([owner, "innate_at_will"])
     problems.extend(check_controls(report))
     problems.extend(check_tiers(records))
@@ -1551,7 +1603,7 @@ def occurrences(records, kind):
                            row["digest"], row["target"], tuple(row["signals"]))
                 detail = row["disposition"]
             else:
-                rule = (row.get("benefit") or {}).get("rule", {})
+                rule = row.get("benefit") or {}
                 address = (owner, row["field"], row["target"], row["role"], row["lane"],
                            row["timing"]["trigger"], json.dumps(rule.get("recipient"), sort_keys=True))
                 detail = json.dumps({k: v for k, v in row.items() if k not in ("address", "occurrence")}, sort_keys=True)

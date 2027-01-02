@@ -25,7 +25,10 @@ pub(in crate::progression) fn resolve(
     let Advancement::Spell(stage) = *effect else {
         return Err(invalid());
     };
-    let SpellAdvancementEffect::Rule { rule } = stage.effect else {
+    let SpellAdvancementEffect::Contribution { rule } = stage.effect else {
+        return Err(invalid());
+    };
+    let atlas_domain::SpellOperation::List { amount, .. } = rule.operation else {
         return Err(invalid());
     };
     let budget = crate::progression::steps::key((provider, path.address, &binding.scope))?;
@@ -58,7 +61,7 @@ pub(in crate::progression) fn resolve(
     }
     Ok(Offers {
         selections,
-        amount: rule.amount,
+        amount,
         budget,
     })
 }

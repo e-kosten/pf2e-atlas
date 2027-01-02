@@ -2,7 +2,6 @@ import { expect, it } from "vitest";
 import type {
   ProgressionAccessOccurrenceView,
   ProgressionLinkView,
-  SpellRule,
 } from "../../generated/atlas";
 import { inspectorGroups, type InspectedChoice } from "./progressionGraphInspection";
 import { linkItem, type GraphDirection, type GraphItem } from "./progressionGraphModel";
@@ -76,20 +75,19 @@ function rankOffer(rank: number, onward: number, provider = "Wizard Spellcasting
           mode: null,
           tradition: "arcane",
           effect: {
-            kind: "rule",
+            kind: "contribution",
             rule: {
-              limit: { kind: "none" },
-              pool: { kind: "common_or_access" },
+              operation: {
+                kind: "book",
+                store: "spellbook",
+                pool: "common_or_access",
+                count: 2,
+                learned_rank: rank
+                  ? { kind: "through", maximum: rank }
+                  : { kind: "cantrip" },
+              },
               origin: { kind: "class", tradition: "arcane" },
-              change: { kind: "book" },
-              amount: { kind: "choose", minimum: 2, maximum: 2, distinct: true },
-              cast_rank: { kind: "unspecified" },
-              learned_rank: rank
-                ? { kind: "through", maximum: rank }
-                : { kind: "cantrip" },
-              listed_rank: { kind: "unspecified" },
-              slot_rank: { kind: "unspecified" },
-              recipient: { kind: "caster" },
+              recipient: "caster",
               duration: { kind: "lasting" },
               trigger: { kind: "level" },
             },
@@ -245,20 +243,8 @@ function award(
 ) {
   const selection = limit === "curriculum";
   const level = selection ? 5 : limit === "initial_school" ? 1 : 8;
-  const rule: SpellRule = {
-    limit: { kind: selection ? "none" : limit },
-    pool: { kind: selection ? "curriculum" : "named" },
-    origin: { kind: "class", tradition: "arcane" },
-    change: { kind: selection ? "book" : "focus" },
-    amount: { kind: "choose", minimum: 1, maximum: 1, distinct: true },
-    cast_rank: { kind: "unspecified" },
-    learned_rank: { kind: "exact", rank },
-    listed_rank: { kind: "exact", rank },
-    slot_rank: { kind: "unspecified" },
-    recipient: { kind: "caster" },
-    duration: { kind: "lasting" },
-    trigger: { kind: "acquisition" },
-  };
+  const listed = { kind: "exact", rank } as const;
+  const pool = "curriculum";
   const label = selection
     ? "Curriculum choice · Rank " + rank
     : limit === "initial_school"
@@ -274,7 +260,11 @@ function award(
     mechanism: { kind: "fixed_grant" },
     award: {
       receipt: {
-        role: selection ? "offer" : "automatic",
+        role: selection
+          ? "offer"
+          : limit === "advanced_school"
+            ? "conditional"
+            : "automatic",
         lane: "fixed",
         field: "school",
         target,
@@ -282,10 +272,15 @@ function award(
           ? {
               kind: "curriculum",
               tradition: "arcane",
-              pool: rule.pool,
-              rank: rule.listed_rank,
+              pool,
+              rank: listed,
             }
-          : { kind: "rule", rule },
+          : {
+              kind: "focus",
+              role: { kind: limit },
+              rank: listed,
+              origin: { kind: "class", tradition: "arcane" },
+            },
       },
       spell_picker_heading: selection ? "Curriculum" : "School spells",
       spell_class: "Wizard",
@@ -297,8 +292,8 @@ function award(
             spell_selection: {
               owner: "school",
               field: "school",
-              pool: rule.pool,
-              rank: rule.listed_rank,
+              pool,
+              rank: listed,
             },
           }
         : {}),

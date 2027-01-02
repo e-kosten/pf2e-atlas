@@ -7,10 +7,10 @@ use atlas_app_model::{
     ProgressionRecordView, ProgressionResult, SpellDisplay, SpellPlacement as Place,
 };
 use atlas_domain::{
-    Advancement, Effect, RecordKey, SpellAdvancement, SpellAdvancementEffect as Benefit,
-    SpellAmount as Amount, SpellChange as Change, SpellDuration as Duration, SpellLimit as Limit,
-    SpellOrigin, SpellPool as Pool, SpellRank as Rank, SpellRecipient, SpellRule,
-    SpellTrigger as Trigger,
+    Advancement, Effect, PointRecovery, RecordKey, SpellAdvancement,
+    SpellAdvancementEffect as Benefit, SpellChange as Change, SpellContribution,
+    SpellDuration as Duration, SpellOperation as Op, SpellOrigin, SpellPool as Pool,
+    SpellRank as Rank, SpellRecipient, SpellTrigger as Trigger,
 };
 use atlas_search::AtlasRetrievalService;
 
@@ -99,7 +99,7 @@ pub(in crate::progression) fn place(
                 // The guard explicitly selects this tradition. All other rule
                 // terms, evidence, timing and visible qualifications must agree.
                 let mut effect = spell.effect.clone();
-                if let Benefit::Rule { rule } = &mut effect {
+                if let Benefit::Contribution { rule } = &mut effect {
                     rule.origin = match rule.origin {
                         SpellOrigin::Archetype { tradition }
                             if spell.archetype.is_some() && Some(tradition) == spell.tradition =>
@@ -211,13 +211,15 @@ fn capacity_row(
                 spell.level.or(provider_level),
             )
         }
-        Benefit::Rule {
+        Benefit::Contribution {
             rule:
-                SpellRule {
-                    change: Change::Capacity,
-                    amount: Amount::Total { count },
-                    slot_rank: Rank::Exact { rank },
-                    limit: Limit::ReplacementSlots { next_lower },
+                SpellContribution {
+                    operation:
+                        Op::ReplaceSlots {
+                            count,
+                            slot_rank: Rank::Exact { rank },
+                            next_lower,
+                        },
                     ..
                 },
         } => {
@@ -261,8 +263,8 @@ fn classify(spell: &SpellAdvancement) -> Place {
             Change::Swap => Place::Replacement,
             _ => Place::Change,
         },
-        Benefit::Rule { rule } if rule.is_list_pick() => Place::Acquisition,
-        Benefit::Rule { rule } => classify_rule(spell, rule),
+        Benefit::Contribution { rule } if rule.pick().is_some() => Place::Acquisition,
+        Benefit::Contribution { rule } => classify_rule(spell, rule),
         Benefit::SpellbookAdditions { .. }
         | Benefit::RepertoireAdditions { .. }
         | Benefit::RankAdditions { .. }
@@ -277,47 +279,46 @@ fn classify(spell: &SpellAdvancement) -> Place {
 
 // Only suppress the complete ordinary instruction. A different recipient,
 // amount, timing, duration or limit can make the same change a new benefit.
-fn classify_rule(spell: &SpellAdvancement, rule: SpellRule) -> Place {
+fn classify_rule(spell: &SpellAdvancement, rule: SpellContribution) -> Place {
     if matches!(rule.origin, SpellOrigin::Class { .. })
         && spell.tradition == rule.tradition()
         && spell.level.is_none()
         && spell.archetype.is_none()
         && spell.journal.is_none()
     {
-        let ordinary = SpellRule {
-            origin: rule.origin,
-            recipient: SpellRecipient::Caster,
-            change: rule.change,
-            trigger: Trigger::Acquisition,
-            duration: Duration::Lasting,
-            pool: Pool::None,
-            amount: Amount::Permission,
-            limit: Limit::None,
-            listed_rank: Rank::Unspecified,
-            learned_rank: Rank::Unspecified,
-            cast_rank: Rank::Unspecified,
-            slot_rank: Rank::Unspecified,
-        };
-        match rule.change {
-            Change::Casting if rule == (SpellRule {
-                trigger: Trigger::Cast, limit: Limit::FocusCost { points: 1 },
-                cast_rank: Rank::HalfLevelUp, ..ordinary
-            }) => return Place::ReferenceOnly,
-            Change::FocusPool if rule == (SpellRule {
-                trigger: Trigger::Recovery, amount: Amount::Add { count: 1 },
-                limit: Limit::Refocus, ..ordinary
-            }) => return Place::ReferenceOnly,
-            Change::FocusPool if rule == (SpellRule {
-                trigger: Trigger::FirstFocus, amount: Amount::Minimum { count: 1 },
-                limit: Limit::FocusCap { maximum: 3 }, ..ordinary
-            }) => return Place::InitialPool {
-                text: "Your first focus spell starts a shared pool with 1 Focus Point. The pool can hold up to 3 points.".into(),
-            },
-            _ => {}
+        if rule.recipient == SpellRecipient::Caster && rule.duration == Duration::Lasting {
+            match (rule.trigger, rule.operation) {
+                (
+                    Trigger::Cast,
+                    Op::FocusCost {
+                        points: 1,
+                        cast_rank: Rank::HalfLevelUp,
+                        pool: Pool::None,
+                    },
+                )
+                | (
+                    Trigger::Recovery,
+                    Op::RecoverPoints {
+                        count: 1,
+                        method: PointRecovery::Refocus,
+                    },
+                ) => return Place::ReferenceOnly,
+                (
+                    Trigger::FirstFocus,
+                    Op::StartPool {
+                        count: 1,
+                        maximum: 3,
+                    },
+                ) => {
+                    return Place::InitialPool {
+                        text: "Your first focus spell starts a shared pool with 1 Focus Point. The pool can hold up to 3 points.".into(),
+                    };
+                }
+                _ => {}
+            }
         }
     }
-    match rule.change {
-        Change::Heighten if rule.limit == Limit::SignatureVersions => Place::SelectionTerm,
+    match rule.operation.change() {
         Change::Swap | Change::Substitution => Place::Replacement,
         Change::FocusPool if rule.trigger == Trigger::Recovery => Place::Change,
         Change::Capacity | Change::FocusPool | Change::Exchange => Place::Capacity,
@@ -387,24 +388,32 @@ fn verified_learning(key: &RecordKey, entries: &[atlas_search::OutcomePath]) -> 
         let Some(spell) = spell_effect(&path.outcome) else {
             return false;
         };
-        let Benefit::Rule { rule } = spell.effect else {
+        let Benefit::Contribution { rule } = spell.effect else {
             return false;
         };
         if rule.origin != SpellOrigin::PreviousCastingSource
             || rule.recipient != SpellRecipient::Caster
-            || rule.pool != Pool::ChosenSource
-            || rule.amount != Amount::Permission
             || rule.duration != Duration::Lasting
         {
             return false;
         }
-        match (rule.change, rule.trigger, rule.limit) {
-            (Change::LearnPermission, Trigger::Acquisition, Limit::RetryAfterLevelGain) => {
-                permission = true
-            }
-            (Change::Learned, Trigger::LearningSuccess, Limit::SuccessfulCheckAndInstruction) => {
-                success = true
-            }
+        match (rule.trigger, rule.operation) {
+            (
+                Trigger::Acquisition,
+                Op::LearnPermission {
+                    pool: Pool::ChosenSource,
+                    limit: atlas_domain::LearnPermissionTerms::RetryAfterLevelGain,
+                    ..
+                },
+            ) => permission = true,
+            (
+                Trigger::LearningSuccess,
+                Op::Learned {
+                    pool: Pool::ChosenSource,
+                    limit: atlas_domain::LearnedTerms::SuccessfulCheckAndInstruction,
+                    ..
+                },
+            ) => success = true,
             _ => return false,
         }
     }
@@ -444,7 +453,7 @@ mod tests {
         let Advancement::Spell(spell) = a.as_mut() else {
             panic!()
         };
-        let Benefit::Rule { rule } = &mut spell.effect else {
+        let Benefit::Contribution { rule } = &mut spell.effect else {
             panic!()
         };
         rule.trigger = Trigger::Retraining;

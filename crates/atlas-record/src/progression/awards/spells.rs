@@ -91,147 +91,94 @@ impl SpellTarget {
     }
 
     pub(in crate::progression) fn permits(&self, benefit: SpellBenefit) -> bool {
+        use atlas_domain::{
+            FocusSpell as F, InnateUses as I, ListAccess, SpellBenefit as B, SpellRank as Rank,
+        };
         if self.ritual {
-            return benefit == SpellBenefit::Ritual
-                || matches!(benefit, SpellBenefit::Rule { rule } if
-                matches!(rule.limit, atlas_domain::SpellLimit::NewRituals)
-                && rule.change == atlas_domain::SpellChange::Learned
-                && rule.listed_rank == (atlas_domain::SpellRank::Exact { rank:self.rank }));
+            return benefit == B::Ritual
+                || matches!(benefit,B::RitualChoice{rank,..} if rank==self.rank);
         }
+        let printed = if self.cantrip {
+            Rank::Cantrip
+        } else {
+            Rank::Exact { rank: self.rank }
+        };
         match benefit {
-            SpellBenefit::FontPreparation { font } => {
+            B::FontPreparation { font } => {
                 !self.focus && !self.cantrip && self.rank == 1 && self.slug == font.as_str()
             }
-            SpellBenefit::Innate {
-                listed_rank: atlas_domain::SpellRank::Cantrip,
-                cast_rank: atlas_domain::SpellRank::Arcana { base, .. },
-                ..
-            } => self.cantrip && !self.focus && base == self.rank,
-            SpellBenefit::Innate {
-                listed_rank: rank, ..
-            }
-            | SpellBenefit::Curriculum { rank, .. } => {
-                !self.focus
-                    && match rank {
-                        atlas_domain::SpellRank::Cantrip => self.cantrip,
-                        atlas_domain::SpellRank::Exact { rank } => {
-                            !self.cantrip && self.rank == rank
-                        }
-                        _ => false,
-                    }
-            }
-            SpellBenefit::SacrificePreparation {
+            B::SacrificePreparation {
                 minimum_prepared_rank,
                 ..
             } => !self.focus && !self.cantrip && self.rank <= minimum_prepared_rank,
-            SpellBenefit::Rule { rule } => match rule.change {
-                atlas_domain::SpellChange::List
-                    if rule.limit == atlas_domain::SpellLimit::FocusAccess =>
-                {
-                    self.focus
-                        && rule.listed_rank
-                            == if self.cantrip {
-                                atlas_domain::SpellRank::Cantrip
-                            } else {
-                                atlas_domain::SpellRank::Exact { rank: self.rank }
-                            }
-                }
-                atlas_domain::SpellChange::Focus => {
-                    (rule.limit != atlas_domain::SpellLimit::Hex || self.hex)
-                        && (self.focus
-                            || self.cantrip
-                                && matches!(
-                                    rule.limit,
-                                    atlas_domain::SpellLimit::ProtectedCantrip
-                                        | atlas_domain::SpellLimit::Hex
-                                        | atlas_domain::SpellLimit::Grave
-                                        | atlas_domain::SpellLimit::Link
-                                ))
-                        && match rule.listed_rank {
-                            atlas_domain::SpellRank::Cantrip => self.cantrip,
-                            atlas_domain::SpellRank::Exact { rank } => {
-                                !self.cantrip && self.rank == rank
-                            }
-                            _ => false,
-                        }
-                }
-                atlas_domain::SpellChange::Book
-                | atlas_domain::SpellChange::Dirge
-                | atlas_domain::SpellChange::Familiar => {
-                    !self.focus
-                        && match rule.listed_rank {
-                            atlas_domain::SpellRank::Cantrip => self.cantrip,
-                            atlas_domain::SpellRank::Exact { rank } => {
-                                !self.cantrip && self.rank == rank
-                            }
-                            _ => false,
-                        }
-                }
-                atlas_domain::SpellChange::Repertoire => {
-                    !self.focus
-                        && match if rule.listed_rank == atlas_domain::SpellRank::Unspecified {
-                            rule.learned_rank
-                        } else {
-                            rule.listed_rank
-                        } {
-                            atlas_domain::SpellRank::Cantrip => self.cantrip,
-                            atlas_domain::SpellRank::Exact { rank } => {
-                                !self.cantrip && self.rank == rank
-                            }
-                            _ => false,
-                        }
-                }
-                atlas_domain::SpellChange::Innate
-                    if rule.limit == atlas_domain::SpellLimit::ConvertedFocus =>
-                {
-                    self.focus
-                        && !self.cantrip
-                        && rule.listed_rank == (atlas_domain::SpellRank::Exact { rank: self.rank })
-                }
-                atlas_domain::SpellChange::Innate
-                    if rule.limit == atlas_domain::SpellLimit::ConvertedFocusCantrip =>
-                {
-                    self.focus
-                        && self.cantrip
-                        && rule.listed_rank == atlas_domain::SpellRank::Cantrip
-                }
-                atlas_domain::SpellChange::Innate
-                    if matches!(rule.limit, atlas_domain::SpellLimit::PetSpell { .. }) =>
-                {
-                    !self.cantrip
-                        && rule.listed_rank == (atlas_domain::SpellRank::Exact { rank: self.rank })
-                        && match rule.limit {
-                            atlas_domain::SpellLimit::PetSpell { hourly: true } => {
-                                self.focus && self.slug == "phase-familiar"
-                            }
-                            _ => !self.focus && self.common_familiar_target && self.rank <= 2,
-                        }
-                }
-                atlas_domain::SpellChange::Innate
-                | atlas_domain::SpellChange::Casting
-                | atlas_domain::SpellChange::Preparation
-                | atlas_domain::SpellChange::Substitution
-                | atlas_domain::SpellChange::Heighten
-                | atlas_domain::SpellChange::Signature
-                | atlas_domain::SpellChange::LearnPermission
-                | atlas_domain::SpellChange::List => {
-                    !self.focus
-                        && match rule.listed_rank {
-                            atlas_domain::SpellRank::Cantrip => self.cantrip,
-                            atlas_domain::SpellRank::Exact { rank } => {
-                                !self.cantrip && self.rank == rank
-                            }
-                            _ => false,
-                        }
-                }
-                _ => false,
-            },
-            SpellBenefit::Ritual => false,
-            SpellBenefit::Devotion { .. } => self.focus && !self.cantrip && self.rank == 1,
-            // List and repertoire ranks can differ from the base spell rank.
-            SpellBenefit::ClericList { .. } | SpellBenefit::Repertoire { .. } => {
-                !self.focus && !self.cantrip
+            B::Focus { role, rank, .. } => {
+                rank == printed
+                    && (role != F::Hex || self.hex)
+                    && (self.focus
+                        || self.cantrip
+                            && matches!(role, F::ProtectedCantrip | F::Hex | F::Grave | F::Link))
             }
+            B::Innate {
+                listed_rank,
+                cast_rank,
+                uses,
+                ..
+            } => {
+                listed_rank == printed
+                    && match uses {
+                        I::ConvertedFocus => self.focus && !self.cantrip,
+                        I::ConvertedFocusCantrip => self.focus && self.cantrip,
+                        I::PetSpell { hourly: true } => {
+                            !self.cantrip && self.focus && self.slug == "phase-familiar"
+                        }
+                        I::PetSpell { hourly: false } => {
+                            !self.cantrip
+                                && !self.focus
+                                && self.common_familiar_target
+                                && self.rank <= 2
+                        }
+                        _ => {
+                            !self.focus
+                                && match cast_rank {
+                                    Rank::Arcana { base, .. } => self.cantrip && self.rank == base,
+                                    _ => true,
+                                }
+                        }
+                    }
+            }
+            B::SpellList {
+                listed_rank,
+                access,
+                ..
+            } => listed_rank == printed && self.focus == (access == ListAccess::FocusAccess),
+            B::Study {
+                learned_rank: rank, ..
+            }
+            | B::Curriculum { rank, .. }
+            | B::Cast {
+                listed_rank: rank, ..
+            }
+            | B::Prepare {
+                listed_rank: rank, ..
+            }
+            | B::HeightenGrant {
+                listed_rank: rank, ..
+            }
+            | B::SignatureIfKnown {
+                listed_rank: rank, ..
+            }
+            | B::FreeLearning {
+                listed_rank: rank, ..
+            }
+            | B::Substitute {
+                listed_rank: rank, ..
+            }
+            | B::RepertoireEntry {
+                listed_rank: rank, ..
+            } => !self.focus && rank == printed,
+            B::Ritual | B::RitualChoice { .. } => false,
+            B::Devotion { .. } => self.focus && !self.cantrip && self.rank == 1,
+            B::ClericList { .. } | B::Repertoire { .. } => !self.focus && !self.cantrip,
             SpellBenefit::PsiCantrip { role } => {
                 use PsiCantripRole::*;
                 let rank = match role {
@@ -529,7 +476,17 @@ impl SpellProof {
         if matches!(
             r.spell,
             Some(
-                SpellBenefit::Rule { .. }
+                SpellBenefit::RitualChoice { .. }
+                    | SpellBenefit::Study { .. }
+                    | SpellBenefit::SpellList { .. }
+                    | SpellBenefit::RepertoireEntry { .. }
+                    | SpellBenefit::Cast { .. }
+                    | SpellBenefit::Prepare { .. }
+                    | SpellBenefit::HeightenGrant { .. }
+                    | SpellBenefit::FreeLearning { .. }
+                    | SpellBenefit::SignatureIfKnown { .. }
+                    | SpellBenefit::Substitute { .. }
+                    | SpellBenefit::Focus { .. }
                     | SpellBenefit::Innate { .. }
                     | SpellBenefit::Curriculum { .. }
                     | SpellBenefit::FontPreparation { .. }

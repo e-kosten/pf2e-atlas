@@ -1165,15 +1165,12 @@ fn check_providers(
                     assert_eq!(named_choices.len(), route.candidates.len(), "{provider}");
                     for target in &route.candidates {
                         let forward = &named_choices[target];
-                        let Some(atlas_domain::SpellBenefit::Rule { rule }) = forward.1.spell
+                        let Some((_, _, atlas_domain::SpellAmount::Choose { maximum, .. })) =
+                            forward.1.spell.as_ref().and_then(|s| s.choice_terms())
                         else {
-                            panic!("missing spell rule {provider} → {target}")
+                            panic!("missing spell choice {provider} → {target}")
                         };
-                        assert_eq!(
-                            rule.picks(),
-                            Some(route.decision.picks),
-                            "{provider} → {target}"
-                        );
+                        assert_eq!(maximum, route.decision.picks, "{provider} → {target}");
                         check_named_reverse(&projection, provider, target, forward);
                         checked += 1;
                     }

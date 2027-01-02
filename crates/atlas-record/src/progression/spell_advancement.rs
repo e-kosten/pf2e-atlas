@@ -299,7 +299,8 @@ impl SpellAdvancementPreparation {
         match key.pack().as_str() {
             "classfeatures" => {
                 if self.source(key).is_some_and(|r| {
-                    r.role == Some(atlas_domain::SpellLimit::Order) && r.source_hash == hash
+                    r.role == Some(sources::Member::Focus(atlas_domain::FocusSpell::Order))
+                        && r.source_hash == hash
                 }) && super::decisions::member(rules)
                     .is_some_and(|m| m.families.contains(&BuildChoice::Order))
                 {
@@ -729,7 +730,7 @@ mod tests {
             }
         }
         use atlas_domain::{
-            SpellChange as Change, SpellLimit as Limit, SpellPool as Pool, SpellRank as Rank,
+            SpellChange as Change, SpellOperation as Op, SpellPool as Pool, SpellRank as Rank,
         };
         for (path, pool, change) in [
             (
@@ -760,19 +761,26 @@ mod tests {
         ] {
             let stages = rows(&format!("feats/archetype/{path}"));
             let mut scoped = stages.iter().filter_map(|stage| match stage.effect {
-                Effect::Rule { rule } if rule.change == change => Some(rule),
+                Effect::Contribution { rule } if rule.operation.change() == change => Some(rule),
                 _ => None,
             });
             let terms = scoped.next().unwrap_or_else(|| panic!("{path}"));
             assert!(scoped.next().is_none());
-            assert_eq!(terms.pool, pool);
-            assert_eq!(terms.slot_rank, Rank::EachAvailable);
             if change == Change::Capacity {
-                assert_eq!(terms.limit, Limit::ExcludeHighest { count: 2 });
-                assert_eq!(terms.amount, atlas_domain::SpellAmount::Add { count: 1 });
+                assert_eq!(
+                    terms.operation,
+                    Op::AdditionalSlots {
+                        count: 1,
+                        pool,
+                        slot_rank: Rank::EachAvailable,
+                        limit: atlas_domain::CapacityTerms::ExcludeHighest { count: 2 }
+                    }
+                );
                 assert_eq!(stages.len(), 1);
             } else {
-                assert_eq!(terms.amount, atlas_domain::SpellAmount::Permission);
+                assert!(
+                    matches!(terms.operation,Op::Preparation{pool:value,slot_rank:Rank::EachAvailable,amount:atlas_domain::SpellAmount::Permission,..} if value==pool)
+                );
                 assert_eq!(
                     stages
                         .iter()
@@ -948,13 +956,19 @@ mod tests {
         let Advancement::Spell(innate) = advancement.as_ref() else {
             panic!()
         };
-        let Effect::Rule { rule } = innate.effect else {
+        let Effect::Contribution { rule } = innate.effect else {
             panic!()
         };
-        assert_eq!(rule.change, atlas_domain::SpellChange::Innate);
-        assert_eq!(rule.amount, sources::choose(1));
-        assert_eq!(rule.limit, atlas_domain::SpellLimit::AtWill);
-        assert_eq!(rule.cast_rank, atlas_domain::SpellRank::HalfLevelUp);
+        assert_eq!(rule.operation.change(), atlas_domain::SpellChange::Innate);
+        assert_eq!(rule.operation.picks(), Some(1));
+        assert!(matches!(
+            rule.operation,
+            atlas_domain::SpellOperation::ChooseInnate {
+                uses: atlas_domain::InnateUses::AtWill,
+                cast_rank: atlas_domain::SpellRank::HalfLevelUp,
+                ..
+            }
+        ));
         assert_eq!(innate.tradition, Some(SpellTradition::Arcane));
         assert_eq!(innate.mode, None);
         assert_eq!(innate.archetype, None);

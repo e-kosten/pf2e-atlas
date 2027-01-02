@@ -22,11 +22,7 @@ impl Benefits<'_> {
             journal: None,
             written,
         };
-        self.emit(
-            stage,
-            self.source.condition(Limit::None),
-            self.source.selector,
-        );
+        self.emit(stage, self.source.condition(None), self.source.selector);
     }
     pub(super) fn class(&mut self, table: &ClassCasting, tradition: SpellTradition) {
         let origin = SpellOrigin::Class { tradition };
@@ -43,20 +39,24 @@ impl Benefits<'_> {
             Some("Oracle") => (Change::Repertoire, "repertoire", 5, 3),
             Some("Psychic") => (Change::Repertoire, "repertoire", 3, 1),
             Some("Cleric" | "Animist" | "Druid") => {
-                self.class_effect(tradition,None,Effect::PrepareFromList,
-                    format!("Prepare common {list} spells in slots of their rank or higher. Other {list} spells require both access and successful use of Learn a Spell."),
-                );
+                self.class_effect(tradition, None, Effect::PrepareFromList, format!("Prepare common {list} spells in slots of their rank or higher. Other {list} spells require both access and successful use of Learn a Spell."));
                 if owner == Some("Animist") {
                     self.initial_focus(1);
                     self.add(
                         None,
-                        SpellRule {
+                        SpellContribution {
                             trigger: Trigger::Attunement,
                             duration: atlas_domain::SpellDuration::WhileAttuned,
-                            pool: Pool::ChosenSource,
-                            limit: Limit::AttunedSignature,
-                            learned_rank: Rank::EachAvailable,
-                            ..rule(origin, Change::Signature)
+                            ..contribution(
+                                origin,
+                                Op::Signature {
+                                    pool: Pool::ChosenSource,
+                                    amount: Amount::Permission,
+                                    listed_rank: Rank::Unspecified,
+                                    learned_rank: Rank::EachAvailable,
+                                    limit: atlas_domain::SignatureTerms::AttunedSignature,
+                                },
+                            )
                         },
                         "All spells from attuned apparitions are signature spells in the separate apparition repertoire.",
                     );
@@ -145,8 +145,12 @@ impl Benefits<'_> {
                 ),
                 _ => (None, ""),
             };
-            self.class_effect(tradition,None,Effect::SwapOnLearning{protected},
-                format!("When gaining a level and learning spells, you may swap one eligible repertoire spell for another of the same rank, including a cantrip.{exception}"));
+            self.class_effect(
+                tradition,
+                None,
+                Effect::SwapOnLearning { protected },
+                format!("When gaining a level and learning spells, you may swap one eligible repertoire spell for another of the same rank, including a cantrip.{exception}"),
+            );
             self.class_effect(
                 tradition,
                 None,
@@ -169,10 +173,19 @@ impl Benefits<'_> {
                     continue;
                 };
                 let maximum = (i + 1) as u8;
-                self.class_effect(tradition,Some(now.level),Effect::SpellbookAdditions {
-                    store, count:2, study: BookStudy::Level{maximum},
-                    pool:if store==StudySource::Dirge {Pool::CommonOrAccessAndLearned} else {Pool::CommonOrAccess}
-                },
+                self.class_effect(
+                    tradition,
+                    Some(now.level),
+                    Effect::SpellbookAdditions {
+                        store,
+                        count: 2,
+                        study: BookStudy::Level { maximum },
+                        pool: if store == StudySource::Dirge {
+                            Pool::CommonOrAccessAndLearned
+                        } else {
+                            Pool::CommonOrAccess
+                        },
+                    },
                     format!("Add 2 {list} spells to your {book} from ranks with slots, up to rank {maximum}."),
                 );
             } else {
@@ -192,17 +205,16 @@ impl Benefits<'_> {
                         continue;
                     }
                     let rank = (i + 1) as u8;
-                    self.class_effect(tradition,Some(now.level),Effect::RepertoireAdditions{
-                        count,pool:Pool::CommonOrAccess,study:RepertoireStudy::OrdinarySlot{rank},filter:Filter::Ordinary
-                    },
-                        format!(
-                            "Add {count} rank-{rank} {list} {} to your repertoire. You can choose a heightened version.",
-                            if count == 1 {
-                                "spell"
-                            } else {
-                                "spells"
-                            }
-                        ),
+                    self.class_effect(
+                        tradition,
+                        Some(now.level),
+                        Effect::RepertoireAdditions {
+                            count,
+                            pool: Pool::CommonOrAccess,
+                            study: RepertoireStudy::OrdinarySlot { rank },
+                            filter: Filter::Ordinary,
+                        },
+                        format!("Add {count} rank-{rank} {list} {} to your repertoire. You can choose a heightened version.", if count == 1 { "spell" } else { "spells" }),
                     );
                 }
             }
@@ -222,16 +234,21 @@ impl Benefits<'_> {
                 label_token: None,
                 parent: None,
             });
-            let guard = match self.source.condition(Limit::None) {
+            let guard = match self.source.condition(None) {
                 Some(class) => ActivationCondition::All(vec![class, choice]),
                 None => choice,
             };
             self.qualified(
                 None,
-                SpellRule {
-                    pool: Pool::ChosenSource,
-                    ..rule(SpellOrigin::Class { tradition }, Change::List)
-                },
+                contribution(
+                    SpellOrigin::Class { tradition },
+                    Op::List {
+                        pool: Pool::ChosenSource,
+                        amount: Amount::Permission,
+                        listed_rank: Rank::Unspecified,
+                        limit: atlas_domain::ListTerms::None,
+                    },
+                ),
                 format!(
                     "Use the {} tradition for your summoner spells.",
                     tradition.as_str()
@@ -247,11 +264,15 @@ impl Benefits<'_> {
         use atlas_domain::{ActivationCondition, ClassTraditionSource};
         self.qualified(
             None,
-            SpellRule {
-                slot_rank: Rank::Cantrip,
-                amount: Amount::Add { count: 2 },
-                ..rule(SpellOrigin::PreviousCastingSource, Change::Capacity)
-            },
+            contribution(
+                SpellOrigin::PreviousCastingSource,
+                Op::AdditionalSlots {
+                    pool: Pool::None,
+                    count: 2,
+                    slot_rank: Rank::Cantrip,
+                    limit: atlas_domain::CapacityTerms::None,
+                },
+            ),
             "Prepare 2 additional cantrips each day as a cleric, magus, witch or wizard.",
             Some(ActivationCondition::Any(
                 ["cleric", "magus", "witch", "wizard"]
@@ -272,38 +293,44 @@ impl Benefits<'_> {
         ] {
             self.qualified(
                 None,
-                SpellRule {
-                    amount: choose(2),
-                    learned_rank: Rank::Cantrip,
-                    pool: Pool::CommonOrAccess,
-                    ..rule(
-                        SpellOrigin::Class {
-                            tradition,
+                contribution(
+                    SpellOrigin::Class { tradition },
+                    Op::ChooseRepertoire {
+                        pool: Pool::CommonOrAccess,
+                        amount: Amount::Choose {
+                            minimum: 2,
+                            maximum: 2,
+                            distinct: true,
                         },
-                        Change::Repertoire,
-                    )
-                },
-                if class=="psychic" { "As a psychic, add two occult cantrips to your repertoire.".into() } else if class == "sorcerer" {
+                        learned_rank: Rank::Cantrip,
+                        limit: atlas_domain::RepertoireTerms::None,
+                    },
+                ),
+                if class == "psychic" {
+                    "As a psychic, add two occult cantrips to your repertoire.".into()
+                } else if class == "sorcerer" {
                     "Add 2 sorcerer cantrips from your spell list to your repertoire. Your bloodline determines the tradition.".into()
                 } else {
                     format!("Add 2 {class} cantrips from your spell list to your repertoire.")
                 },
                 Some(sources::class_guard(class)),
-                (class == "sorcerer").then_some(ClassTraditionSource::Bloodline), None,
+                (class == "sorcerer").then_some(ClassTraditionSource::Bloodline),
+                None,
             );
         }
     }
     pub(super) fn replacement_slots(&mut self) {
-        let base = rule(self.source.origin(), Change::Capacity);
         self.add(
             None,
-            SpellRule {
-                amount: Amount::Total {
+            contribution(
+                self.source.origin(),
+                Op::TotalSlots {
+                    pool: Pool::None,
                     count: 5,
+                    slot_rank: Rank::Cantrip,
+                    limit: atlas_domain::CapacityTerms::None,
                 },
-                slot_rank: Rank::Cantrip,
-                ..base
-            },
+            ),
             "Prepare five cantrips. The battle creed replaces your ordinary cleric slots and Divine Font. You don’t gain Miraculous Spell.",
         );
         // Each row replaces the previous ordinary slot distribution. Below
@@ -321,22 +348,27 @@ impl Benefits<'_> {
             let noun = if count == 1 { "slot" } else { "slots" };
             self.add(
                 (level > 1).then_some(level),
-                SpellRule {
-                    amount: Amount::Total { count },
-                    slot_rank: Rank::Exact { rank },
-                    limit: Limit::ReplacementSlots { next_lower },
-                    ..base
-                },
+                contribution(
+                    self.source.origin(),
+                    Op::ReplaceSlots {
+                        count,
+                        slot_rank: Rank::Exact { rank },
+                        next_lower,
+                    },
+                ),
                 format!("{count} {noun} at rank {rank}{lower}."),
             );
         }
         self.add(
             Some(5),
-            SpellRule {
-                limit: Limit::QualificationOnly,
-                slot_rank: Rank::Highest { offset: 1 },
-                ..rule(self.source.origin(), Change::Restriction)
-            },
+            contribution(
+                self.source.origin(),
+                Op::Restriction {
+                    pool: Pool::None,
+                    slot_rank: Rank::Highest { offset: 1 },
+                    limit: atlas_domain::RestrictionTerms::QualificationOnly,
+                },
+            ),
             "You still qualify as able to cast at lower ranks when those slots are lost.",
         );
     }
@@ -360,30 +392,37 @@ impl Benefits<'_> {
 
     pub(super) fn divine_access(&mut self) {
         let origin = self.source.origin();
-        let base = |change| rule(origin, change);
+
         self.add(
             None,
-            SpellRule {
-                pool: Pool::ChosenSource,
-                amount: Amount::Choose {
-                    minimum: 0,
-                    maximum: 3,
-                    distinct: true,
+            contribution(
+                origin,
+                Op::List {
+                    pool: Pool::ChosenSource,
+                    amount: Amount::Choose {
+                        minimum: 0,
+                        maximum: 3,
+                        distinct: true,
+                    },
+                    listed_rank: Rank::EachAvailable,
+                    limit: atlas_domain::ListTerms::DivineAccess,
                 },
-                listed_rank: Rank::EachAvailable,
-                limit: Limit::DivineAccess,
-                ..base(Change::List)
-            },
+            ),
             "Choose one deity that grants a domain of your mystery. Add up to 3 of that deity’s cleric spells to your list.",
         );
         self.add(
             None,
-            SpellRule {
-                pool: Pool::ChosenSource,
+            SpellContribution {
                 trigger: Trigger::NewRank,
-                learned_rank: Rank::EachAvailable,
-                limit: Limit::DivineAccess,
-                ..base(Change::Repertoire)
+                ..contribution(
+                    origin,
+                    Op::Repertoire {
+                        pool: Pool::ChosenSource,
+                        amount: Amount::Permission,
+                        learned_rank: Rank::EachAvailable,
+                        limit: atlas_domain::RepertoireTerms::DivineAccess,
+                    },
+                )
             },
             "Add each selected spell to your repertoire as soon as you can cast its rank. An existing spell gives no extra pick.",
         );
@@ -391,56 +430,62 @@ impl Benefits<'_> {
 
     pub(super) fn attunement(&mut self) {
         let origin = self.source.origin();
-        let base = |change| rule(origin, change);
+
         let Some(count) = self.source.attunement_count() else {
             return;
         };
         self.add(
             None,
-            SpellRule {
-                pool: Pool::ChosenSource,
+            SpellContribution {
                 trigger: Trigger::Attunement,
                 duration: atlas_domain::SpellDuration::WhileAttuned,
-                amount: Amount::Total {
-                    count,
-                },
-                limit: Limit::RequiresAttunement,
-                ..base(Change::Repertoire)
+                ..contribution(origin, Op::Attunements { count })
             },
             format!("At level {}, attune to {count} different apparitions during daily preparations. Each contributes its spells as you gain the appropriate ranks.", self.source.threshold.unwrap_or(1)),
         );
         if count > 2 {
             self.add(
                 None,
-                SpellRule {
-                    amount: Amount::Add { count: 1 },
-                    limit: Limit::FocusCap { maximum: 3 },
-                    ..base(Change::FocusPool)
-                },
+                contribution(
+                    origin,
+                    Op::IncreasePool {
+                        count: 1,
+                        maximum: 3,
+                    },
+                ),
                 "Increase your focus pool by 1, up to 3 points.",
             );
         }
         if count == 2 {
             self.add(
                 None,
-                SpellRule {
-                    pool: Pool::ChosenSource,
+                SpellContribution {
                     trigger: Trigger::Attunement,
                     duration: atlas_domain::SpellDuration::WhileAttuned,
-                    amount: choose(1),
-                    limit: Limit::PrimaryApparition,
-                    cast_rank: Rank::HalfLevelUp,
-                    ..base(Change::Focus)
+                    ..contribution(
+                        origin,
+                        Op::PrimaryApparitions {
+                            amount: Amount::Choose {
+                                minimum: 1,
+                                maximum: 1,
+                                distinct: true,
+                            },
+                        },
+                    )
                 },
                 "By default, choose one primary apparition. Each primary apparition grants its vessel spell. You can change your selection when you Refocus.",
             );
             self.add(
                 None,
-                SpellRule {
-                    pool: Pool::ChosenSource,
+                SpellContribution {
                     trigger: Trigger::Dispersal,
-                    limit: Limit::RequiresAttunement,
-                    ..base(Change::Withdrawal)
+                    ..contribution(
+                        origin,
+                        Op::Withdrawal {
+                            pool: Pool::ChosenSource,
+                            limit: atlas_domain::WithdrawalTerms::RequiresAttunement,
+                        },
+                    )
                 },
                 "Dispersal removes only that apparition’s gifts until you attune again. If it was primary, choose another remaining apparition.",
             );
@@ -449,7 +494,7 @@ impl Benefits<'_> {
 
     pub(super) fn tenth_rank(&mut self) {
         let origin = self.source.origin();
-        let base = |change| rule(origin, change);
+
         let tenth = Rank::Exact { rank: 10 };
         if self.source.kind == Kind::Magnum {
             for tradition in self.source.traditions() {
@@ -471,18 +516,20 @@ impl Benefits<'_> {
         }
         self.add(
             None,
-            SpellRule {
-                slot_rank: tenth,
-                limit: Limit::RankTen,
-                ..base(Change::Restriction)
-            },
+            contribution(
+                origin,
+                Op::Restriction {
+                    pool: Pool::None,
+                    slot_rank: tenth,
+                    limit: atlas_domain::RestrictionTerms::RankTen,
+                },
+            ),
             "The class table includes 1 rank-10 slot. Exclude it from ordinary extra slots and slot-free casting.",
         );
     }
 
     pub(super) fn signature_spells(&mut self) {
-        self.fixed(None,Effect::SignaturePerRank,None,
-            "Choose 1 signature spell per accessible repertoire rank. Cast higher versions and lower versions down to the printed minimum without learning each separately.".into());
+        self.fixed(None, Effect::SignaturePerRank, None, "Choose 1 signature spell per accessible repertoire rank. Cast higher versions and lower versions down to the printed minimum without learning each separately.".into());
         self.fixed(
             None,
             Effect::ReassignSignatureAtSameRank,

@@ -100,13 +100,9 @@ export function connectionRole(route: ProgressionRoute) {
     return "conditional_access";
   const award = namedSpellAward(route);
   if (award?.receipt.spell) {
-    const { role, spell } = award.receipt;
+    const { role } = award.receipt;
     if (role === "offer") return "offer";
-    if (
-      role === "conditional" ||
-      (spell.kind === "rule" && spell.rule.limit.kind === "advanced_school")
-    )
-      return "conditional_grant";
+    if (role === "conditional") return "conditional_grant";
   }
   const receipt =
     route.kind === "declared_grant"

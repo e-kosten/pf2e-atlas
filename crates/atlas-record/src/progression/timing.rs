@@ -277,6 +277,7 @@ pub(super) fn spell(
         | RetrainingDays { .. }
         | AfterHarvestBlood { .. }
         | AbsorbSpell
+        | ConcentrateAction
         | DomainClaim { .. }
         | PsychicDuelStart
         | Substitution { .. }
@@ -327,7 +328,7 @@ pub fn advancement(provider: Option<u8>, effect: &Advancement) -> OutcomeTiming 
             direct(provider, s.level)
         }
         Advancement::Spell(s)
-            if let atlas_domain::SpellAdvancementEffect::Rule { rule } = s.effect =>
+            if let atlas_domain::SpellAdvancementEffect::Contribution { rule } = s.effect =>
         {
             spell(rule.trigger, provider, s.level)
         }

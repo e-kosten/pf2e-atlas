@@ -106,15 +106,16 @@ pub(crate) fn cantrips(effect: &atlas_domain::Effect) -> Option<ReferenceFilterA
     let Advancement::Spell(spell) = change.as_ref() else {
         return None;
     };
-    if let Benefit::Rule { rule } = spell.effect
-        && rule.pool == atlas_domain::SpellPool::ElementTrait
-    {
-        use atlas_domain::{SpellChange, SpellRank};
-        let focus = rule.change == SpellChange::Focus;
-        let rank = if focus {
-            rule.listed_rank
-        } else {
-            rule.learned_rank
+    if let Benefit::Contribution { rule } = spell.effect {
+        use atlas_domain::{SpellOperation, SpellRank};
+        let (focus, rank) = match rule.operation {
+            SpellOperation::ElementalFocus { listed_rank, .. } => (true, listed_rank),
+            SpellOperation::Book {
+                pool: atlas_domain::SpellPool::ElementTrait,
+                learned_rank,
+                ..
+            } => (false, learned_rank),
+            _ => return None,
         };
         let kind = if focus {
             "focus_spell"

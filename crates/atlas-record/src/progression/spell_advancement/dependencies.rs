@@ -1,5 +1,5 @@
 use super::{RecordKey, SpellLearning};
-use atlas_domain::{SpellDomain, SpellLimit};
+use atlas_domain::{FocusSpell, SpellDomain};
 
 /// Dependencies for a hypothetical exploration. The picked answers and
 /// their lifetime stay with the caller.
@@ -103,7 +103,13 @@ impl SpellDependency {
                     && award.condition.as_ref() == Some(&excluded_pick(source, target))
             }
             Self::Apparition { .. } => {
-                matches!(benefit,SpellBenefit::Rule{rule} if rule.limit == SpellLimit::PrimaryApparition)
+                matches!(
+                    benefit,
+                    SpellBenefit::Focus {
+                        role: atlas_domain::FocusSpell::PrimaryApparition,
+                        ..
+                    }
+                )
             }
             _ => false,
         }
@@ -116,19 +122,22 @@ impl SpellDependency {
         ) {
             return matches!(self, Self::SameAlternateTradition(_) | Self::OtherTradition);
         }
-        let atlas_domain::SpellAdvancementEffect::Rule { rule } = stage.effect else {
+        let atlas_domain::SpellAdvancementEffect::Contribution { rule } = stage.effect else {
             return false;
         };
         match self {
-            Self::InnateTradition { .. } => rule.change == atlas_domain::SpellChange::Innate,
-            Self::AncestryInnate => rule.limit == SpellLimit::AncestryInnate,
+            Self::InnateTradition { .. } => {
+                rule.operation.change() == atlas_domain::SpellChange::Innate
+            }
+            Self::AncestryInnate => matches!(
+                rule.operation,
+                atlas_domain::SpellOperation::Repertoire {
+                    limit: atlas_domain::RepertoireTerms::AncestryInnate,
+                    ..
+                }
+            ),
             Self::Preparation { pool, .. } => {
-                *pool == rule.pool
-                    && matches!(
-                        rule.change,
-                        atlas_domain::SpellChange::Preparation
-                            | atlas_domain::SpellChange::Capacity
-                    )
+                matches!(rule.operation,atlas_domain::SpellOperation::Preparation{pool:actual,..}|atlas_domain::SpellOperation::AdditionalSlots{pool:actual,..} if actual==*pool)
             }
             _ => false,
         }
@@ -144,11 +153,15 @@ impl super::sources::SourceRule {
                 SpellDependency::SameAlternateTradition,
             ));
         }
-        if self
-            .effects
-            .iter()
-            .any(|e| e.limit == Some(SpellLimit::AncestryInnate))
-        {
+        if self.effects.iter().any(|e| {
+            matches!(
+                e.operation,
+                atlas_domain::SpellOperation::Repertoire {
+                    limit: atlas_domain::RepertoireTerms::AncestryInnate,
+                    ..
+                }
+            )
+        }) {
             inputs.push(SpellDependency::AncestryInnate);
         }
         inputs
@@ -228,18 +241,18 @@ impl super::SpellAdvancementPreparation {
                             .map(|(k, r)| (k.clone(), r.domains.clone()))
                             .collect(),
                         rows: eligible(),
-                        advanced: row.domain_limit == Some(SpellLimit::AdvancedDomain),
+                        advanced: row.domain_limit == Some(FocusSpell::AdvancedDomain),
                     });
                 }
                 match row.domain_limit {
-                    Some(SpellLimit::DomainSpell) if row.requirement.is_some() => None,
-                    Some(limit @ (SpellLimit::DomainSpell | SpellLimit::AlternateDomain)) => {
+                    Some(FocusSpell::DomainSpell) if row.requirement.is_some() => None,
+                    Some(limit @ (FocusSpell::DomainSpell | FocusSpell::AlternateDomain)) => {
                         Some(SpellDependency::InitialDomain {
                             rows: rows.clone(),
-                            alternate: limit == SpellLimit::AlternateDomain,
+                            alternate: limit == FocusSpell::AlternateDomain,
                         })
                     }
-                    Some(SpellLimit::AdvancedDomain) => {
+                    Some(FocusSpell::AdvancedDomain) => {
                         Some(SpellDependency::AdvancedDomain(eligible()))
                     }
                     _ => None,
@@ -345,13 +358,19 @@ impl SpellSelector {
         printed: Option<u8>,
     ) -> Option<atlas_domain::SpellSelection> {
         use crate::progression::class_sources::ClassCastingEvidence;
-        use atlas_domain::{SpellAdmission, SpellAdvancementEffect, SpellBenefit, SpellChange};
-        let SpellAdvancementEffect::Rule { rule } = stage.effect else {
+        use atlas_domain::{SpellAdmission, SpellAdvancementEffect, SpellBenefit};
+        let SpellAdvancementEffect::Contribution { rule } = stage.effect else {
             return None;
         };
-        if rule.limit != SpellLimit::DivineAccess || rule.change != SpellChange::List {
+        let atlas_domain::SpellOperation::List {
+            limit: atlas_domain::ListTerms::DivineAccess,
+            pool,
+            listed_rank,
+            ..
+        } = rule.operation
+        else {
             return None;
-        }
+        };
         let Some(SpellBenefit::ClericList { rank }) = receipt.spell else {
             return None;
         };
@@ -384,8 +403,13 @@ impl SpellSelector {
         let mut earlier = earlier;
         let duplicate = earlier.any(|gift| {
             gift.target == receipt.target
-                && matches!(gift.spell,Some(SpellBenefit::Rule{rule})
-                if rule.limit==SpellLimit::MysteryGift && rule.change==SpellChange::Repertoire)
+                && matches!(
+                    gift.spell,
+                    Some(SpellBenefit::RepertoireEntry {
+                        grant: atlas_domain::RepertoireGrant::MysteryGift,
+                        ..
+                    })
+                )
         });
         let admission = if duplicate {
             SpellAdmission::AlreadyGranted {
@@ -407,8 +431,8 @@ impl SpellSelector {
             admission: Some(admission),
             owner: provider.clone(),
             field: stage.field.clone(),
-            pool: rule.pool,
-            rank: rule.listed_rank,
+            pool,
+            rank: listed_rank,
         })
     }
 }

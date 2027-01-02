@@ -287,11 +287,14 @@ fn pinned_cantrip_expansion_is_one_class_scoped_pool() {
         panic!()
     };
     assert_eq!(spell.tradition, Some(SpellTradition::Occult));
-    let SpellAdvancementEffect::Rule { rule } = spell.effect else {
+    let SpellAdvancementEffect::Contribution { rule } = spell.effect else {
         panic!()
     };
-    assert_eq!(rule.picks(), Some(2));
-    assert_eq!(rule.learned_rank, atlas_domain::SpellRank::Cantrip);
+    assert_eq!(rule.operation.picks(), Some(2));
+    assert_eq!(
+        rule.pick().unwrap().learned_rank,
+        atlas_domain::SpellRank::Cantrip
+    );
     item["system"]["traits"]["value"]
         .as_array_mut()
         .unwrap()
@@ -331,13 +334,16 @@ fn pinned_spell_targets_require_compatible_facts_and_structured_evidence() {
     };
     let awards = check(detect.clone()).unwrap();
     assert_eq!(awards.len(), 1);
-    let Some(SpellBenefit::Rule { rule }) = awards[0].receipt.spell else {
+    let Some(SpellBenefit::Innate {
+        uses: atlas_domain::InnateUses::AtWill,
+        cast_rank,
+        ..
+    }) = awards[0].receipt.spell
+    else {
         panic!("missing innate spell")
     };
-    assert_eq!(rule.change, atlas_domain::SpellChange::Innate);
-    assert_eq!(rule.limit, atlas_domain::SpellLimit::AtWill);
     assert_eq!(
-        rule.cast_rank,
+        cast_rank,
         atlas_domain::SpellRank::Arcana {
             base: 1,
             master: 3,

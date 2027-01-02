@@ -80,8 +80,8 @@ pub enum SpellAdvancementEffect {
         count: u8,
         permission: FontPermission,
     },
-    Rule {
-        rule: crate::SpellRule,
+    Contribution {
+        rule: crate::SpellContribution,
     },
     /// Daily preparation capacity and the eligible source, independent
     /// of how many cantrips were acquired on entering the archetype.
@@ -136,7 +136,7 @@ impl SpellAdvancementEffect {
         use crate::{AdaptedSpell as Adapt, SpellDuration::*};
         use SpellAdvancementEffect::*;
         match self {
-            Rule { rule } => rule.duration,
+            Contribution { rule } => rule.duration,
             PrepareKnown { .. }
             | PrepareFromList
             | Adaptation {

@@ -297,10 +297,10 @@ fn contributed_decisions_are_atomic_in_every_direction() {
                         let Advancement::Spell(s) = a.as_ref() else {
                             panic!("expected spell")
                         };
-                        let SpellAdvancementEffect::Rule { rule } = s.effect else {
+                        let SpellAdvancementEffect::Contribution { rule } = s.effect else {
                             panic!("expected rule")
                         };
-                        assert_eq!(rule.change, SpellChange::FocusPool);
+                        assert_eq!(rule.operation.change(), SpellChange::FocusPool);
                         rule.trigger
                     })
                     .collect::<Vec<_>>();

@@ -1,13 +1,14 @@
 //! A tier supplies capacity. Its learning rule belongs to one identified
 //! source and may be narrower than either the tradition or the slot rank.
 use super::*;
+use atlas_domain::SpellOperation as Op;
 use atlas_domain::{
-    BookStudy, CapabilityGuard as Guard, RankStudy, RepertoireStudy, SpellChange as Change,
-    SpellLimit as Limit, SpellListFilter as Filter, SpellOrigin, SpellPool as Pool,
-    SpellRank as Rank, SpellRule, SpellTrigger as Trigger, StudySource,
+    BookStudy, CapabilityGuard as Guard, RankStudy, RepertoireStudy, SpellAmount as Amount,
+    SpellChange as Change, SpellContribution, SpellListFilter as Filter, SpellOrigin,
+    SpellPool as Pool, SpellRank as Rank, SpellTrigger as Trigger, StudySource,
 };
 use serde::Deserialize;
-use sources::{choose, rule};
+use sources::contribution;
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -412,12 +413,18 @@ impl Path {
                     Rank::EachAvailable
                 };
                 add(
-                    Effect::Rule {
-                        rule: SpellRule {
-                            pool,
-                            slot_rank: rank,
+                    Effect::Contribution {
+                        rule: SpellContribution {
                             trigger: Trigger::DailyPreparations,
-                            ..rule(origin, Change::Preparation)
+                            ..contribution(
+                                origin,
+                                Op::Preparation {
+                                    pool,
+                                    amount: Amount::Permission,
+                                    slot_rank: rank,
+                                    limit: atlas_domain::PreparationTerms::None,
+                                },
+                            )
                         },
                     },
                     None,
@@ -480,21 +487,36 @@ impl Path {
                     );
                 }
                 if level > 4 && self.phase == Phase::Basic {
-                    unresolved.push(SpellAdvancement{affected_spell:None, varies_by_tradition:self.traditions.len()>1,field:description().into(),archetype:Some(self.entry.clone()),level:None,tradition:Some(tradition),mode:Some(mode),effect:Effect::UnresolvedSchedule,journal:evidence.clone(),written:"The provider starts later than the standard Basic schedule. Confirm how earlier milestones apply on entry.".into()});
+                    unresolved.push(SpellAdvancement {
+                        affected_spell: None,
+                        varies_by_tradition: self.traditions.len() > 1,
+                        field: description().into(),
+                        archetype: Some(self.entry.clone()),
+                        level: None,
+                        tradition: Some(tradition),
+                        mode: Some(mode),
+                        effect: Effect::UnresolvedSchedule,
+                        journal: evidence.clone(),
+                        written: "The provider starts later than the standard Basic schedule. Confirm how earlier milestones apply on entry.".into(),
+                    });
                 }
             }
             if self.phase == Phase::Breadth || self.extra_slots {
                 let except = if self.extra_slots { 0 } else { 2 };
                 if let Some((pool, source)) = self.preparation.map(Preparation::terms) {
                     add(
-                        Effect::Rule {
-                            rule: SpellRule {
-                                amount: atlas_domain::SpellAmount::Add { count: 1 },
-                                slot_rank: Rank::EachAvailable,
-                                limit: Limit::ExcludeHighest { count: except },
-                                pool,
-                                ..rule(origin, Change::Capacity)
-                            },
+                        Effect::Contribution {
+                            rule: contribution(
+                                origin,
+                                Op::AdditionalSlots {
+                                    pool,
+                                    count: 1,
+                                    slot_rank: Rank::EachAvailable,
+                                    limit: atlas_domain::CapacityTerms::ExcludeHighest {
+                                        count: except,
+                                    },
+                                },
+                            ),
                         },
                         None,
                         format!(
@@ -518,14 +540,20 @@ impl Path {
                 }
                 if self.track == Track::Repertoire && self.phase == Phase::Breadth {
                     add(
-                        Effect::Rule {
-                            rule: SpellRule {
-                                amount: atlas_domain::SpellAmount::Add { count: 1 },
-                                learned_rank: Rank::EachAvailable,
-                                pool: Pool::ChosenSource,
-                                limit: Limit::ExcludeHighest { count: 2 },
+                        Effect::Contribution {
+                            rule: SpellContribution {
                                 trigger: Trigger::NewRank,
-                                ..rule(origin, Change::Repertoire)
+                                ..contribution(
+                                    origin,
+                                    Op::Repertoire {
+                                        pool: Pool::ChosenSource,
+                                        amount: Amount::Add { count: 1 },
+                                        learned_rank: Rank::EachAvailable,
+                                        limit: atlas_domain::RepertoireTerms::ExcludeHighest {
+                                            count: 2,
+                                        },
+                                    },
+                                )
                             },
                         },
                         None,
@@ -543,16 +571,14 @@ impl Path {
             }
             if self.additional_when_casting {
                 // "One additional cantrip" belongs to the existing casting source.
-                for (mode, change, casting, benefit) in [
+                for (mode, casting, benefit) in [
                     (
                         CastingMode::Prepared,
-                        Change::Preparation,
                         "prepare",
                         "Prepare it in addition to your usual cantrips each day.",
                     ),
                     (
                         CastingMode::Repertoire,
-                        Change::Repertoire,
                         "spontaneously cast",
                         "Add it to your repertoire.",
                     ),
@@ -572,18 +598,32 @@ impl Path {
                         tradition: Some(tradition),
                         mode: Some(mode),
                         journal: None,
-                        effect: Effect::Rule {
-                            rule: SpellRule {
+                        effect: Effect::Contribution {
+                            rule: SpellContribution {
                                 trigger: Trigger::PriorSlotCasting,
-                                amount: choose(1),
-                                learned_rank: Rank::Cantrip,
-                                slot_rank: if mode == CastingMode::Prepared {
-                                    Rank::Cantrip
-                                } else {
-                                    Rank::Unspecified
-                                },
-                                pool: Pool::CommonOrAccess,
-                                ..rule(SpellOrigin::PreviousCastingSource, change)
+                                ..contribution(
+                                    SpellOrigin::PreviousCastingSource,
+                                    if mode == CastingMode::Prepared {
+                                        Op::ChoosePreparation {
+                                            pool: Pool::CommonOrAccess,
+                                            count: 1,
+                                            slot_rank: Rank::Cantrip,
+                                            learned_rank: Rank::Cantrip,
+                                            limit: atlas_domain::PreparationTerms::None,
+                                        }
+                                    } else {
+                                        Op::ChooseRepertoire {
+                                            pool: Pool::CommonOrAccess,
+                                            amount: Amount::Choose {
+                                                minimum: 1,
+                                                maximum: 1,
+                                                distinct: true,
+                                            },
+                                            learned_rank: Rank::Cantrip,
+                                            limit: atlas_domain::RepertoireTerms::None,
+                                        }
+                                    },
+                                )
                             },
                         },
                         written: format!(
@@ -662,7 +702,7 @@ impl SpellAdvancementPreparation {
                 {
                     let mut note = slot.clone();
                     note.effect = Effect::UnresolvedSchedule;
-                    note.written="The slots are verified. The spell learning rule could not be uniquely confirmed.".into();
+                    note.written = "The slots are verified. The spell learning rule could not be uniquely confirmed.".into();
                     missing = Some(note);
                     break;
                 }

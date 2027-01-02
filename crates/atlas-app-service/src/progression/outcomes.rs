@@ -25,15 +25,23 @@ pub(super) fn bound_spell_note(
     let title = |key: &RecordKey| records.get(key).map(super::record_title);
     match input {
         PreparationSource { source, .. } => {
-            let SpellAdvancementEffect::Rule { rule } = s.effect else {
+            let SpellAdvancementEffect::Contribution { rule } = s.effect else {
                 return None;
             };
             let name = title(source)?;
-            Some(match rule.change {
+            Some(match rule.operation.change() {
                 SpellChange::Capacity => format!(
                     "One additional slot at each archetype rank except its two highest. Prepare only spells from {name} in these slots."
                 ),
-                SpellChange::Preparation if rule.slot_rank == atlas_domain::SpellRank::Cantrip => {
+                SpellChange::Preparation
+                    if matches!(
+                        rule.operation,
+                        atlas_domain::SpellOperation::Preparation {
+                            slot_rank: atlas_domain::SpellRank::Cantrip,
+                            ..
+                        }
+                    ) =>
+                {
                     format!("You can also prepare the cantrip from {name}.")
                 }
                 SpellChange::Preparation => format!(
@@ -953,33 +961,35 @@ pub(super) fn list_instruction(source: atlas_domain::ClassTraditionSource) -> St
     )
 }
 
-fn spell_change_label(rule: atlas_domain::SpellRule) -> &'static str {
-    use atlas_domain::{
-        SpellAmount as Amount, SpellChange as Change, SpellDuration as Duration,
-        SpellLimit as Limit, SpellTrigger as Trigger,
-    };
-
-    match rule.change {
-        Change::FocusPool if rule.trigger == Trigger::Recovery => match (rule.amount, rule.limit) {
-            (Amount::Temporary { .. }, _) => "Temporary Focus Point",
-            (Amount::Refill, Limit::RefocusWithBond) => "Refocus with your bonded item",
-            (Amount::Refill, Limit::Refocus) => "Refocus to refill your pool",
-            (Amount::Refill, Limit::DailyRefill) => "Refill during daily preparations",
-            (Amount::Refill, _) => "Refill your focus pool",
-            (_, Limit::RefocusAfterSpending) => "Recover spent Focus Points when you Refocus",
-            (Amount::Permission, Limit::Refocus) => "Refocus",
-            _ => "Focus Point recovery",
+fn spell_change_label(rule: atlas_domain::SpellContribution) -> &'static str {
+    use atlas_domain::{FocusRefill, PointRecovery, SpellDuration as Duration, SpellOperation::*};
+    match rule.operation {
+        TemporaryPoints { .. } => "Temporary Focus Point",
+        RefillPool {
+            method: FocusRefill::RefocusWithBond,
+        } => "Refocus with your bonded item",
+        RefillPool {
+            method: FocusRefill::Refocus,
+        } => "Refocus to refill your pool",
+        RefillPool {
+            method: FocusRefill::DailyRefill,
+        } => "Refill during daily preparations",
+        RefillPool { .. } => "Refill your focus pool",
+        RecoverPoints {
+            method: PointRecovery::RefocusAfterSpending,
+            ..
+        } => "Recover spent Focus Points when you Refocus",
+        Refocus => "Refocus",
+        PermitRecovery | RecoverPoints { .. } => "Focus Point recovery",
+        PoolBySpells { .. } => "Focus pool maximum",
+        PoolByApparitions { .. } => "Focus pool",
+        StartPool { .. } | StartWithRefocus { .. } => "Start a focus pool",
+        IncreasePool { .. } => "Increase your focus pool",
+        op if op.change() == atlas_domain::SpellChange::Casting => match rule.duration {
+            Duration::UntilEndOfNextTurn => "Cast before your next turn ends",
+            Duration::UntilRestored => "Cast until restored",
+            _ => "Spellcasting benefit",
         },
-        Change::FocusPool => match (rule.amount, rule.limit) {
-            (_, Limit::FocusBySpells { .. }) => "Focus pool maximum",
-            (Amount::Minimum { .. }, _) => "Start a focus pool",
-            (Amount::Add { .. }, _) => "Increase your focus pool",
-            _ => "Focus pool",
-        },
-        Change::Casting if rule.duration == Duration::UntilEndOfNextTurn => {
-            "Cast before your next turn ends"
-        }
-        Change::Casting if rule.duration == Duration::UntilRestored => "Cast until restored",
         _ => "Spellcasting benefit",
     }
 }
@@ -997,34 +1007,65 @@ pub(super) fn change_notes(
             })) = condition
             {
                 notes.push(match g {
-                    Guard::PriorVision { ancestry_low_light, prior_low_light, repeat, otherwise, exclude_darkvision } => {
+                    Guard::PriorVision {
+                        ancestry_low_light,
+                        prior_low_light,
+                        repeat,
+                        otherwise,
+                        exclude_darkvision,
+                    } => {
                         let mut tests = vec![];
                         if *prior_low_light {
-                            tests.push(if *otherwise { "you don’t already have low-light vision" } else { "you already have low-light vision" });
+                            tests.push(if *otherwise {
+                                "you don’t already have low-light vision"
+                            } else {
+                                "you already have low-light vision"
+                            });
                         } else if *ancestry_low_light {
                             tests.push(if *otherwise { "your ancestry doesn’t give you low-light vision" } else { "your ancestry already gives you low-light vision" });
                         }
                         if *repeat {
-                            tests.push(if *otherwise { "this is your first selection" } else if *ancestry_low_light {
+                            tests.push(if *otherwise {
+                                "this is your first selection"
+                            } else if *ancestry_low_light {
                                 "you take this feat a second time because your ancestry grants neither low-light vision nor darkvision"
-                            } else { "you take this feat a second time" });
+                            } else {
+                                "you take this feat a second time"
+                            });
                         }
                         let exclusion = match exclude_darkvision {
                             Some(atlas_domain::DarkvisionExclusion::Ancestry) => " Your ancestry must not already grant darkvision.",
                             Some(atlas_domain::DarkvisionExclusion::Any) => " You must not already have darkvision.",
                             None => "",
                         };
-                        format!("If {}.{exclusion}", tests.join(if *otherwise { " and " } else { " or " }))
+                        format!(
+                            "If {}.{exclusion}",
+                            tests.join(if *otherwise { " and " } else { " or " })
+                        )
                     }
-                    Guard::ClassTradition { source, .. } if provider_view => list_instruction(*source),
+                    Guard::ClassTradition { source, .. } if provider_view => {
+                        list_instruction(*source)
+                    }
                     Guard::ClassTradition { source, tradition } => {
                         format!("If your {} gives you the {} tradition.", tradition_source(*source), tradition.as_str())
                     }
                     Guard::Restriction { text } => text.clone(),
-                    Guard::Heritage{name,or_repeat_for:Some(prior)}=>format!("If you’re a {name} or you take this feat a second time as a {prior}."),
-                    Guard::Heritage{name,or_repeat_for:None}=>format!("If you’re a {name}."),
-                    Guard::Feat{name,present:true}=>format!("If you have {name}."),
-                    Guard::Feat{name,present:false}=>format!("If you don’t have {name}."),
+                    Guard::Heritage {
+                        name,
+                        or_repeat_for: Some(prior),
+                    } => format!("If you’re a {name} or you take this feat a second time as a {prior}."),
+                    Guard::Heritage {
+                        name,
+                        or_repeat_for: None,
+                    } => format!("If you’re a {name}."),
+                    Guard::Feat {
+                        name,
+                        present: true,
+                    } => format!("If you have {name}."),
+                    Guard::Feat {
+                        name,
+                        present: false,
+                    } => format!("If you don’t have {name}."),
                 });
             }
             if let Some(feet) = c.imprecise_range_feet {
@@ -1071,19 +1112,9 @@ pub(super) fn change_notes(
         }
         Advancement::Spell(s) => {
             let note = match s.effect {
-                Spell::Rule { rule } => {
-                    if let Some(count) = rule.picks()
-                        && rule.learned_rank == atlas_domain::SpellRank::Cantrip
-                    {
-                        s.written.replace(
-                            "cantrip(s)",
-                            if count == 1 { "cantrip" } else { "cantrips" },
-                        )
-                    } else {
-                        s.written.clone()
-                    }
-                }
-                Spell::FontSlots { .. } | Spell::PrepareCantrips { .. } => s.written.clone(),
+                Spell::Contribution { .. }
+                | Spell::FontSlots { .. }
+                | Spell::PrepareCantrips { .. } => s.written.clone(),
                 Spell::SlotCapacity {
                     increase: 1,
                     except_highest_ranks: 2,
@@ -1131,7 +1162,7 @@ pub(super) fn change_notes(
                 notes.push(source.heading.clone());
             }
             match s.effect {
-                Spell::Rule { rule } => spell_change_label(rule),
+                Spell::Contribution { rule } => spell_change_label(rule),
                 Spell::FontSlots { .. } => "Restricted slots",
                 _ => "Spellcasting benefit",
             }
