@@ -77,6 +77,14 @@ try {
     $env:ATLAS_UPDATER_REHEARSAL_ROOT = "https://127.0.0.1:$port/releases"
     $env:ATLAS_UPDATER_REHEARSAL_CA = Get-Content -LiteralPath $tlsCert -Raw
 
+    # An ordinary newer Stable installed over the interrupted app. Keep this
+    # separate from the Nightly with the qualification-only restart hook.
+    $recoveryVersion = '99.2.0'
+    $recoveryInstaller = Join-Path $root 'recovery-stable.exe'
+    & "$PSScriptRoot/bundle-windows.ps1" -PackagedCli $cli -Version $recoveryVersion -OutputInstaller $recoveryInstaller -HostTargetDirectory "$PSScriptRoot/src-tauri/target"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not build the recovery Stable installer.' }
+    $recoveryHostHash = Get-NsisHostHash "$PSScriptRoot/src-tauri/target/x86_64-pc-windows-msvc/release/atlas-desktop.exe"
+
     # A harmless PE overlay distinguishes the old fixture CLI's bytes without
     # building a second workspace. It must still pass the real CLI probe.
     $oldCli = Join-Path $root 'old-atlas.exe'
@@ -208,6 +216,7 @@ try {
     $targetHostHash = Get-NsisHostHash "$PSScriptRoot/src-tauri/target/x86_64-pc-windows-msvc/release/atlas-desktop.exe"
     @{
         root = $root; oldInstaller = $oldInstaller; installer = $targetInstaller; stable = $stable; nightly = $nightly
+        recoveryInstaller = $recoveryInstaller; recoveryVersion = $recoveryVersion; recoveryHostSha256 = $recoveryHostHash
         commit = $commit; port = $port; tlsKey = $tlsKey; tlsCert = $tlsCert
         priorInstaller = $priorInstaller; priorTag = $priorTag; priorHash = $priorHash
         directInstaller = $directInstaller; directHostHash = $directHostHash

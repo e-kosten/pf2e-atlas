@@ -153,7 +153,9 @@ jobs:
           npm --prefix dev-tools/release ci --ignore-scripts
           npm --prefix web/atlas-ui run build
           cargo build --locked --release --target x86_64-pc-windows-msvc -p atlas-cli
-      - name: Rehearse signed update and target-startup refusal
+      - name: Check recovery fixtures
+        run: node --test desktop/qualify-windows-recovery.test.mjs
+      - name: Rehearse signed update, startup refusal and missing-build recovery
         id: qualification
         run: ./desktop/qualify-windows.ps1 -PackagedCli target/x86_64-pc-windows-msvc/release/atlas.exe -ScratchDirectory $env:RUNNER_TEMP
       - name: Retain qualification screenshots and admission evidence
@@ -189,5 +191,13 @@ jobs:
             ${{ steps.qualification.outputs.evidence }}/late-lock/*.log
             ${{ steps.qualification.outputs.evidence }}/late-lock/failure-*.txt
             ${{ steps.qualification.outputs.evidence }}/late-lock/hook-error.txt
-          if-no-files-found: warn
+            ${{ steps.qualification.outputs.evidence }}/missing-target/*.png
+            ${{ steps.qualification.outputs.evidence }}/missing-target/failure-*.txt
+            ${{ steps.qualification.outputs.evidence }}/missing-target/*.log
+            ${{ steps.qualification.outputs.evidence }}/missing-target/recovery.json
+            ${{ steps.qualification.outputs.evidence }}/missing-previous/*.png
+            ${{ steps.qualification.outputs.evidence }}/missing-previous/failure-*.txt
+            ${{ steps.qualification.outputs.evidence }}/missing-previous/*.log
+            ${{ steps.qualification.outputs.evidence }}/missing-previous/recovery.json
+          if-no-files-found: error
           retention-days: 3

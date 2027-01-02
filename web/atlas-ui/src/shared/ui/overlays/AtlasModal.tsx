@@ -21,6 +21,7 @@ export type AtlasModalProps = Omit<ModalProps, "centered"> & {
   confirmDiscard?: {
     when: () => boolean;
     onDiscard: () => void;
+    windowsHistory?: "route";
     retainsDraft?: import("../../../app/contextualBack").DraftTraversal;
   };
 };
@@ -43,6 +44,7 @@ export function AtlasModal({
 }: AtlasModalProps) {
   const tab = useDesktopTab();
   const tabHidden = tab?.active === false;
+  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const guard: TabCloseGuard = () =>
     open
       ? props.confirmLoading
@@ -52,7 +54,21 @@ export function AtlasModal({
           : undefined
       : undefined;
   useTabCloseGuard(guard);
-  useDesktopHistoryGuard(guard, confirmDiscard?.retainsDraft);
+  // A route with its own resolver can wait for a write and ask before leaving.
+  // Keep local dismissal and tab/window close protections independent.
+  // Keep the local check registered ahead of the resolver when Cancel opens.
+  const localConfirmation = useRef(false);
+  useLayoutEffect(() => {
+    localConfirmation.current = confirmingDiscard;
+  }, [confirmingDiscard]);
+  const guardConfirmation = useCallback<TabCloseGuard>(
+    () => (localConfirmation.current ? "dirty" : undefined),
+    [],
+  );
+  useDesktopHistoryGuard(
+    tab && confirmDiscard?.windowsHistory === "route" ? guardConfirmation : guard,
+    confirmDiscard?.retainsDraft,
+  );
   const [field, expand] = useState<ExpandedField | null>(null);
   const collapseIcon = useRef<SVGSVGElement>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);
@@ -61,7 +77,6 @@ export function AtlasModal({
   const release = useCallback((id: string) => {
     expand((current) => (current?.id === id ? null : current));
   }, []);
-  const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const draft = useRef<HTMLDivElement>(null);
   const keepEditing = useRef<HTMLButtonElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);

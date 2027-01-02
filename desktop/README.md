@@ -283,6 +283,22 @@ previous build with its pending selection, and retries from Settings.
 The separate-copy case exercises tab shortcuts, draft navigation, selected-text
 search, protocol links and delivery across a managed service restart in WebView2.
 
+Two recovery cases use the pending-switch format from Atlas 0.1.0 with compatible
+workspaces created by the candidate CLI. Each starts with the separate copy
+selected and different saved lists in the two workspaces.
+
+- **Missing target.** Resume the previous workspace and retry the expired
+  Nightly. The local feed must return 404 for that exact manifest. Cancel the
+  switch, restart and review the available Nightly without installing it.
+- **Missing previous build.** The fixture checks that the previous Nightly is
+  absent from the local feed. Install a newer disposable Stable in place and
+  choose **Open my separate workspace**. Atlas checks the installed build
+  locally without downloading the previous installer.
+
+Both cases check the app and bundled CLI default across restart and compare
+saved-workspace exports for both copies. They exercise recovery with the older
+selection format on current data. The predecessor case covers schema upgrade.
+
 The test installer uses a guarded restart worker to preserve its isolated data
 and browser-profile paths. It exercises target startup admission; it does not
 qualify NSIS's ordinary `RunAsUser` restart environment. The default installer
@@ -290,9 +306,11 @@ workflow and published packages use their normal restart path.
 
 Inspect the run's `windows-updater-qualification-*` artifact for screenshots,
 process/digest checks and refusal evidence. A passing run includes `result.json`
-with all five cases completed. The artifact excludes signing keys and test
-databases. The scripts require a disposable GitHub Actions runner and refuse a
-runner with existing Atlas data or a running Atlas app.
+with the candidate commit and all seven cases completed. Check
+`missing-target/recovery.json` and `missing-previous/recovery.json` for the 404
+source and matching before and after digests. The artifact excludes signing
+keys, workspace exports and databases. The scripts require a disposable GitHub
+Actions runner and refuse a runner with existing Atlas data or a running Atlas app.
 
 ### Updating the Windows installer template
 
