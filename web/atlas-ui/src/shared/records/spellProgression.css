@@ -82,8 +82,7 @@
 }
 .spell-offer a,
 .spell-list-search a.ant-typography,
-.spell-changes a.ant-typography,
-.spell-search-note a {
+.spell-changes a.ant-typography {
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }

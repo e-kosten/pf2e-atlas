@@ -3,6 +3,48 @@
 use super::*;
 
 pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), String> {
+    for (key, row) in rules.iter() {
+        if let Some(source) = &row.adapted_from
+            && !rules.get(source).is_some_and(|prior| {
+                prior.effects.iter().any(|e| {
+                    e.change == Change::LearnPermission
+                        && e.limit == Some(Limit::OtherTradition)
+                        && e.learned_rank == Some(Rank::Cantrip)
+                })
+            })
+        {
+            return Err(format!("Missing earlier alternate cantrip on {key}"));
+        }
+    }
+    let earlier: Vec<_> = rules
+        .iter()
+        .filter_map(|(key, row)| Some((key.clone(), row.exclude_from.clone()?)))
+        .collect();
+    for (key, owner) in earlier {
+        let prior = rules
+            .get(&owner)
+            .filter(|p| {
+                p.role == Some(Limit::FocusChoice) && p.spells.len() > 1 && p.exclude_from.is_none()
+            })
+            .ok_or_else(|| format!("Missing earlier focus choice on {key}"))?;
+        let (spells, ranks, origin) = (
+            prior.spells.clone(),
+            prior.printed_ranks.clone(),
+            prior.benefit_origin,
+        );
+        let row = rules.get_mut(&key).unwrap();
+        if !row.spells.is_empty() || row.kind != Kind::Benefit {
+            return Err(format!("Conflicting inherited focus choice on {key}"));
+        }
+        row.indirect = spells
+            .iter()
+            .map(|spell| (spell.clone(), vec![owner.clone()]))
+            .collect();
+        row.roles = vec![Limit::FocusChoice; spells.len()];
+        row.spells = spells;
+        row.printed_ranks = ranks;
+        row.benefit_origin = origin;
+    }
     // Leaf and Cultivation both supply the same spell. The order, not
     // the destination spell, is the answer excluded on a later selection.
     let mut orders = BTreeMap::<RecordKey, Vec<RecordKey>>::new();
@@ -158,6 +200,15 @@ impl SourceRule {
         target: &RecordKey,
     ) -> Option<ActivationCondition> {
         let witnesses = self.indirect.get(target)?;
+        if let Some(owner) = &self.exclude_from {
+            return Some(ActivationCondition::Not(Box::new(
+                ActivationCondition::Test(GuardTest::PriorSelection {
+                    providers: vec![owner.to_string()],
+                    flag: "focus-spell".into(),
+                    value: target.to_string(),
+                }),
+            )));
+        }
         let owner = self
             .order_explorer
             .as_ref()

@@ -127,9 +127,7 @@ cast_rank = 0
 ["feats-srd:BASCKOPvNGgoHGid"] # Achaekek's Grip
 source_hash = "744209dfcbeae62e9d7962cef639caf31dbae3d99cb8ce42f2fcd1c5aa6f03b3"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "minimum", count = 1 }, text = "Start a focus pool of 1 if you don’t already have one.", trigger = { kind = "first_focus" } },
-]
+focus_pool = "start"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -154,20 +152,22 @@ effects = [
 
 ["feats-srd:DBWfPOYZaupwo3rz"] # Adaptive Adept
 kind = "benefit"
+adapted_from = "feats-srd:X9tKWtQrAcmn26Nv"
+alternatives = true
 source_hash = "301ff7e793fc6d5df69a121751c2007f0aa936ee9aa627b0175bc96573a96173"
 effects = [
-    { change = { kind = "learn_permission" }, text = "Choose one cantrip or rank-1 spell from the same tradition as Adapted Cantrip. Use that feat’s rules to add it to your class’s spell options and cast it in your class tradition.", amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "chosen_source" }, limit = { kind = "prior_selection" } },
-    { change = { kind = "restriction" }, text = "For a rank-1 choice, you cannot prepare or learn heightened versions or select it as a signature spell.", pool = { kind = "chosen_source" }, listed_rank = { kind = "exact", rank = 1 }, cast_rank = { kind = "exact", rank = 1 } },
+    { change = { kind = "learn_permission" }, learned_rank = { kind = "cantrip_or_first" }, text = "Choose one cantrip or rank-1 spell from the same tradition as Adapted Cantrip. Use that feat’s rules to add it to your class’s spell options and cast it in your class tradition.", amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "same_alternate_tradition" } },
+    { change = { kind = "preparation" }, text = "If you prepare spells, you can prepare the selected spell using your class tradition.", learned_rank = { kind = "cantrip_or_first" }, limit = { kind = "same_alternate_tradition" }, pool = { kind = "chosen_source" }, trigger = { kind = "daily_preparations" } },
+    { change = { kind = "swap" }, text = "If you use a repertoire, replace one spell of the same rank with the selected spell.", learned_rank = { kind = "cantrip_or_first" }, limit = { kind = "same_alternate_tradition" }, amount = { kind = "replace", count = 1 }, pool = { kind = "chosen_source" } },
+    { change = { kind = "restriction" }, limit = { kind = "no_heightening_or_signature" }, text = "For a rank-1 choice, you cannot prepare or learn heightened versions or select it as a signature spell.", pool = { kind = "chosen_source" }, listed_rank = { kind = "exact", rank = 1 }, cast_rank = { kind = "exact", rank = 1 } },
 ]
 at_provider_level = true
 
 ["feats-srd:NM5a1tF0OW5mVYdR"] # Additional Shadow Magic
+exclude_from = "feats-srd:tha0L3Z6608JrUwN"
 source_hash = "a7cc65e9dcc94c056c476320563affa60eb8bae7da3a1efec353f96e45b1cd64"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus" }, text = "Choose another focus spell from Shadow Magic. Exclude your earlier selection.", cast_rank = { kind = "half_level_up" }, pool = { kind = "chosen_source" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "prior_selection" } },
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1, to a maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 
 ["feats-srd:SHhuzlK4VkOMlZBh"] # Advanced Deific Power
@@ -181,9 +181,7 @@ effects = [
 ["feats-srd:DPk7a0cdFOjDOdn5"] # Advanced Elemental Spell
 source_hash = "18bed8c293948790bfaf52460031454206def6a63b8564f0eccae0312abcd4f5"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 benefit_origin = { kind = "class", tradition = "primal" }
 at_provider_level = true
 references = "all"
@@ -199,9 +197,7 @@ role = { kind = "focus_grant" }
 source_hash = "0d1daf3054ef29a2b36b5cd236cdda8999a0cfbb94c58467fc528e4d3e0a0dca"
 kind = "benefit"
 requirement = "You can take this feat again for the other spell."
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_choice" }
@@ -218,7 +214,7 @@ role = { kind = "accessible_focus_choice" }
 source_hash = "eece1c2bc042aaa53ad222bcfad335d4fc8c2dfe180a72fddebcb1dee02344bf"
 kind = "benefit"
 effects = [
-    { change = { kind = "focus" }, text = "Learn your mystery’s advanced revelation spell.", pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "prior_selection" }, amount = { kind = "add", count = 1 } },
+    { change = { kind = "focus" }, text = "Learn your mystery’s advanced revelation spell.", pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "advanced_revelation" }, amount = { kind = "add", count = 1 } },
 ]
 at_provider_level = true
 
@@ -465,9 +461,7 @@ cast_rank = 2
 ["feats-srd:ikjPRBeBUWV6hYFF"] # Amp Focus
 kind = "benefit"
 source_hash = "a917063b24c9884551126f739f95842cb8f5e2dd6cd041b00e778ba15543189d"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1. This includes points spent on abilities other than amps.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["equipment-srd:xqnADOBdW77FvzNu"] # Amulet of the Hellcat
@@ -621,9 +615,7 @@ role = { kind = "protected_cantrip" }
 ["feats-srd:p353WH847errsNvh"] # Apex Companion
 source_hash = "8ed00df2925c480d1c6dfa2e25ffcd274b5003f245ec97718054112418e88c5b"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -666,7 +658,11 @@ cast_rank = 4
 source_hash = "ce0d4283fc200834116f3b3a17c9315dff41c8bba13febb1b4cedecb7da224d8"
 kind = "benefit"
 tradition = "arcane"
-requirement = "With the enhancement, cast each twice a day. Invisibility can then use its rank-4 effects."
+effects = [
+    { change = { kind = "casting" }, enhancement = "Enhanced Arcane Camouflage", text = "Cast each spell twice per day.", limit = { kind = "per_day", count = 2 }, pool = { kind = "named" } },
+    { change = { kind = "casting" }, enhancement = "Enhanced Arcane Camouflage", text = "Blur lasts 10 minutes.", member = 1, limit = { kind = "effect_duration", minutes = 10 }, pool = { kind = "named" } },
+    { change = { kind = "heighten" }, enhancement = "Enhanced Arcane Camouflage", text = "Invisibility can use its rank-4 effects.", member = 2, limit = { kind = "optional_effects", rank = 4 }, pool = { kind = "named" } },
+]
 at_provider_level = true
 references = "all"
 role = { kind = "once_per_day_each" }
@@ -694,7 +690,7 @@ role = { kind = "once_per_hour" }
 source_hash = "c1572b3eb07ce55aa718a62bf5925ce99b97f051e23aa20b36c97db6a7605ad0"
 kind = "benefit"
 effects = [
-    { change = { kind = "focus" }, pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "prior_selection" }, amount = { kind = "add", count = 1 }, text = "Your school’s initial spell." },
+    { change = { kind = "focus" }, pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "initial_school" }, amount = { kind = "add", count = 1 }, text = "Your school’s initial spell." },
     { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "minimum", count = 1 }, text = "Start a focus pool of 1 if you don’t already have one.", trigger = { kind = "first_focus" } },
     { change = { kind = "focus_pool" }, text = "To Refocus, study.", trigger = { kind = "recovery" }, amount = { kind = "permission" }, limit = { kind = "refocus" } },
 ]
@@ -914,12 +910,15 @@ role = { kind = "every_ten_minutes" }
 ["feats-srd:R5TEEndpNd0kjP96"] # Backup Runic Enhancement
 source_hash = "d41b541b84115892bfa85a4b419d70e145d229503cfd77e166b162c9ac058c1c"
 kind = "benefit"
+requirement = "Choose a tradition for which you are at least trained in its associated skill."
+overrides = [{ position = 1, cast_rank = { kind = "half_level_up" } }, { position = 2, cast_rank = { kind = "half_level_up" } }, { position = 3, cast_rank = { kind = "half_level_up" } }]
+picks = 1
 roles = [
     { kind = "at_will" },
-    { kind = "daily_choice", picks = 1 },
-    { kind = "daily_choice", picks = 1 },
+    { kind = "daily_choice" },
+    { kind = "daily_choice" },
 ]
-benefit_origin = { kind = "unknown" }
+benefit_origin = { kind = "selected_tradition" }
 at_provider_level = true
 references = "all"
 
@@ -936,7 +935,7 @@ cast_rank = 2
 source_hash = "f0617cfcf141161208b5a917f73baaa25005de9c3ef2d252f57bfd1b7eb0aad3"
 kind = "benefit"
 effects = [
-    { change = { kind = "focus" }, pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "prior_selection" }, amount = { kind = "add", count = 1 }, text = "Your bloodline’s initial spell." },
+    { change = { kind = "focus" }, pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "bloodline" }, amount = { kind = "add", count = 1 }, text = "Your bloodline’s initial spell." },
     { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "minimum", count = 1 }, text = "Start a focus pool of 1 if you don’t already have one.", trigger = { kind = "first_focus" } },
     { change = { kind = "focus_pool" }, text = "Your bloodline replenishes your pool without special effort.", trigger = { kind = "recovery" }, amount = { kind = "permission" }, limit = { kind = "refocus" } },
 ]
@@ -954,14 +953,15 @@ effects = [
 source_hash = "b5a8e8aabef0a8c993999cfd053a6d4ede1e949bae45aea7066c042f20913280"
 kind = "benefit"
 effects = [
-    { change = { kind = "focus" }, text = "Choose a basic lesson. Gain its associated hex.", cast_rank = { kind = "half_level_up" }, pool = { kind = "chosen_source" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "prior_selection" } },
-    { change = { kind = "familiar" }, text = "Your familiar learns the spell paired with the chosen lesson.", recipient = { kind = "familiar" }, pool = { kind = "chosen_source" }, amount = { kind = "add", count = 1 }, limit = { kind = "prior_selection" } },
+    { change = { kind = "focus" }, text = "Choose a basic lesson. Gain its associated hex.", cast_rank = { kind = "half_level_up" }, pool = { kind = "chosen_source" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "hex" } },
+    { change = { kind = "familiar" }, text = "Your familiar learns the spell paired with the chosen lesson.", recipient = { kind = "familiar" }, pool = { kind = "chosen_source" }, amount = { kind = "add", count = 1 }, limit = { kind = "familiar" } },
 ]
 at_provider_level = true
 
 ["feats-srd:xxvKWQa2olCHoJ03"] # Basic Skysage Divination
 source_hash = "5ffd596c9c5116ca97e98b7490995654c44074d665294419b3e08a26e9c268f6"
 kind = "benefit"
+picks = 1
 benefit_origin = { kind = "archetype", tradition = "occult" }
 at_provider_level = true
 references = "all"
@@ -971,7 +971,7 @@ overrides = [
     { position = 5, level = 8 },
     { position = 6, level = 8 },
 ]
-role = { kind = "repertoire_choice", picks = 1 }
+role = { kind = "repertoire_choice" }
 
 ["feats-srd:J8BSHRkmP3QLknwF"] # Beast Speaker
 kind = "benefit"
@@ -993,9 +993,7 @@ at_provider_level = true
 ["feats-srd:Ckglzh4dXcGWPNS3"] # Beastmaster's Trance
 source_hash = "d506178b4a3a77b274405d54127734f646b33c92f939ef774d757d0f562ffce9"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -1053,9 +1051,7 @@ at_provider_level = true
 ["feats-srd:NrCloSukzSUCprsM"] # Blessed Sacrifice
 source_hash = "f3031db84701f01298f29ac728bef0d9df330de964e23301e17361f1bc8f333b"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -1082,9 +1078,7 @@ cast_rank = 2
 ["feats-srd:zSTPB1FFWMfA1JPi"] # Bloodline Focus
 kind = "benefit"
 source_hash = "6990d24e7a0727f9dcd31c91c4ea166c190302b9618399ca03332e5e09b99676"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["feats-srd:GIKySPq1n7xUmICw"] # Bloodline Metamorphosis
@@ -1274,9 +1268,7 @@ cast_rank = 7
 ["feats-srd:Sr75bQtqmCM6dyAM"] # Breath of the Dragon (Dragon Disciple)
 source_hash = "1eb9bb6a1a94344838e9d147803ac0848e0c6c52962d41e24fb804e4cf071b18"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -1534,10 +1526,11 @@ role = { kind = "once_per_day_each" }
 ["feats-srd:esKk5XrnlqRayDPG"] # Celestial Magic
 source_hash = "ccc51f54523df34aac553964b345c97a431a2ef925469954928e6f44f3b85942"
 kind = "benefit"
+picks = 2
 tradition = "divine"
 at_provider_level = true
 references = "all"
-role = { kind = "daily_choice", picks = 2 }
+role = { kind = "daily_choice" }
 cast_rank = 2
 
 ["feats-srd:V6iJ4v15Qc8awVCH"] # Celestial Mercy
@@ -1726,9 +1719,7 @@ at_provider_level = true
 ["feats-srd:YTHsakqXumdMU0dn"] # Conflux Focus
 kind = "benefit"
 source_hash = "bf68e40d964d241a62847331d68e3ecde9d95b012eb23518e15f12a2324567b8"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["classfeatures:FkbFgmoVz5lHhSMo"] # Conflux Spells
@@ -1931,11 +1922,12 @@ role = { kind = "once_per_day_each" }
 ["feats-srd:EsA2F4R3UwUdI8Px"] # Cycle Spell
 source_hash = "2bd099d11c2af10b11639c66336dbce1282d680b9868776059e60993d24ca925"
 kind = "benefit"
+picks = 1
 tradition = "divine"
 requirement = "Only while your spiral glows."
 at_provider_level = true
 references = "all"
-role = { kind = "daily_choice", picks = 1 }
+role = { kind = "daily_choice" }
 
 ["feats-srd:CzrVOO5h3mAEffu4"] # Dance of the Guiding Lights
 source_hash = "6ff54298471a15e5ce7802d5fb08c1a6fb18fc5e6bb78001214ac969c0602937"
@@ -2081,9 +2073,7 @@ cast_rank = 1
 ["feats-srd:FIsMdgvGji5Nci8l"] # Devoted Focus
 kind = "benefit"
 source_hash = "a426a0868362d079c8bcc7cb72142410f34894e0b6f7e955548dca5313d465cd"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["classfeatures:Q1VfQZp49hkhY0HY"] # Devotion Spells
@@ -2123,9 +2113,7 @@ role = { kind = "protected_cantrip" }
 ["feats-srd:TszXKspPffCzCD0X"] # Disciple of Shade
 source_hash = "8693eac2b4e70fc926ff8f97d0fda8a0272641221209a5f167014db4d439f779"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -2237,9 +2225,7 @@ at_provider_level = true
 ["feats-srd:vVhgYkOU9mPTGTxF"] # Domain Focus
 kind = "benefit"
 source_hash = "fecf66a433caf083fbefa16176acdb6d052279be32a3b853121da175e5f41e18"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["feats-srd:yqIorA6QGWmbKoOz"] # Dominating Gaze
@@ -2266,8 +2252,9 @@ at_provider_level = true
 ["feats-srd:PF8qHT4zd0loLQeJ"] # Draconic Paragon
 source_hash = "944924210e4b9a3acb0506936718b6b4a062fa216f631056120a3186c16b46d7"
 kind = "benefit"
+innate_from = "feats-srd:lbiFj4At5BxotaNY"
 effects = [
-    { change = { kind = "casting" }, text = "With Dracomancer, gain one more daily use of each rank-1 and rank-2 innate spell it granted.", cast_rank = { kind = "through", maximum = 2 }, pool = { kind = "chosen_source" }, amount = { kind = "add", count = 1 }, limit = { kind = "prior_selection" } },
+    { change = { kind = "casting" }, text = "With Dracomancer, gain one more daily use of each rank-1 and rank-2 innate spell it granted.", cast_rank = { kind = "through", maximum = 2 }, pool = { kind = "chosen_source" }, amount = { kind = "add", count = 1 }, limit = { kind = "once_per_day_each" } },
 ]
 at_provider_level = true
 
@@ -2311,8 +2298,9 @@ role = { kind = "innate_choice" }
 ["feats-srd:4EgueMqUm0ebKV4J"] # Dragonblood Paragon
 source_hash = "388fa57490be4e85d93f1fa672d493ec552f86d8e0683777878258921a49b5c2"
 kind = "benefit"
+innate_from = "feats-srd:lbiFj4At5BxotaNY"
 effects = [
-    { change = { kind = "casting" }, text = "With Dracomancer, gain one more daily use of each rank-1 and rank-2 innate spell it granted.", cast_rank = { kind = "through", maximum = 2 }, pool = { kind = "chosen_source" }, amount = { kind = "add", count = 1 }, limit = { kind = "prior_selection" } },
+    { change = { kind = "casting" }, text = "With Dracomancer, gain one more daily use of each rank-1 and rank-2 innate spell it granted.", cast_rank = { kind = "through", maximum = 2 }, pool = { kind = "chosen_source" }, amount = { kind = "add", count = 1 }, limit = { kind = "once_per_day_each" } },
 ]
 at_provider_level = true
 
@@ -2356,6 +2344,7 @@ role = { kind = "grave" }
 ["feats-srd:lH8FwUM9bX9rpVsa"] # Dream Magic
 source_hash = "dd3c237287368c7e1333145b36ed0182bd131a124cf299235961e8d448d58b2e"
 kind = "benefit"
+picks = 1
 tradition = "occult"
 occurrences = [
     { ordinal = 1, minimum_level = 8, exclude_previous = false },
@@ -2365,7 +2354,7 @@ shared_terms = "Taking this feat a second time grants the other spell."
 at_provider_level = true
 references = "all"
 overrides = [{ position = 2, requirement = "Cast Sleep only during a Daydream Trance." }]
-role = { kind = "daily_choice", picks = 1 }
+role = { kind = "daily_choice" }
 cast_rank = 4
 
 ["classfeatures:8STJEFVJISujgpMR"] # Druidic Order
@@ -2633,9 +2622,7 @@ role = { kind = "once_per_day_each" }
 ["feats-srd:Tr2SnOE2WqFIIWIK"] # Enlarge Companion
 source_hash = "076abc95b91a0e7a068d3af0959518ff0108732fd23131b83922095ae5abd7a7"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -2652,6 +2639,8 @@ role = { kind = "once_per_day_each" }
 ["feats-srd:Zz5A8Yg0jGSK8GNu"] # Enthralling Allure
 source_hash = "c86f73e0688ee6b9d7ab8a44ed8ab42e685f406031852416692a2ec9997ae88f"
 kind = "benefit"
+requirement = "Heightening does not increase duration or number of targets."
+overrides = [{ position = 1, cast_rank = { kind = "half_level_up" } }]
 tradition = "divine"
 at_provider_level = true
 references = "all"
@@ -2668,6 +2657,8 @@ role = { kind = "once_per_day_each" }
 ["feats-srd:Ps0iehj8rZnbJxOt"] # Entrancing Magic
 source_hash = "35765cf7fee26acfc6c009636f861030e71b6032d7a0e230042dbe4dee280def"
 kind = "benefit"
+requirement = "Heightening does not increase duration or number of targets."
+overrides = [{ position = 1, cast_rank = { kind = "half_level_up" } }, { position = 2, cast_rank = { kind = "half_level_up" } }, { position = 3, cast_rank = { kind = "half_level_up" } }]
 tradition = "occult"
 at_provider_level = true
 references = "all"
@@ -2693,6 +2684,7 @@ effects = [
 ["feats-srd:YtfmSKoUFjnqEH0T"] # Esoteric Spellcasting
 source_hash = "1825a6fc27ba82182dd2aae5ad992c693581a64f51dae430eb2bca204942b53c"
 kind = "benefit"
+different_tradition_on_repeat = true
 effects = [
     { change = { kind = "innate" }, text = "One rank-1 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition.", learned_rank = { kind = "exact", rank = 1 }, cast_rank = { kind = "exact", rank = 1 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "once_per_day_each" }, origin = { kind = "innate", tradition = "divine" } },
     { change = { kind = "innate" }, text = "One rank-1 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition.", learned_rank = { kind = "exact", rank = 1 }, cast_rank = { kind = "exact", rank = 1 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "once_per_day_each" }, origin = { kind = "innate", tradition = "occult" } },
@@ -2742,6 +2734,7 @@ effects = [
 ["feats-srd:7nAoHfB7nsRwWDmF"] # Expert Skysage Divination
 source_hash = "2833ede7e9944a773c5fe2cd93859380f18261c3e3755c29417f4f37cafb82ec"
 kind = "benefit"
+picks = 1
 benefit_origin = { kind = "archetype", tradition = "occult" }
 at_provider_level = true
 references = "all"
@@ -2751,7 +2744,7 @@ overrides = [
     { position = 5, level = 14 },
     { position = 6, level = 14 },
 ]
-role = { kind = "repertoire_choice", picks = 1 }
+role = { kind = "repertoire_choice" }
 
 ["feats-srd:u5cPwhuCd3xTAlWl"] # Extend Boost
 source_hash = "ed4940147922c10df1000d59ea19f1a6a98ff55f1463690066fab54bc0963c91"
@@ -2763,10 +2756,11 @@ role = { kind = "link" }
 ["feats-srd:n3CbbtK4fgBznIMf"] # Extraplanar Supplication
 source_hash = "a0cf211bb4686e11a6b6b5b95aa1c2e2ebf01b8b1e50ca349fe9df05b60eb190"
 kind = "benefit"
+picks = 1
 tradition = "divine"
 at_provider_level = true
 references = "all"
-role = { kind = "daily_choice", picks = 1 }
+role = { kind = "daily_choice" }
 cast_rank = 1
 
 ["feats-srd:c3FOqUTK6VJyuCzR"] # Eyes of the Sea
@@ -2833,9 +2827,7 @@ effects = [
 ["feats-srd:EGtuOZ3E9y0qZ1oJ"] # Familiar Form
 source_hash = "6f8a13fadc23bb3c3612794abe5048038dce83a969a6a5c9e721a183c2d17b8b"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -2870,7 +2862,7 @@ cast_rank = 7
 source_hash = "db44c5b15a0283047ae2a0ffee463096a29d1c2d4b492fcf44190712bc3b7605"
 kind = "benefit"
 effects = [
-    { change = { kind = "list" }, pool = { kind = "chosen_source" }, text = "While your relic’s fervor gift lasts, its emotional state gives you access to the associated spell. Cast it using your own slots.", origin = { kind = "unknown" }, duration = { kind = "unknown" }, limit = { kind = "prior_selection" } },
+    { change = { kind = "list" }, pool = { kind = "chosen_source" }, text = "While your relic’s fervor gift lasts, its emotional state gives you access to the associated spell. Cast it using your own slots.", origin = { kind = "unknown" }, duration = { kind = "unknown" }, limit = { kind = "fervor" } },
 ]
 
 ["feats-srd:IzNyByUBNH94MDOr"] # Fey Ascension
@@ -2939,6 +2931,7 @@ role = { kind = "shared_daily_choice" }
 ["feats-srd:dIIqejy4JAVuF0I8"] # Fey Influence
 source_hash = "15e00e6cfed7135094254504d446e206bc1e48482c1636353674915ebe8e4398"
 kind = "benefit"
+picks = 1
 tradition = "primal"
 at_provider_level = true
 references = "all"
@@ -2952,7 +2945,7 @@ overrides = [
     { position = 7, requirement = "From Fey Influence · Monarch." },
     { position = 8, requirement = "From Fey Influence · Unicorn." },
 ]
-role = { kind = "daily_choice", picks = 1 }
+role = { kind = "daily_choice" }
 
 ["feats-srd:jSu9h6UvZtUJ7InD"] # Fey Life
 source_hash = "974b5947d5119e902633768f4d91fa0a55f883b95007cf32ad2a83a296135d76"
@@ -2985,10 +2978,11 @@ effects = [
 ["feats-srd:UKYO5kiOnCY1hgCD"] # Fiendish Magic
 source_hash = "17509b39126616dbab9848179ab3641fb679936e5483aeab26ea1a5cc2868aeb"
 kind = "benefit"
+picks = 2
 tradition = "divine"
 at_provider_level = true
 references = "all"
-role = { kind = "daily_choice", picks = 2 }
+role = { kind = "daily_choice" }
 cast_rank = 2
 
 ["feats-srd:pIeysO75VQZnmp8z"] # Figure of the Burning Star
@@ -3011,7 +3005,7 @@ role = { kind = "at_will" }
 source_hash = "4e18868dceaa52b9e55aa1dc10c8cd3730f15c9292fc15d63f3aa22f470fc75b"
 kind = "benefit"
 effects = [
-    { change = { kind = "focus" }, pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "prior_selection" }, amount = { kind = "add", count = 1 }, text = "Your mystery’s initial revelation spell." },
+    { change = { kind = "focus" }, pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "initial_revelation" }, amount = { kind = "add", count = 1 }, text = "Your mystery’s initial revelation spell." },
     { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "minimum", count = 1 }, text = "Start a focus pool of 1 if you don’t already have one.", trigger = { kind = "first_focus" } },
     { change = { kind = "focus_pool" }, text = "To Refocus, reconcile your mystery’s conflicts. This also reduces cursebound by 1.", trigger = { kind = "recovery" }, amount = { kind = "permission" }, limit = { kind = "refocus" } },
 ]
@@ -3339,9 +3333,7 @@ cast_rank = 5
 source_hash = "73b63396c0f2f74c9f77012adab99231c79457b14a0746bd7ad1be75561b5095"
 kind = "benefit"
 benefit_origin = { kind = "granted", tradition = "primal" }
-effects = [
-    { change = { kind = "focus_pool" }, text = "If you have no focus pool, start one with 1 Focus Point.", amount = { kind = "minimum", count = 1 }, trigger = { kind = "first_focus" }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "start"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -3382,16 +3374,14 @@ cast_rank = 2
 ["feats-srd:SxRlPreuyiksnfrM"] # Grave Focus
 kind = "benefit"
 source_hash = "f9cf4daff919f2a9545b3e5f6a0d77473b7afd303f96366d8036b80b964f3904"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["feats-srd:DpRMdytpPiCypmkJ"] # Greater Bloodline
 source_hash = "cc2b6055dac3102f97e8f8c918d0f525581863363cab24e26a883501210c18ef"
 kind = "benefit"
 effects = [
-    { change = { kind = "focus" }, text = "Gain your bloodline’s greater spell.", pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "prior_selection" }, amount = { kind = "add", count = 1 } },
+    { change = { kind = "focus" }, text = "Gain your bloodline’s greater spell.", pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "greater_bloodline" }, amount = { kind = "add", count = 1 } },
 ]
 at_provider_level = true
 
@@ -3407,9 +3397,7 @@ at_provider_level = true
 source_hash = "52a153b1ceba6f884875b32b0156a7c0f12da449923fc529d86a08d826d538fb"
 kind = "benefit"
 requirement = "You can take this feat again for the other spell."
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_choice" }
@@ -3425,13 +3413,15 @@ effects = [
 ["feats-srd:cIClNoUqtX2SGWfz"] # Greater Esoteric Spellcasting
 source_hash = "1558cdcc0a41a005b59c3bf947deddca9e469db8528ac9641ec7e40ae5c83de1"
 kind = "benefit"
+different_tradition_on_repeat = true
+innate_from = "feats-srd:YtfmSKoUFjnqEH0T"
 effects = [
-    { change = { kind = "innate" }, text = "One rank-4 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", learned_rank = { kind = "exact", rank = 4 }, cast_rank = { kind = "exact", rank = 4 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "prior_selection" }, origin = { kind = "innate", tradition = "divine" } },
-    { change = { kind = "innate" }, text = "One rank-4 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", learned_rank = { kind = "exact", rank = 4 }, cast_rank = { kind = "exact", rank = 4 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "prior_selection" }, origin = { kind = "innate", tradition = "occult" } },
-    { change = { kind = "innate" }, text = "One rank-5 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", level = 12, learned_rank = { kind = "exact", rank = 5 }, cast_rank = { kind = "exact", rank = 5 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "prior_selection" }, origin = { kind = "innate", tradition = "divine" } },
-    { change = { kind = "innate" }, text = "One rank-5 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", level = 12, learned_rank = { kind = "exact", rank = 5 }, cast_rank = { kind = "exact", rank = 5 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "prior_selection" }, origin = { kind = "innate", tradition = "occult" } },
-    { change = { kind = "innate" }, text = "One rank-6 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", level = 14, learned_rank = { kind = "exact", rank = 6 }, cast_rank = { kind = "exact", rank = 6 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "prior_selection" }, origin = { kind = "innate", tradition = "divine" } },
-    { change = { kind = "innate" }, text = "One rank-6 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", level = 14, learned_rank = { kind = "exact", rank = 6 }, cast_rank = { kind = "exact", rank = 6 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "prior_selection" }, origin = { kind = "innate", tradition = "occult" } },
+    { change = { kind = "innate" }, text = "One rank-4 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", learned_rank = { kind = "exact", rank = 4 }, cast_rank = { kind = "exact", rank = 4 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "once_per_day_each" }, origin = { kind = "innate", tradition = "divine" } },
+    { change = { kind = "innate" }, text = "One rank-4 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", learned_rank = { kind = "exact", rank = 4 }, cast_rank = { kind = "exact", rank = 4 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "once_per_day_each" }, origin = { kind = "innate", tradition = "occult" } },
+    { change = { kind = "innate" }, text = "One rank-5 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", level = 12, learned_rank = { kind = "exact", rank = 5 }, cast_rank = { kind = "exact", rank = 5 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "once_per_day_each" }, origin = { kind = "innate", tradition = "divine" } },
+    { change = { kind = "innate" }, text = "One rank-5 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", level = 12, learned_rank = { kind = "exact", rank = 5 }, cast_rank = { kind = "exact", rank = 5 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "once_per_day_each" }, origin = { kind = "innate", tradition = "occult" } },
+    { change = { kind = "innate" }, text = "One rank-6 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", level = 14, learned_rank = { kind = "exact", rank = 6 }, cast_rank = { kind = "exact", rank = 6 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "once_per_day_each" }, origin = { kind = "innate", tradition = "divine" } },
+    { change = { kind = "innate" }, text = "One rank-6 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", level = 14, learned_rank = { kind = "exact", rank = 6 }, cast_rank = { kind = "exact", rank = 6 }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "once_per_day_each" }, origin = { kind = "innate", tradition = "occult" } },
 ]
 alternatives = true
 
@@ -3439,8 +3429,8 @@ alternatives = true
 source_hash = "4785b3e048fb7c77a108746587cbb8646ea994ca025dcfad57488562d7e66f4c"
 kind = "benefit"
 effects = [
-    { change = { kind = "focus" }, text = "Choose a greater or basic lesson. Gain its associated hex.", cast_rank = { kind = "half_level_up" }, pool = { kind = "chosen_source" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "prior_selection" } },
-    { change = { kind = "familiar" }, text = "Your familiar learns the spell paired with the chosen lesson.", recipient = { kind = "familiar" }, pool = { kind = "chosen_source" }, amount = { kind = "add", count = 1 }, limit = { kind = "prior_selection" } },
+    { change = { kind = "focus" }, text = "Choose a greater or basic lesson. Gain its associated hex.", cast_rank = { kind = "half_level_up" }, pool = { kind = "chosen_source" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "hex" } },
+    { change = { kind = "familiar" }, text = "Your familiar learns the spell paired with the chosen lesson.", recipient = { kind = "familiar" }, pool = { kind = "chosen_source" }, amount = { kind = "add", count = 1 }, limit = { kind = "familiar" } },
 ]
 at_provider_level = true
 
@@ -3484,7 +3474,7 @@ effects = [
 source_hash = "82c6dcda1ace373b25d286e136f0dca46ec011365e734ea95e17a5574325904f"
 kind = "benefit"
 effects = [
-    { change = { kind = "focus" }, text = "Gain your mystery’s greater revelation spell.", pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "prior_selection" }, amount = { kind = "add", count = 1 } },
+    { change = { kind = "focus" }, text = "Gain your mystery’s greater revelation spell.", pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "greater_revelation" }, amount = { kind = "add", count = 1 } },
 ]
 at_provider_level = true
 
@@ -3584,9 +3574,7 @@ effects = [
 source_hash = "c35773d9139343db796746c6c1988708cf37bd4d30c20b524bd4277fb0018e32"
 kind = "benefit"
 requirement = "You can take this feat again for the other spell."
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_choice" }
@@ -3611,10 +3599,11 @@ role = { kind = "focus_grant" }
 
 ["feats-srd:JgM1DMPcceeHYhQ8"] # Harrow Ritualist
 kind = "benefit"
+picks = 2
 source_hash = "af735a9d07c7bf2b584a70207622434d095e4b780766f43c3584dc3fc9090de6"
 at_provider_level = true
 positions = [1, 2, 3, 5, 6] # Commune occurs twice.
-role = { kind = "new_rituals", picks = 2 }
+role = { kind = "new_rituals" }
 shared_terms = "Each time you take this feat, learn two different rituals you haven’t already learned."
 
 ["backgrounds:X1YhwDic2ugT9RuQ"] # Harrow-Chosen
@@ -3636,9 +3625,7 @@ role = { kind = "conflux" }
 ["feats-srd:OJxEF5FONTtEdbpP"] # Heal Animal
 source_hash = "40ec7d75695b935714a35f3a9014f32e8bb89cf155157b170106e384a8d6f176"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -3646,9 +3633,7 @@ role = { kind = "focus_grant" }
 ["feats-srd:FhxkU6OftQeecpQW"] # Heal Companion
 source_hash = "1dc5ca16f718294f0c35c166f52ac211a9e857b541bf546bda62fb2fac4f27e1"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "If you have no focus pool, start one with 1 Focus Point.", amount = { kind = "minimum", count = 1 }, trigger = { kind = "first_focus" }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "start"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -3698,9 +3683,7 @@ cast_rank = 3
 ["feats-srd:p2tFR4yBauu8t3mC"] # Hex Focus
 kind = "benefit"
 source_hash = "af9fc64a1da85266f0a04c703456691fb05ace495e1634bfa57b9f33434a9175"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["feats-srd:Chu6s3xVnpOB64GH"] # Hierophant's Power
@@ -3880,7 +3863,11 @@ references = "all"
 source_hash = "d92d7d5a73df2de07915ddb6457caabeee773371a5a193062e7037391bf1fdc4"
 kind = "benefit"
 tradition = "arcane"
-requirement = "Self only. Twice per day with the enhancement."
+requirement = "Self only."
+effects = [
+    { change = { kind = "heighten" }, enhancement = "Enhanced Infiltration Automaton", text = "You may cast Silence at rank 4 instead of rank 2.", cast_rank = { kind = "exact", rank = 4 }, limit = { kind = "heightened_grant" }, pool = { kind = "named" } },
+    { change = { kind = "casting" }, enhancement = "Enhanced Infiltration Automaton", text = "Cast Silence twice per day on yourself at rank 2 or rank 4.", limit = { kind = "per_day", count = 2 }, pool = { kind = "named" } },
+]
 at_provider_level = true
 references = "all"
 role = { kind = "once_per_day_each" }
@@ -3932,9 +3919,7 @@ role = { kind = "once_per_day_each" }
 ["feats-srd:UIRcjHxuSedoDOj4"] # Inspirational Focus
 kind = "benefit"
 source_hash = "d4a78b5d4dee6671ca612e261d46afbeb15bf1cef20f8b8c082bda0f4887e961"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["feats-srd:bjNeSAldeTzRcEaQ"] # Interweave Dispel
@@ -4032,9 +4017,7 @@ cast_rank = 8
 source_hash = "abb05757b258cc3cecb922fea913056f67ae7ccb72748d33f7195ab664ae405b"
 kind = "benefit"
 threshold = 1
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "minimum", count = 1 }, text = "Start a focus pool of 1 if you don’t already have one.", trigger = { kind = "first_focus" } },
-]
+focus_pool = "start"
 benefit_origin = { kind = "granted", tradition = "occult" }
 references = "all"
 role = { kind = "focus_grant" }
@@ -4124,9 +4107,7 @@ cast_rank = 4
 ["feats-srd:sNth17W3rRvtqjQp"] # Ki Cutting Sight
 source_hash = "4a60d9eba2cee131617caea13c9c17e3a61d886c6019378227ad7c10a9e194f2"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -4283,9 +4264,7 @@ role = { kind = "link" }
 ["feats-srd:jQ8JntOdBFHPw5S4"] # Light of Revelation
 source_hash = "085e0285debc9b2d3fae87b14b0a69d3a0919fb454a73198c814d0dbfec39a1a"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -4345,9 +4324,7 @@ cast_rank = 5
 ["feats-srd:4l0ewDg4gMfkU2pi"] # Link Focus
 kind = "benefit"
 source_hash = "b3fc68d3ed783f424b32d64f92caa19e576c5c59e358035cce76a1beb74fce4c"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["feats-srd:JGfJPx6xkx11zHlW"] # Linked Focus
@@ -4507,9 +4484,7 @@ overrides = [
 ["feats-srd:y8VecqdECqyH1h6o"] # Magic Hide
 source_hash = "2c6d6041e548160aebbf13ff525f1580372f3a5f7f5586f2c14e302e0f0e2081"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -4613,8 +4588,8 @@ effects = [
 source_hash = "394f2e7ae471d4f2f3ea06db84aaa84e59308aa33803b8531008201817fe2e6c"
 kind = "benefit"
 effects = [
-    { change = { kind = "focus" }, text = "Choose one lesson of any tier and gain its hex. At levels 14 and 18 you can take the feat again, choosing a different lesson each time.", cast_rank = { kind = "half_level_up" }, pool = { kind = "chosen_source" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "prior_selection" } },
-    { change = { kind = "familiar" }, text = "Your familiar learns the spell paired with the chosen lesson.", recipient = { kind = "familiar" }, pool = { kind = "chosen_source" }, amount = { kind = "add", count = 1 }, limit = { kind = "prior_selection" } },
+    { change = { kind = "focus" }, text = "Choose one lesson of any tier and gain its hex. At levels 14 and 18 you can take the feat again, choosing a different lesson each time.", cast_rank = { kind = "half_level_up" }, pool = { kind = "chosen_source" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "hex" } },
+    { change = { kind = "familiar" }, text = "Your familiar learns the spell paired with the chosen lesson.", recipient = { kind = "familiar" }, pool = { kind = "chosen_source" }, amount = { kind = "add", count = 1 }, limit = { kind = "familiar" } },
 ]
 at_provider_level = true
 
@@ -4664,9 +4639,7 @@ role = { kind = "once_per_day_each" }
 ["feats-srd:4YeHOPzo3zOhZQCh"] # Mantis Form
 source_hash = "5ac4bae024e52e796d3a1f12076df85055ec5278ed7cbef6477b6f320a3e8776"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "If you have no focus pool, start one with 1 Focus Point.", amount = { kind = "minimum", count = 1 }, trigger = { kind = "first_focus" }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "start"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -4716,9 +4689,10 @@ role = { kind = "accessible_focus_choice" }
 ["feats-srd:Ruee0G3oZG5n5Auk"] # Master Skysage Divination
 source_hash = "09d0d559b8b098ac59c9ed10bf60a541a9cb4bf4955de5564d25465a83402a9c"
 kind = "benefit"
+picks = 1
 roles = [
-    { kind = "repertoire_choice", picks = 1 },
-    { kind = "repertoire_choice", picks = 1 },
+    { kind = "repertoire_choice" },
+    { kind = "repertoire_choice" },
     { kind = "repertoire_addition" },
     { kind = "repertoire_addition" },
 ]
@@ -4737,9 +4711,7 @@ effects = [
 ["feats-srd:178rqdgJBF9Rl0Gi"] # Master of the Dead
 source_hash = "a87f925d7a14e1a2804be138fe6bf8358ad04faaa55ba360c0d65ec5f789602a"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -4765,7 +4737,9 @@ cast_rank = 5
 ["feats-srd:dyapTyfHVQ4n8kRn"] # Maze of Runes
 source_hash = "39eed13128d7a64eb711488d0477e7482f3cd54591946c1a59ca6ac7cc5daacc"
 kind = "benefit"
-benefit_origin = { kind = "unknown" }
+requirement = "Choose a tradition for which you are at least legendary in its associated skill."
+overrides = [{ position = 1, cast_rank = { kind = "half_level_up" } }]
+benefit_origin = { kind = "selected_tradition" }
 at_provider_level = true
 references = "all"
 role = { kind = "once_per_day_each" }
@@ -4781,9 +4755,7 @@ role = { kind = "medic" }
 ["feats-srd:fcFrxvqbIX6k71os"] # Meditative Focus
 kind = "benefit"
 source_hash = "2453ab08e41d187e5a00e58f5fb6ebacd91c3fc0e89b2562e3212ab5228a3cd2"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["classfeatures:k6c2gesVQ8QuEWGm"] # Medium
@@ -4815,11 +4787,12 @@ cast_rank = 0
 ["feats-srd:Ekk2iEYMAXYT3EK2"] # Merge with the Source
 source_hash = "5857c97582b5cfe26f0c9e47139313a061a51c109c06d064b8b4f7f06d7f2aa5"
 kind = "benefit"
+picks = 1
 at_provider_level = true
 references = "all"
 branch = "centaur-speaker"
 branch_providers = ["heritages:1FmcZqnmDm8H0DRB", "feats-srd:gVCP5lZEWviHMGdV"]
-role = { kind = "daily_choice", picks = 1 }
+role = { kind = "daily_choice" }
 cast_rank = 7
 
 ["feats-srd:5eghBjOwHjELDEG3"] # Messenger
@@ -4851,10 +4824,11 @@ cast_rank = 0
 ["feats-srd:IJa7dQvH3HLCBUhC"] # Methodical Magic
 source_hash = "84d1a178d4a1513ebbf3f36a0704407b7d31f30206fcf3eed7415fc96b655018"
 kind = "benefit"
+picks = 2
 tradition = "divine"
 at_provider_level = true
 references = "all"
-role = { kind = "daily_choice", picks = 2 }
+role = { kind = "daily_choice" }
 cast_rank = 2
 
 ["feats-srd:aObP7lhSmskzLhr6"] # Midnight Illusionist Dedication
@@ -5141,13 +5115,14 @@ role = { kind = "shared_daily_choice" }
 ["feats-srd:S6ilPkeroXoGgZXm"] # Natural Magnetism
 source_hash = "bca03e219f88f55648022257cf53f7a29477c0cb84ad0af5265b1e3b511ad82a"
 kind = "benefit"
+picks = 2
 tradition = "primal"
 at_provider_level = true
 references = "all"
 overrides = [
     { position = 3, requirement = "Only with the gildedsoul lineage, in place of one magnetic spell." },
 ]
-role = { kind = "daily_choice", picks = 2 }
+role = { kind = "daily_choice" }
 cast_rank = 2
 
 ["feats-srd:LTIARSoQP8WYE33A"] # Necromantic Heir
@@ -5311,10 +5286,11 @@ at_provider_level = true
 ["feats-srd:mrxAX7h5ya9Z7QV9"] # Oatia Skysage Dedication
 source_hash = "3d29a8c41e8994844e43a4a98e690cc8907016fcefc982b01d4299d78d2ed3a4"
 kind = "benefit"
+picks = 2
 benefit_origin = { kind = "archetype", tradition = "occult" }
 at_provider_level = true
 references = "all"
-role = { kind = "repertoire_choice", picks = 2 }
+role = { kind = "repertoire_choice" }
 
 ["adventure-specific-actions:g6iKvH7Y3InQtZ8K"] # Obsession
 source_hash = "2d92994207fa8177c26f73d66333efdf408221b171e39dcc3fd6c8f4ef2d3ad7"
@@ -5442,7 +5418,7 @@ at_provider_level = true
 source_hash = "873632d49405a90f2ded192e915b5318b7ca98281447d81edcffae8157c98aaa"
 kind = "benefit"
 effects = [
-    { change = { kind = "focus" }, pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "prior_selection" }, amount = { kind = "add", count = 1 }, text = "Your order’s initial spell." },
+    { change = { kind = "focus" }, pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "order" }, amount = { kind = "add", count = 1 }, text = "Your order’s initial spell." },
     { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
     { change = { kind = "focus_pool" }, text = "To Refocus, commune with nature.", trigger = { kind = "recovery" }, amount = { kind = "permission" }, limit = { kind = "refocus" } },
 ]
@@ -5459,19 +5435,21 @@ at_provider_level = true
 ["feats-srd:KgiYiDz1lWoBMRlF"] # Otherworldly Acumen
 source_hash = "351d1c249e988ed54717939b5a720ddc8b8c95d1314c79aac5519fefa42274f4"
 kind = "benefit"
+other_ancestry_feat = "elf"
 alternatives = true
 effects = [
-    { change = { kind = "innate" }, text = "Choose 1 common arcane spell of rank 2. Cast once per day. Match the tradition of an innate spell from a different elf ancestry feat. Spend a day of downtime to replace it within the same tradition.", origin = { kind = "innate", tradition = "arcane" }, pool = { kind = "common" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, learned_rank = { kind = "exact", rank = 2 }, cast_rank = { kind = "exact", rank = 2 }, limit = { kind = "prior_selection" } },
-    { change = { kind = "innate" }, text = "Choose 1 common divine spell of rank 2. Cast once per day. Match the tradition of an innate spell from a different elf ancestry feat. Spend a day of downtime to replace it within the same tradition.", origin = { kind = "innate", tradition = "divine" }, pool = { kind = "common" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, learned_rank = { kind = "exact", rank = 2 }, cast_rank = { kind = "exact", rank = 2 }, limit = { kind = "prior_selection" } },
-    { change = { kind = "innate" }, text = "Choose 1 common occult spell of rank 2. Cast once per day. Match the tradition of an innate spell from a different elf ancestry feat. Spend a day of downtime to replace it within the same tradition.", origin = { kind = "innate", tradition = "occult" }, pool = { kind = "common" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, learned_rank = { kind = "exact", rank = 2 }, cast_rank = { kind = "exact", rank = 2 }, limit = { kind = "prior_selection" } },
-    { change = { kind = "innate" }, text = "Choose 1 common primal spell of rank 2. Cast once per day. Match the tradition of an innate spell from a different elf ancestry feat. Spend a day of downtime to replace it within the same tradition.", origin = { kind = "innate", tradition = "primal" }, pool = { kind = "common" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, learned_rank = { kind = "exact", rank = 2 }, cast_rank = { kind = "exact", rank = 2 }, limit = { kind = "prior_selection" } },
+    { change = { kind = "innate" }, text = "Choose 1 common arcane spell of rank 2. Cast once per day. Match the tradition of an innate spell from a different elf ancestry feat. Spend a day of downtime to replace it within the same tradition.", origin = { kind = "innate", tradition = "arcane" }, pool = { kind = "common" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, learned_rank = { kind = "exact", rank = 2 }, cast_rank = { kind = "exact", rank = 2 }, limit = { kind = "once_per_day_each" } },
+    { change = { kind = "innate" }, text = "Choose 1 common divine spell of rank 2. Cast once per day. Match the tradition of an innate spell from a different elf ancestry feat. Spend a day of downtime to replace it within the same tradition.", origin = { kind = "innate", tradition = "divine" }, pool = { kind = "common" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, learned_rank = { kind = "exact", rank = 2 }, cast_rank = { kind = "exact", rank = 2 }, limit = { kind = "once_per_day_each" } },
+    { change = { kind = "innate" }, text = "Choose 1 common occult spell of rank 2. Cast once per day. Match the tradition of an innate spell from a different elf ancestry feat. Spend a day of downtime to replace it within the same tradition.", origin = { kind = "innate", tradition = "occult" }, pool = { kind = "common" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, learned_rank = { kind = "exact", rank = 2 }, cast_rank = { kind = "exact", rank = 2 }, limit = { kind = "once_per_day_each" } },
+    { change = { kind = "innate" }, text = "Choose 1 common primal spell of rank 2. Cast once per day. Match the tradition of an innate spell from a different elf ancestry feat. Spend a day of downtime to replace it within the same tradition.", origin = { kind = "innate", tradition = "primal" }, pool = { kind = "common" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, learned_rank = { kind = "exact", rank = 2 }, cast_rank = { kind = "exact", rank = 2 }, limit = { kind = "once_per_day_each" } },
+    { change = { kind = "swap" }, trigger = { kind = "retraining_days", days = 1 }, learned_rank = { kind = "same_as_replaced" }, amount = { kind = "replace", count = 1 }, pool = { kind = "chosen_source" }, text = "Replace the chosen spell with a common rank-2 spell of the same tradition." },
 ]
 
 ["feats-srd:N5pwypH6Ok7cYenD"] # Overburn
 source_hash = "97cf340e5be941b695349474d61dbf3e5ce04cf5281195f3193060e0d903c083"
 kind = "benefit"
 tradition = "arcane"
-requirement = "Self only. Enhancement replaces this with rank 7 and must include you among its targets."
+requirement = "Rank 3 targets only you. With the rank-7 enhancement, include yourself among the targets."
 effects = [
     { change = { kind = "heighten" }, text = "Replace the rank-3 use of Haste with rank 7. You must be a target.", enhancement = "Enhanced Overburn", cast_rank = { kind = "exact", rank = 7 }, pool = { kind = "named" }, amount = { kind = "replace", count = 1 } },
 ]
@@ -5627,9 +5605,7 @@ cast_rank = 0
 ["feats-srd:aQjWHbjK1pk8HESM"] # Perfect Ki Adept
 source_hash = "3fbb8ee8348651687fdf3abbcaad2347661778a1601205d83f3c1630c0306f7d"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 overrides = [
@@ -5643,9 +5619,7 @@ role = { kind = "focus_grant" }
 ["feats-srd:ST6AhCbEDSMxXf20"] # Perfect Ki Exemplar
 source_hash = "03e12419df2a20d83289ac905a2b9d0424623dfa9e835ee1d5676560bb03f6be"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 overrides = [
@@ -5659,9 +5633,7 @@ role = { kind = "focus_grant" }
 ["feats-srd:xCuPob9TuSBKz6Gn"] # Perfect Ki Expert
 source_hash = "1885baa8bf5287a58b631e898faee4d7723325c509f550d6c83d3f3199fb8f2d"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 overrides = [
@@ -5675,9 +5647,7 @@ role = { kind = "focus_grant" }
 ["feats-srd:9v3wpgvEEiZHO0SJ"] # Perfect Ki Grandmaster
 source_hash = "d1a803eabe396e6d64a23465e9070b9101d109ffb6324ab7222341e12ddd70a3"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 overrides = [
@@ -5699,9 +5669,7 @@ at_provider_level = true
 ["feats-srd:Y4gYfrxjSir2Enui"] # Perfect Strike
 source_hash = "6e8a0aef9ea940117e0479c6cf37d3643a77b13d19adbdecf24985a2f86b1d36"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -5889,9 +5857,7 @@ role = { kind = "restricted_cast" }
 ["feats-srd:RSUmrIiFBEchdM8B"] # Primal Focus
 kind = "benefit"
 source_hash = "cca700d03bff7cc73aa77b798af5b7bc7af7c61745af333cccab6a649eac88e7"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["feats-srd:TopHlb1G3ZRDIWe6"] # Primal Guardian
@@ -6040,9 +6006,7 @@ role = { kind = "protected_cantrip" }
 ["feats-srd:Ea6Z5cxeBCCtPD5R"] # Ranger's Bramble
 source_hash = "32ffdfb3e443ff6ed0e36e8e90f4f3efc7336d7ef512089542c89459ed600c75"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -6120,6 +6084,7 @@ at_provider_level = true
 ["feats-srd:qmORiUubF2CVgIva"] # Reclaimant Plea
 source_hash = "5a797a5c92587123f00084a70366ca55cc49b745ac852a3665d523ad342982aa"
 kind = "benefit"
+picks = 1
 tradition = "divine"
 occurrences = [
     { ordinal = 1, minimum_level = 12, exclude_previous = false },
@@ -6140,7 +6105,7 @@ overrides = [
     { position = 8, cast_rank = { kind = "exact", rank = 5 }, level = 14, requirement = "Only from selection 2 at level 14 or later." },
     { position = 9, cast_rank = { kind = "exact", rank = 7 }, level = 18, requirement = "Only from selection 3 at level 18 or later." },
 ]
-role = { kind = "daily_choice", picks = 1 }
+role = { kind = "daily_choice" }
 
 ["feats-srd:9Qn5E7Ujye9KdxOj"] # Recover Spell
 kind = "benefit"
@@ -6333,9 +6298,7 @@ role = { kind = "once_per_day_each" }
 ["feats-srd:47Vapyhg9icGV6ce"] # Revelation's Focus
 kind = "benefit"
 source_hash = "b774a4d469dafe90a310c2f49112bc3b980347e89bc8a48a1d601b773618b081"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["feats-srd:Kz4E8heU12IGcYoi"] # Righteous Resistance
@@ -6745,9 +6708,7 @@ at_provider_level = true
 source_hash = "64bf30c9f1058332ae68bf5248d0a410147e2e7c75179a354740674251c9214d"
 kind = "benefit"
 benefit_origin = { kind = "archetype", tradition = "occult" }
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -7150,9 +7111,7 @@ cast_rank = 5
 ["feats-srd:lIrPwGpJk9TldZ4c"] # Snare Hopping
 source_hash = "efaf34b72ad7e6b623cd224373b58d845ad515a25bb03414e6b273b2915bce56"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -7176,9 +7135,7 @@ role = { kind = "protected_cantrip" }
 ["feats-srd:4E4121lbfWgxui4y"] # Song of the Fallen
 source_hash = "c85166b427d1cb255a0ef86e8ebfcdf82bd36e1f69e6d97cb8a2596635563302"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -7279,9 +7236,7 @@ role = { kind = "once_per_day_each" }
 ["feats-srd:bTNgHDqzfoqOLWu3"] # Speaking Sky
 source_hash = "4aef6ee12e196861f4c83de9263eabc98418340bfdd4cef5639716b56bdef208"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -7349,8 +7304,8 @@ class_name = "Wizard"
 mode = "prepared"
 effects = [
     { change = { kind = "preparation" }, text = "Choose four spells of different ranks from your spellbook, up to rank 9.", origin = { kind = "class", tradition = "arcane" }, pool = { kind = "spellbook" }, learned_rank = { kind = "through", maximum = 9 }, amount = { kind = "choose", minimum = 4, maximum = 4, distinct = true }, limit = { kind = "distinct_ranks" } },
-    { change = { kind = "preparation" }, text = "The four mastered spells are automatically prepared each day.", trigger = { kind = "daily_preparations" }, origin = { kind = "class", tradition = "arcane" }, pool = { kind = "chosen_source" }, amount = { kind = "total", count = 4 }, limit = { kind = "prior_selection" } },
-    { change = { kind = "capacity" }, text = "Gain one additional slot for each mastered spell, at its rank.", origin = { kind = "class", tradition = "arcane" }, pool = { kind = "chosen_source" }, slot_rank = { kind = "printed" }, amount = { kind = "add", count = 4 }, limit = { kind = "prior_selection" } },
+    { change = { kind = "preparation" }, text = "The four mastered spells are automatically prepared each day.", trigger = { kind = "daily_preparations" }, origin = { kind = "class", tradition = "arcane" }, pool = { kind = "chosen_source" }, amount = { kind = "total", count = 4 }, limit = { kind = "selected_spells" } },
+    { change = { kind = "capacity" }, text = "Gain one additional slot for each mastered spell, at its rank.", origin = { kind = "class", tradition = "arcane" }, pool = { kind = "chosen_source" }, slot_rank = { kind = "printed" }, amount = { kind = "add", count = 4 }, limit = { kind = "selected_spells" } },
     { change = { kind = "swap" }, text = "Retrain the combination by studying your spellbook for a week during downtime.", origin = { kind = "class", tradition = "arcane" }, trigger = { kind = "retraining_days", days = 7 }, pool = { kind = "chosen_source" }, limit = { kind = "distinct_ranks" } },
 ]
 
@@ -7422,9 +7377,7 @@ at_provider_level = true
 ["feats-srd:YdGHQjhUrNvP18AA"] # Spellmaster's Ward
 source_hash = "058814fd4bfaf0881cb5350d64249689c2d7c871daa9abcd901ce12afb89faf8"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -7474,6 +7427,7 @@ role = { kind = "focus_grant" }
 ["feats-srd:kHZ6OCP0Yj2xBvHB"] # Spiritual Echo
 source_hash = "cbed7aa141e76263824330a1036c8fae45336f77b2af598c8990458b445188e9"
 kind = "benefit"
+picks = 1
 tradition = "occult"
 at_provider_level = true
 references = "all"
@@ -7484,7 +7438,7 @@ overrides = [
     { position = 4, requirement = "While you possess the head gem from the Waning Moon clan." },
     { position = 5, requirement = "While you possess the head gem from the Waxing Moon clan." },
 ]
-role = { kind = "daily_choice", picks = 1 }
+role = { kind = "daily_choice" }
 cast_rank = 4
 
 ["feats-srd:Y5w2BOMeZpbSC6Ss"] # Spiritual Headhunter
@@ -7572,9 +7526,7 @@ at_provider_level = true
 ["feats-srd:DFtbxytrOrmkQRfm"] # Steal the Sky
 source_hash = "cf372d4f425bb59f48186ddd4f3f680959ad6bd82ed45135dc076e43f984dc74"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -7764,13 +7716,14 @@ cast_rank = 5
 
 ["feats-srd:L231BR4815B6hwKT"] # Summon Nephilim Kin
 kind = "benefit"
+picks = 1
 source_hash = "eb1c5c328787311dfaf68d24ecf533ddfdcc0ed2d722e9bea49c3bac6960eefc"
 requirement = "Summon only creatures of your lineage’s category. You may choose another qualifying rank-5 extraplanar summoning spell instead."
 tradition = "divine"
 unresolved = "Additional summoning spells depend on your lineage and share the same single choice and daily use."
 at_provider_level = true
 references = "all"
-role = { kind = "daily_choice", picks = 1 }
+role = { kind = "daily_choice" }
 cast_rank = 5
 
 ["feats-srd:Fn8dEIcUZVxuWJgN"] # Summon Water Elemental
@@ -7796,9 +7749,7 @@ cast_rank = 5
 ["feats-srd:TNpoEG0cUEAuSju7"] # Sun Blade
 source_hash = "d2ddff47d31ce847c2f3eb8938424dd302c10cffda976be9ba12c7d0a18f27c7"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 benefit_origin = { kind = "class", tradition = "divine" }
 at_provider_level = true
 references = "all"
@@ -8253,9 +8204,7 @@ cast_rank = 7
 ["feats-srd:q0DGOuLuJNLzgM8d"] # Unending Emptiness
 source_hash = "475db08f77058b40a4c42ad5b2d9283cfe43be12491f6fd5a3c097a72d92a2ba"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -8424,6 +8373,7 @@ at_provider_level = true
 ["feats-srd:lIpfj1JeFFS7Zn6D"] # Vigilant Benediction
 source_hash = "97f884b10770d5a12711def4373a0ea43c9c15c756b4943245c61852fe01fc50"
 kind = "benefit"
+picks = 1
 tradition = "divine"
 occurrences = [
     { ordinal = 1, minimum_level = 12, exclude_previous = false },
@@ -8445,7 +8395,7 @@ overrides = [
     { position = 9, cast_rank = { kind = "heightening", initial = 4, first_level = 14, maximum = 6, interval = 2, increment = 1 }, requirement = "Kazutal or Milani." },
     { position = 10, cast_rank = { kind = "heightening", initial = 4, first_level = 14, maximum = 6, interval = 2, increment = 1 }, requirement = "Sarenrae." },
 ]
-role = { kind = "daily_choice", picks = 1 }
+role = { kind = "daily_choice" }
 
 ["heritages:sGzhnQpgWErX1bmx"] # Vigilant Goloma
 source_hash = "72c49013a5eb27a1a7e2700b45579876eefdbbb8b04c194df3afc419b36c0c86"
@@ -8556,9 +8506,7 @@ effects = [
 ["feats-srd:2aFtxqRPnC4OXUGC"] # Warden's Focus
 kind = "benefit"
 source_hash = "39c9ffadb3cf3bd17c20871309872e1ad2457899a3d8d4829f3af203b9b6cd21"
-effects = [
-    { change = { kind = "focus_pool" }, text = "When you Refocus, regain all your Focus Points instead of 1.", trigger = { kind = "recovery" }, amount = { kind = "refill" }, limit = { kind = "refocus" } },
-]
+focus_pool = "refocus"
 at_provider_level = true
 
 ["feats-srd:J1MURfqf0kbxrKG9"] # Warding Light
@@ -8720,9 +8668,7 @@ role = { kind = "apparition_addition" }
 ["feats-srd:Uzz7oZit3FNO9FxO"] # Wings of the Dragon
 source_hash = "6c14de3948ab10075705173704a68c0bf51e3cdd1f0c270d3939babf4ba59d28"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "add", count = 1 }, text = "Increase your focus pool by 1, up to 3 points." },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -8790,7 +8736,9 @@ cast_rank = 2
 ["feats-srd:v2MEJI6jEchstnMN"] # Writing On the Wall
 source_hash = "968f28593a78328fb937807c2536bdaf41d82c440fbba31a50ceba3c7b3e97ef"
 kind = "benefit"
-benefit_origin = { kind = "unknown" }
+requirement = "Choose a tradition for which you are at least expert in its associated skill."
+overrides = [{ position = 1, cast_rank = { kind = "half_level_up" } }]
+benefit_origin = { kind = "selected_tradition" }
 at_provider_level = true
 references = "all"
 role = { kind = "once_per_day_each" }
@@ -8798,9 +8746,7 @@ role = { kind = "once_per_day_each" }
 ["feats-srd:aajcuwKYihsinPCt"] # Wronged Monk's Wrath
 source_hash = "8a8b679de6f354035736d8ee0ad6e24c7834dc38383aa846800a72e4f02c4f9e"
 kind = "benefit"
-effects = [
-    { change = { kind = "focus_pool" }, text = "Increase your focus pool by 1 Focus Point, up to the shared maximum of 3.", amount = { kind = "add", count = 1 }, limit = { kind = "focus_cap", maximum = 3 } },
-]
+focus_pool = "increase"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_grant" }
@@ -8818,9 +8764,7 @@ at_provider_level = true
 source_hash = "4b19a66508901cc7b8655e9f990f4a69ecdbeb40dad038c2656e15795d4d5881"
 kind = "benefit"
 requirement = "You can take this feat again for the other spell."
-effects = [
-    { change = { kind = "focus_pool" }, limit = { kind = "focus_cap", maximum = 3 }, amount = { kind = "minimum", count = 1 }, text = "Start a focus pool of 1 if you don’t already have one.", trigger = { kind = "first_focus" } },
-]
+focus_pool = "start"
 at_provider_level = true
 references = "all"
 role = { kind = "focus_choice" }
@@ -9291,7 +9235,7 @@ effects = [
 at_provider_level = true
 references = "all"
 overrides = [
-    { position = 1, level = 17, requirement = "Your eidolon can cast Contingency during daily preparations, with one eligible rank-4 spell." },
+    { position = 1, level = 17, cast_rank = { kind = "printed" }, requirement = "Your eidolon can cast Contingency during daily preparations, with one eligible rank-4 spell." },
 ]
 role = { kind = "restricted_cast" }
 
@@ -9421,13 +9365,13 @@ at_provider_level = true
 ["feats-srd:rmmqfzs9XYR9XDok"] # Apparition Magic
 source_hash = "e20c4bfbc9cffd70615ebbed69e0178962fe708a17e5b7b0cd5207b23de19cac"
 kind = "path"
-path = { entry = "feats-srd:5hFFM5TmhKYSQwtG", track = "prepare", preparation = "bonded_apparition", traditions = ["divine"], phase = "breadth" }
+path = { entry = "feats-srd:5hFFM5TmhKYSQwtG", preparation = "bonded_apparition", phase = "breadth" }
 at_provider_level = true
 
 ["feats-srd:DwU6CmK4KsH8A3hu"] # Arcane Breadth
 kind = "path"
 source_hash = "4d92cc4763c33e3addb22251f942239adf52c4512bb514239ebc428cad520bbd"
-path = { entry = "feats-srd:oQ6EZRFXbHWCx08C", track = "book", traditions = ["arcane"], phase = "breadth" }
+path = { entry = "feats-srd:oQ6EZRFXbHWCx08C", phase = "breadth" }
 at_provider_level = true
 
 ["feats-srd:dIH771mt4PcVTyAs"] # Bard Dedication
@@ -9442,91 +9386,91 @@ at_provider_level = true
 ["feats-srd:l64p70oQ6a3AtMq9"] # Basic Animist Spellcasting
 source_hash = "2913bf1e98b0172425e00a42c6be3a3dd65bc3492fdfe24259511ca9ca21267d"
 kind = "path"
-path = { entry = "feats-srd:5hFFM5TmhKYSQwtG", track = "prepare", preparation = "bonded_apparition", traditions = ["divine"], phase = "basic", linked = false }
+path = { entry = "feats-srd:5hFFM5TmhKYSQwtG", preparation = "bonded_apparition", phase = "basic", linked = false }
 at_provider_level = true
 
 ["feats-srd:NSyzjkDdQU2A75mX"] # Basic Bard Spellcasting
 kind = "path"
 source_hash = "e88c7699ffcc4286072ecf768588ac5f6c5ec7a75ef24b504597ef043b941ad4"
-path = { entry = "feats-srd:dIH771mt4PcVTyAs", track = "repertoire", traditions = ["occult"], phase = "basic", supplier = "feats-srd:NSyzjkDdQU2A75mX", linked = true }
+path = { entry = "feats-srd:dIH771mt4PcVTyAs", phase = "basic", supplier = "feats-srd:NSyzjkDdQU2A75mX", linked = true }
 at_provider_level = true
 
 ["feats-srd:gtHTr77BkK4CckEH"] # Basic Beast Gunner Spellcasting
 source_hash = "816d46dfd6f2da3252574f09c579bdadb3bbfcb075014e3187aca4eef6e428dc"
 kind = "path"
-path = { entry = "feats-srd:L1gD3VMD5X9JNJzE", track = "repertoire", traditions = ["arcane", "primal"], phase = "basic", supplier = "feats-srd:gtHTr77BkK4CckEH", linked = true }
+path = { entry = "feats-srd:L1gD3VMD5X9JNJzE", phase = "basic", supplier = "feats-srd:gtHTr77BkK4CckEH", linked = true }
 at_provider_level = true
 
 ["feats-srd:fVP8jX7yRUpyrcVO"] # Basic Cathartic Spellcasting
 source_hash = "62736849c620df1b7aa39bcdee7b25e3362bf49538b1caa5ed2cc4b3d2a5a5c6"
 kind = "path"
-path = { entry = "feats-srd:dkuY22d3yLUBcqhq", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "basic", supplier = "feats-srd:fVP8jX7yRUpyrcVO", linked = true }
+path = { entry = "feats-srd:dkuY22d3yLUBcqhq", phase = "basic", supplier = "feats-srd:fVP8jX7yRUpyrcVO", linked = true }
 at_provider_level = true
 
 ["feats-srd:gc24C5CyWgqn1Lbl"] # Basic Cleric Spellcasting
 source_hash = "960efedc7d961cd2b542807b66c726b685ef96a361d0aed7690f1f25dbb6f383"
 kind = "path"
-path = { entry = "feats-srd:smCDaPlpRDA47xjK", track = "prepare", preparation = "deity", traditions = ["divine"], phase = "basic", linked = true }
+path = { entry = "feats-srd:smCDaPlpRDA47xjK", preparation = "deity", phase = "basic", linked = true }
 at_provider_level = true
 
 ["feats-srd:PNG7e39mEhq1MorG"] # Basic Druid Spellcasting
 source_hash = "d24c71e2af91a372fc94c85a665733dd840cebc3f39a24babe911409d2dc2dd9"
 kind = "path"
-path = { entry = "feats-srd:vhw3n86TEs6laopA", track = "prepare", traditions = ["primal"], phase = "basic", linked = true }
+path = { entry = "feats-srd:vhw3n86TEs6laopA", phase = "basic", linked = true }
 at_provider_level = true
 
 ["feats-srd:5MG4dBTsFZVbHcX7"] # Basic Eldritch Archer Spellcasting
 source_hash = "4eaede1869432d8f48a9085f05121a3adf11ce5af60746591296eb3d6eeb51a1"
 kind = "path"
-path = { entry = "feats-srd:oyLkqhDGwGGj40ME", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "basic", supplier = "feats-srd:5MG4dBTsFZVbHcX7", linked = true }
+path = { entry = "feats-srd:oyLkqhDGwGGj40ME", phase = "basic", supplier = "feats-srd:5MG4dBTsFZVbHcX7", linked = true }
 at_provider_level = true
 
 ["feats-srd:Ps2uQGJbRhAVu2Zx"] # Basic Hedge Mage Spellcasting
 source_hash = "9d4814fcc90686441d59ab464ce34703c7a5207acc2312a7aa6b42442abc7087"
 kind = "path"
-path = { entry = "feats-srd:R8yrfP6GDYT7gb0z", track = "keepsake", traditions = ["arcane", "divine", "occult", "primal"], phase = "basic", supplier = "feats-srd:Ps2uQGJbRhAVu2Zx", rank_note = "Your selected skill determines the tradition. Keepsake additions use their own rank limit.", linked = true }
+path = { entry = "feats-srd:R8yrfP6GDYT7gb0z", phase = "basic", supplier = "feats-srd:Ps2uQGJbRhAVu2Zx", rank_note = "Your selected skill determines the tradition. Keepsake additions use their own rank limit.", linked = true }
 at_provider_level = true
 
 ["feats-srd:oIfCpkpH0Jb1mzj9"] # Basic Magus Spellcasting
 source_hash = "9caf55b6973c0819f2052091a01b3c8a3672930af52807d65fadf8513e57cef5"
 kind = "path"
-path = { entry = "feats-srd:TxKWgxor49xntDlU", track = "book", traditions = ["arcane"], phase = "basic", supplier = "feats-srd:oIfCpkpH0Jb1mzj9", rank_note = "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.", linked = true, lower = true }
+path = { entry = "feats-srd:TxKWgxor49xntDlU", phase = "basic", supplier = "feats-srd:oIfCpkpH0Jb1mzj9", rank_note = "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.", linked = true, lower = true }
 at_provider_level = true
 
 ["feats-srd:EwXyc7vjIDpIDtc2"] # Basic Necromancer Spellcasting
 source_hash = "22f444269f5de9e4acff70a9764567091395bd62660d0093a408f2edb407714b"
 kind = "path"
-path = { entry = "feats-srd:Tt6WVxyR4YjmvZLO", track = "dirge", traditions = ["occult"], phase = "basic", supplier = "feats-srd:EwXyc7vjIDpIDtc2", rank_note = "Add spells of the new rank or lower to your dirge.", linked = true, lower = true }
+path = { entry = "feats-srd:Tt6WVxyR4YjmvZLO", phase = "basic", supplier = "feats-srd:EwXyc7vjIDpIDtc2", rank_note = "Add spells of the new rank or lower to your dirge.", linked = true, lower = true }
 at_provider_level = true
 
 ["feats-srd:7ycF0fgSw1ovUPit"] # Basic Oracle Spellcasting
 source_hash = "394d8d547aa318577de2c88aaa00f6150d55179f24f6512d77b30454479bfb88"
 kind = "path"
-path = { entry = "feats-srd:OUNj8nXTHwGcEdlh", track = "repertoire", traditions = ["divine"], phase = "basic", supplier = "feats-srd:7ycF0fgSw1ovUPit", gifts = "mystery", rank_note = "Your mystery’s granted spells can qualify.", linked = true }
+path = { entry = "feats-srd:OUNj8nXTHwGcEdlh", phase = "basic", supplier = "feats-srd:7ycF0fgSw1ovUPit", gifts = "mystery", rank_note = "Your mystery’s granted spells can qualify.", linked = true }
 at_provider_level = true
 
 ["feats-srd:aUQg6y0Q1sbpreoZ"] # Basic Pactbreaker Spellcasting
 source_hash = "8c660c7483aa3d2f27a4429b7c316690cfe2e03fbd8d9319cde49bc79eddb7d4"
 kind = "path"
-path = { entry = "feats-srd:GChkYVGsDVimNB40", track = "book", traditions = ["divine"], phase = "basic", supplier = "feats-srd:aUQg6y0Q1sbpreoZ", rank_note = "Your contract folio functions as a spellbook.", linked = false }
+path = { entry = "feats-srd:GChkYVGsDVimNB40", phase = "basic", supplier = "feats-srd:aUQg6y0Q1sbpreoZ", rank_note = "Your contract folio functions as a spellbook.", linked = false }
 at_provider_level = true
 
 ["feats-srd:mWbIoWKDi1wANHDZ"] # Basic Prophet Spellcasting
 source_hash = "986c08324a03f857ca6f340ed74ee0feb464ce3e22b9a6f7ec06bc31b12e7361"
 kind = "path"
-path = { entry = "feats-srd:OGCb4N1RL0w6JkR8", track = "repertoire", traditions = ["occult"], phase = "basic", supplier = "feats-srd:mWbIoWKDi1wANHDZ", linked = true }
+path = { entry = "feats-srd:OGCb4N1RL0w6JkR8", phase = "basic", supplier = "feats-srd:mWbIoWKDi1wANHDZ", linked = true }
 at_provider_level = true
 
 ["feats-srd:ePKe13FzKWaQqLo6"] # Basic Psychic Spellcasting
 source_hash = "956362102636fb4b8bfedd224498ead2aba6e5543c8120b3f7f4c385a26c9377"
 kind = "path"
-path = { entry = "feats-srd:OW3W2vMARiojda7e", track = "repertoire", traditions = ["occult"], phase = "basic", supplier = "feats-srd:ePKe13FzKWaQqLo6", gifts = "conscious_mind", rank_note = "Only eligible conscious mind spells qualify in addition to common or learned occult spells.", linked = true }
+path = { entry = "feats-srd:OW3W2vMARiojda7e", phase = "basic", supplier = "feats-srd:ePKe13FzKWaQqLo6", gifts = "conscious_mind", rank_note = "Only eligible conscious mind spells qualify in addition to common or learned occult spells.", linked = true }
 at_provider_level = true
 
 ["feats-srd:6RjilN93bgy34y3H"] # Basic Red Mantis Magic
 source_hash = "ae5f38d8d0214fbc414c2f060e19a8ce5a76b1273097cb5f1329affd78d5b853"
 kind = "path"
-path = { entry = "feats-srd:UuPZ7drPBnSmI8Eo", track = "prepare", preparation = "red_mantis_school", traditions = ["divine"], phase = "basic", linked = false, daily_cantrips = { count = 2, pool = { kind = "common_or_access" } } }
+path = { entry = "feats-srd:UuPZ7drPBnSmI8Eo", preparation = "red_mantis_school", phase = "basic", linked = false, daily_cantrips = { count = 2, pool = { kind = "common_or_access" } } }
 effects = [
     { change = { kind = "focus_pool" }, text = "If a Red Mantis Assassin class feat gives you a focus pool, you can Refocus by praying to Achaekek or researching your assigned kill.", trigger = { kind = "recovery" }, amount = { kind = "permission" }, limit = { kind = "refocus" } },
 ]
@@ -9535,37 +9479,37 @@ at_provider_level = true
 ["feats-srd:vqSLlUdEvkAPJIQM"] # Basic Rivethun Spellcasting
 source_hash = "86fd3863d1c8facaf34f6213007f656588a9a00b16f81cb3533fbaa4a67e633e"
 kind = "path"
-path = { entry = "feats-srd:uiX2xS6vTBRBjxdA", track = "repertoire", traditions = ["divine"], phase = "basic", supplier = "feats-srd:vqSLlUdEvkAPJIQM", linked = true, learning = { kind = "common_or_learned_or_access" } }
+path = { entry = "feats-srd:uiX2xS6vTBRBjxdA", phase = "basic", supplier = "feats-srd:vqSLlUdEvkAPJIQM", linked = true, learning = { kind = "common_or_learned_or_access" } }
 at_provider_level = true
 
 ["feats-srd:AvfswILmh3BwNbyR"] # Basic Sorcerer Spellcasting
 source_hash = "4450413345b52632abd18e7d84ddc55eddb6a720a33b1c4084d84f82c820542c"
 kind = "path"
-path = { entry = "feats-srd:5UQagWB13Z8xR5Z6", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "basic", supplier = "feats-srd:AvfswILmh3BwNbyR", selector = "bloodline", rank_note = "Your bloodline determines the tradition and can supply additional choices.", linked = true }
+path = { entry = "feats-srd:5UQagWB13Z8xR5Z6", phase = "basic", supplier = "feats-srd:AvfswILmh3BwNbyR", rank_note = "Your bloodline determines the tradition and can supply additional choices.", linked = true }
 at_provider_level = true
 
 ["feats-srd:B5f7eCAC3ZEmlR9h"] # Basic Spellcasting
 source_hash = "a8d111a674b9c3a57dcb8bf0b2863eff9d0592f48467866bf2f9e2ff63076c47"
 kind = "path"
-path = { entry = "feats-srd:I2DGiMcof703Cnjc", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "basic", supplier = "feats-srd:B5f7eCAC3ZEmlR9h", rank_note = "Use the tradition matching your pervasive magic trait.", linked = true }
+path = { entry = "feats-srd:I2DGiMcof703Cnjc", phase = "basic", supplier = "feats-srd:B5f7eCAC3ZEmlR9h", rank_note = "Use the tradition matching your pervasive magic trait.", linked = true }
 at_provider_level = true
 
 ["feats-srd:YY7wmYQ9ccAO8fut"] # Basic Summoner Spellcasting
 source_hash = "08c0abe18f3319dbc8d0810cf08c29ae7f26fb9d0421d6e89646be1749a13976"
 kind = "path"
-path = { entry = "feats-srd:SwzPqEsLzZpNufvm", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "basic", supplier = "feats-srd:YY7wmYQ9ccAO8fut", initial_ability = "feats-srd:FWQSyjjYg8h0KpHq", selector = "eidolon", rank_note = "The linked ordinary schedule differs from the bounded spellcasting page. Use your eidolon’s tradition.", cantrip_note = "Use your eidolon’s tradition.", linked = true, cantrips = 2 }
+path = { entry = "feats-srd:SwzPqEsLzZpNufvm", phase = "basic", supplier = "feats-srd:YY7wmYQ9ccAO8fut", initial_ability = "feats-srd:FWQSyjjYg8h0KpHq", rank_note = "The linked ordinary schedule differs from the bounded spellcasting page. Use your eidolon’s tradition.", cantrip_note = "Use your eidolon’s tradition.", linked = true, cantrips = 2 }
 at_provider_level = true
 
 ["feats-srd:nU5Pow4HMzoDHa8Z"] # Basic Witch Spellcasting
 source_hash = "261c41d49959dbbc4389dfd91c157effcd680b9f8da33fe3c8e559fd3af32c7f"
 kind = "path"
-path = { entry = "feats-srd:y0vdu6DGhKKElmE6", track = "familiar", traditions = ["arcane", "divine", "occult", "primal"], phase = "basic", supplier = "feats-srd:nU5Pow4HMzoDHa8Z", selector = "patron", rank_note = "Your patron determines the tradition. Your familiar learns these spells.", linked = true }
+path = { entry = "feats-srd:y0vdu6DGhKKElmE6", phase = "basic", supplier = "feats-srd:nU5Pow4HMzoDHa8Z", rank_note = "Your patron determines the tradition. Your familiar learns these spells.", linked = true }
 at_provider_level = true
 
 ["feats-srd:SHUfHzElHZPXJFiP"] # Basic Wizard Spellcasting
 kind = "path"
 source_hash = "4109283b26a99d482313e49939acf2212ce0827cc4bdf811cfc2b4dbadbdea19"
-path = { entry = "feats-srd:oQ6EZRFXbHWCx08C", track = "book", traditions = ["arcane"], phase = "basic", supplier = "feats-srd:SHUfHzElHZPXJFiP", linked = true }
+path = { entry = "feats-srd:oQ6EZRFXbHWCx08C", phase = "basic", supplier = "feats-srd:SHUfHzElHZPXJFiP", linked = true }
 at_provider_level = true
 
 ["feats-srd:L1gD3VMD5X9JNJzE"] # Beast Gunner Dedication
@@ -9577,7 +9521,7 @@ at_provider_level = true
 ["feats-srd:UfuYHdozZD586RWd"] # Bloodline Breadth
 source_hash = "fdf6675d98cd8bb054d5030b11a4391fd0a42156fdc19d1e52a4f5547892a59b"
 kind = "path"
-path = { entry = "feats-srd:5UQagWB13Z8xR5Z6", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "breadth", supplier = "feats-srd:AvfswILmh3BwNbyR", selector = "bloodline" }
+path = { entry = "feats-srd:5UQagWB13Z8xR5Z6", phase = "breadth", supplier = "feats-srd:AvfswILmh3BwNbyR" }
 at_provider_level = true
 
 ["feats-srd:EcyPTxSwtdqrOtxY"] # Bloodrager Dedication
@@ -9607,7 +9551,7 @@ at_provider_level = true
 ["feats-srd:XRIWWrXfghsQce4S"] # Divine Breadth
 source_hash = "d6c2c754249c3ff648eaafa41d4e1eac6ef2b3f7742a3eb98c7397092f0ccf44"
 kind = "path"
-path = { entry = "feats-srd:smCDaPlpRDA47xjK", track = "prepare", traditions = ["divine"], phase = "breadth" }
+path = { entry = "feats-srd:smCDaPlpRDA47xjK", phase = "breadth" }
 at_provider_level = true
 
 ["feats-srd:vhw3n86TEs6laopA"] # Druid Dedication
@@ -9625,139 +9569,139 @@ at_provider_level = true
 ["feats-srd:UrFeYPLjbWNYMpYA"] # Expert Animist Spellcasting
 source_hash = "cb35927c8ed277bc9ec486c7b4bf7a9295015a28cbe1b8acecf4fe67f222eb1b"
 kind = "path"
-path = { entry = "feats-srd:5hFFM5TmhKYSQwtG", track = "prepare", traditions = ["divine"], phase = "expert", linked = false }
+path = { entry = "feats-srd:5hFFM5TmhKYSQwtG", phase = "expert", linked = false }
 at_provider_level = true
 
 ["feats-srd:0RB3f3J7gOEv3fni"] # Expert Bard Spellcasting
 kind = "path"
 source_hash = "10753adec833e1dfc1712c0ce8dfba8cc9ebb8326ee504b5c82661852a2e103c"
-path = { entry = "feats-srd:dIH771mt4PcVTyAs", track = "repertoire", traditions = ["occult"], phase = "expert", supplier = "feats-srd:NSyzjkDdQU2A75mX", linked = true }
+path = { entry = "feats-srd:dIH771mt4PcVTyAs", phase = "expert", supplier = "feats-srd:NSyzjkDdQU2A75mX", linked = true }
 at_provider_level = true
 
 ["feats-srd:lx8Wt813qavwLISv"] # Expert Beast Gunner Spellcasting
 source_hash = "c1fbd5cc12404cd55c8f3f947e64e162136f9283402a72f44211343d4ac02294"
 kind = "path"
-path = { entry = "feats-srd:L1gD3VMD5X9JNJzE", track = "repertoire", traditions = ["arcane", "primal"], phase = "expert", supplier = "feats-srd:gtHTr77BkK4CckEH", linked = true }
+path = { entry = "feats-srd:L1gD3VMD5X9JNJzE", phase = "expert", supplier = "feats-srd:gtHTr77BkK4CckEH", linked = true }
 at_provider_level = true
 
 ["feats-srd:IZFw3Do0kBdgwZX0"] # Expert Cathartic Spellcasting
 source_hash = "c8994c57a87b04d2d82469e11684a390c788ed1bdff87ea89c70ba04e4d8c6bf"
 kind = "path"
-path = { entry = "feats-srd:dkuY22d3yLUBcqhq", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "expert", supplier = "feats-srd:fVP8jX7yRUpyrcVO", linked = true }
+path = { entry = "feats-srd:dkuY22d3yLUBcqhq", phase = "expert", supplier = "feats-srd:fVP8jX7yRUpyrcVO", linked = true }
 at_provider_level = true
 
 ["feats-srd:PLTOCEAvqBS05pZu"] # Expert Cleric Spellcasting
 source_hash = "ea6631c0ccf10f685ee3e49388f2ee158013a12a429908cc63a4295928423d3c"
 kind = "path"
-path = { entry = "feats-srd:smCDaPlpRDA47xjK", track = "prepare", traditions = ["divine"], phase = "expert", linked = true }
+path = { entry = "feats-srd:smCDaPlpRDA47xjK", phase = "expert", linked = true }
 at_provider_level = true
 
 ["feats-srd:saEwTvJuiemEIfLm"] # Expert Druid Spellcasting
 source_hash = "7b183b244857ddecba186290af7825940e83f3b24a48cefa3f1ad0b661b246cd"
 kind = "path"
-path = { entry = "feats-srd:vhw3n86TEs6laopA", track = "prepare", traditions = ["primal"], phase = "expert", linked = true }
+path = { entry = "feats-srd:vhw3n86TEs6laopA", phase = "expert", linked = true }
 at_provider_level = true
 
 ["feats-srd:eoEYZJNdmvA5GfyK"] # Expert Eldritch Archer Spellcasting
 source_hash = "66edef375fa6e6217bead4515321883fe815ac69c57ebd162d13b9841253055b"
 kind = "path"
-path = { entry = "feats-srd:oyLkqhDGwGGj40ME", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "expert", supplier = "feats-srd:5MG4dBTsFZVbHcX7", linked = true }
+path = { entry = "feats-srd:oyLkqhDGwGGj40ME", phase = "expert", supplier = "feats-srd:5MG4dBTsFZVbHcX7", linked = true }
 at_provider_level = true
 
 ["feats-srd:kICMuqy8BckRyN6p"] # Expert Hedge Mage Spellcasting
 source_hash = "3760482ccd3ba28e96cfadcbace1b980c0d3f5487ce11102dd65b4216fec95a4"
 kind = "path"
-path = { entry = "feats-srd:R8yrfP6GDYT7gb0z", track = "keepsake", traditions = ["arcane", "divine", "occult", "primal"], phase = "expert", supplier = "feats-srd:Ps2uQGJbRhAVu2Zx", linked = true }
+path = { entry = "feats-srd:R8yrfP6GDYT7gb0z", phase = "expert", supplier = "feats-srd:Ps2uQGJbRhAVu2Zx", linked = true }
 at_provider_level = true
 
 ["feats-srd:JmHHdGC1p53BBedu"] # Expert Magus Spellcasting
 source_hash = "36d0b350f821899c1e8d1105a24b6058f9fe3f336fe5a7401153d61d1544c263"
 kind = "path"
-path = { entry = "feats-srd:TxKWgxor49xntDlU", track = "book", traditions = ["arcane"], phase = "expert", supplier = "feats-srd:oIfCpkpH0Jb1mzj9", linked = true, lower = true }
+path = { entry = "feats-srd:TxKWgxor49xntDlU", phase = "expert", supplier = "feats-srd:oIfCpkpH0Jb1mzj9", linked = true, lower = true }
 at_provider_level = true
 
 ["feats-srd:GoFebeHcKrYfLhRj"] # Expert Necromancer Spellcasting
 source_hash = "dc1bac3e6fd706e7108cba3f622d29b24a066fee0849867481e646860583d427"
 kind = "path"
-path = { entry = "feats-srd:Tt6WVxyR4YjmvZLO", track = "dirge", traditions = ["occult"], phase = "expert", supplier = "feats-srd:EwXyc7vjIDpIDtc2", linked = true, lower = true }
+path = { entry = "feats-srd:Tt6WVxyR4YjmvZLO", phase = "expert", supplier = "feats-srd:EwXyc7vjIDpIDtc2", linked = true, lower = true }
 at_provider_level = true
 
 ["feats-srd:FtO8DjjMLBtWiRhZ"] # Expert Oracle Spellcasting
 source_hash = "dd6afa8ec076087eac0f5abeb8969a12f3aded97fb5fe94035277819ac29c7d0"
 kind = "path"
-path = { entry = "feats-srd:OUNj8nXTHwGcEdlh", track = "repertoire", traditions = ["divine"], phase = "expert", supplier = "feats-srd:7ycF0fgSw1ovUPit", linked = true }
+path = { entry = "feats-srd:OUNj8nXTHwGcEdlh", phase = "expert", supplier = "feats-srd:7ycF0fgSw1ovUPit", linked = true }
 at_provider_level = true
 
 ["feats-srd:eshvpnN9gTXXqwRd"] # Expert Pactbreaker Spellcasting
 source_hash = "89e6a216133b8f1cad1592c66fd5820ede00be65909a94d791caced17b7ac340"
 kind = "path"
-path = { entry = "feats-srd:GChkYVGsDVimNB40", track = "book", traditions = ["divine"], phase = "expert", supplier = "feats-srd:aUQg6y0Q1sbpreoZ", linked = false }
+path = { entry = "feats-srd:GChkYVGsDVimNB40", phase = "expert", supplier = "feats-srd:aUQg6y0Q1sbpreoZ", linked = false }
 at_provider_level = true
 
 ["feats-srd:X2JzoRXHhhz5o4P4"] # Expert Prophet Spellcasting
 source_hash = "d00898a8fb0b90a4dada363d48067f04cc5f67a867536c2503d1ce2186636b86"
 kind = "path"
-path = { entry = "feats-srd:OGCb4N1RL0w6JkR8", track = "repertoire", traditions = ["occult"], phase = "expert", supplier = "feats-srd:mWbIoWKDi1wANHDZ", linked = true }
+path = { entry = "feats-srd:OGCb4N1RL0w6JkR8", phase = "expert", supplier = "feats-srd:mWbIoWKDi1wANHDZ", linked = true }
 at_provider_level = true
 
 ["feats-srd:RJmnFuaGLXfhX3It"] # Expert Psychic Spellcasting
 source_hash = "16aeba9fb2c5f7c1e9d07ef2954e891d4a9982fe062efa00b7de26e636d5186c"
 kind = "path"
-path = { entry = "feats-srd:OW3W2vMARiojda7e", track = "repertoire", traditions = ["occult"], phase = "expert", supplier = "feats-srd:ePKe13FzKWaQqLo6", linked = true }
+path = { entry = "feats-srd:OW3W2vMARiojda7e", phase = "expert", supplier = "feats-srd:ePKe13FzKWaQqLo6", linked = true }
 at_provider_level = true
 
 ["feats-srd:bzKBUK6CH8tuLCfo"] # Expert Red Mantis Magic
 source_hash = "2f69c11e456042c124421e834f20b9bbd0c6d08a256b12286789c2ef26ce82e3"
 kind = "path"
-path = { entry = "feats-srd:UuPZ7drPBnSmI8Eo", track = "prepare", traditions = ["divine"], phase = "expert", linked = false }
+path = { entry = "feats-srd:UuPZ7drPBnSmI8Eo", phase = "expert", linked = false }
 at_provider_level = true
 
 ["feats-srd:Px476getOIltCeg7"] # Expert Rivethun Spellcasting
 source_hash = "543f5099559457a4e4e5a1ab1934147da4daefb9a80692b251e1eaa559a76cb7"
 kind = "path"
-path = { entry = "feats-srd:uiX2xS6vTBRBjxdA", track = "repertoire", traditions = ["divine"], phase = "expert", supplier = "feats-srd:vqSLlUdEvkAPJIQM", linked = true }
+path = { entry = "feats-srd:uiX2xS6vTBRBjxdA", phase = "expert", supplier = "feats-srd:vqSLlUdEvkAPJIQM", linked = true }
 at_provider_level = true
 
 ["feats-srd:llDw5DqnB4LbIUCV"] # Expert Snowcasting
 source_hash = "b041188e9b3aa14a9bd6210d9a6c54e2941ee65e6c925a7c30b4e2e7e359b3ab"
 kind = "path"
-path = { entry = "feats-srd:j2XKVhDuhdcI15kD", track = "repertoire", traditions = ["arcane"], phase = "expert", supplier = "feats-srd:81pD03pQup9sPzXv", linked = true, cold = true }
+path = { entry = "feats-srd:j2XKVhDuhdcI15kD", phase = "expert", supplier = "feats-srd:81pD03pQup9sPzXv", linked = true }
 at_provider_level = true
 
 ["feats-srd:1k5PZAYth8u4Fqyr"] # Expert Sorcerer Spellcasting
 source_hash = "705d58703c308c651aff5ea85a60d244a3b3287f4312aa0b543a1e6538fca69c"
 kind = "path"
-path = { entry = "feats-srd:5UQagWB13Z8xR5Z6", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "expert", supplier = "feats-srd:AvfswILmh3BwNbyR", selector = "bloodline", linked = true }
+path = { entry = "feats-srd:5UQagWB13Z8xR5Z6", phase = "expert", supplier = "feats-srd:AvfswILmh3BwNbyR", linked = true }
 at_provider_level = true
 
 ["feats-srd:2UogDoEJ2M2tQFxn"] # Expert Spellcasting
 source_hash = "dc1b8845a09043e9fcaf03eb0bc1d0d2528005d31a303a18789d08967dd38269"
 kind = "path"
-path = { entry = "feats-srd:I2DGiMcof703Cnjc", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "expert", supplier = "feats-srd:B5f7eCAC3ZEmlR9h", linked = true }
+path = { entry = "feats-srd:I2DGiMcof703Cnjc", phase = "expert", supplier = "feats-srd:B5f7eCAC3ZEmlR9h", linked = true }
 at_provider_level = true
 
 ["feats-srd:s6y6JzPW2K8k4m8k"] # Expert Summoner Spellcasting
 source_hash = "c1fec281ecdd9816f80acd76ffa84270d306e6c48b63a9373226647eb48423c6"
 kind = "path"
-path = { entry = "feats-srd:SwzPqEsLzZpNufvm", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "expert", supplier = "feats-srd:YY7wmYQ9ccAO8fut", selector = "eidolon", linked = true }
+path = { entry = "feats-srd:SwzPqEsLzZpNufvm", phase = "expert", supplier = "feats-srd:YY7wmYQ9ccAO8fut", linked = true }
 at_provider_level = true
 
 ["feats-srd:x7vMKBSrxXmfs5C2"] # Expert Witch Spellcasting
 source_hash = "5d577ec9891814f8faa5887981eeafe05496bfa203f3e717af99e8c256f459a7"
 kind = "path"
-path = { entry = "feats-srd:y0vdu6DGhKKElmE6", track = "familiar", traditions = ["arcane", "divine", "occult", "primal"], phase = "expert", supplier = "feats-srd:nU5Pow4HMzoDHa8Z", selector = "patron", linked = true }
+path = { entry = "feats-srd:y0vdu6DGhKKElmE6", phase = "expert", supplier = "feats-srd:nU5Pow4HMzoDHa8Z", linked = true }
 at_provider_level = true
 
 ["feats-srd:hpCBELEKGA4ynYv4"] # Expert Wizard Spellcasting
 kind = "path"
 source_hash = "213b890603dc5c3b87f9d54bf7119e84ed2fb6de45993728a9350ec0c667ebe3"
-path = { entry = "feats-srd:oQ6EZRFXbHWCx08C", track = "book", traditions = ["arcane"], phase = "expert", supplier = "feats-srd:SHUfHzElHZPXJFiP", linked = true }
+path = { entry = "feats-srd:oQ6EZRFXbHWCx08C", phase = "expert", supplier = "feats-srd:SHUfHzElHZPXJFiP", linked = true }
 at_provider_level = true
 
 ["feats-srd:Iqlv8dQHGweSNW7V"] # Exultant Blood Magic
 source_hash = "6af8bdca450731c0b2101253f5654657417aed8411f65726e599e9b822a46f14"
 kind = "path"
-path = { entry = "feats-srd:EcyPTxSwtdqrOtxY", track = "repertoire", traditions = ["arcane", "divine"], phase = "master", supplier = "feats-srd:QRqs9NIWeh0ONRSP", linked = true, extra_slots = true }
+path = { entry = "feats-srd:EcyPTxSwtdqrOtxY", phase = "master", supplier = "feats-srd:QRqs9NIWeh0ONRSP", linked = true, extra_slots = true }
 at_provider_level = true
 
 ["feats-srd:j2XKVhDuhdcI15kD"] # First Frost
@@ -9771,7 +9715,7 @@ role = { kind = "fixed_cantrip" }
 ["feats-srd:YMrcnO2l3mA71ohM"] # Frozen Breadth
 source_hash = "f7f7c95d653f6a873b4cbfd52fb063e7279dfdc42ad632a96f5e46418afc268f"
 kind = "path"
-path = { entry = "feats-srd:j2XKVhDuhdcI15kD", track = "repertoire", traditions = ["arcane"], phase = "breadth", supplier = "feats-srd:81pD03pQup9sPzXv", cold = true }
+path = { entry = "feats-srd:j2XKVhDuhdcI15kD", phase = "breadth", supplier = "feats-srd:81pD03pQup9sPzXv" }
 at_provider_level = true
 
 ["feats-srd:R8yrfP6GDYT7gb0z"] # Hedge Mage Dedication
@@ -9795,139 +9739,139 @@ at_provider_level = true
 ["feats-srd:WXEOriht1LBz55R0"] # Master Animist Spellcasting
 source_hash = "24fd4fb8d28bf7636c3d67c214e5ff7eb3151322b1b0af7fdcd842d5339f536a"
 kind = "path"
-path = { entry = "feats-srd:5hFFM5TmhKYSQwtG", track = "prepare", traditions = ["divine"], phase = "master", linked = false }
+path = { entry = "feats-srd:5hFFM5TmhKYSQwtG", phase = "master", linked = false }
 at_provider_level = true
 
 ["feats-srd:eJNzP21lFPV3zWkm"] # Master Bard Spellcasting
 kind = "path"
 source_hash = "8e21e5697aae81baf80fc94bf08335b0f5cd66599c48e7347b805ec5a16e352f"
-path = { entry = "feats-srd:dIH771mt4PcVTyAs", track = "repertoire", traditions = ["occult"], phase = "master", supplier = "feats-srd:NSyzjkDdQU2A75mX", linked = true }
+path = { entry = "feats-srd:dIH771mt4PcVTyAs", phase = "master", supplier = "feats-srd:NSyzjkDdQU2A75mX", linked = true }
 at_provider_level = true
 
 ["feats-srd:6qNRVKwbnX381jVj"] # Master Beast Gunner Spellcasting
 source_hash = "97a565384d8c2854251883acc05cc59f9e4406f5136113c3d578b69e9cff7913"
 kind = "path"
-path = { entry = "feats-srd:L1gD3VMD5X9JNJzE", track = "repertoire", traditions = ["arcane", "primal"], phase = "master", supplier = "feats-srd:gtHTr77BkK4CckEH", linked = true }
+path = { entry = "feats-srd:L1gD3VMD5X9JNJzE", phase = "master", supplier = "feats-srd:gtHTr77BkK4CckEH", linked = true }
 at_provider_level = true
 
 ["feats-srd:5NWZct5OvSiVvMn8"] # Master Cathartic Spellcasting
 source_hash = "4f62b23b37e5c39c78300d73080961ea65e13e73f956656257ce26c231dd8b7c"
 kind = "path"
-path = { entry = "feats-srd:dkuY22d3yLUBcqhq", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "master", supplier = "feats-srd:fVP8jX7yRUpyrcVO", linked = true }
+path = { entry = "feats-srd:dkuY22d3yLUBcqhq", phase = "master", supplier = "feats-srd:fVP8jX7yRUpyrcVO", linked = true }
 at_provider_level = true
 
 ["feats-srd:bc6tcXSzakyCbQsS"] # Master Cleric Spellcasting
 source_hash = "56423f7c1057a017ba9c173abb17a5a25ecc07ef3b2be61ee2ebb179b2b4ad4a"
 kind = "path"
-path = { entry = "feats-srd:smCDaPlpRDA47xjK", track = "prepare", traditions = ["divine"], phase = "master", linked = true }
+path = { entry = "feats-srd:smCDaPlpRDA47xjK", phase = "master", linked = true }
 at_provider_level = true
 
 ["feats-srd:218WeRqUqdnguRdS"] # Master Druid Spellcasting
 source_hash = "971cf46496564ca1423bcaa162f1787e9fdb9d5017661965837ea09ee74f5e2c"
 kind = "path"
-path = { entry = "feats-srd:vhw3n86TEs6laopA", track = "prepare", traditions = ["primal"], phase = "master", linked = true }
+path = { entry = "feats-srd:vhw3n86TEs6laopA", phase = "master", linked = true }
 at_provider_level = true
 
 ["feats-srd:6kz7FPdxDrsPiNti"] # Master Eldritch Archer Spellcasting
 source_hash = "d52f565243b90cbfd719d559497b66b9272e70a68fb277eb7ab30e94b3e63223"
 kind = "path"
-path = { entry = "feats-srd:oyLkqhDGwGGj40ME", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "master", supplier = "feats-srd:5MG4dBTsFZVbHcX7", linked = true }
+path = { entry = "feats-srd:oyLkqhDGwGGj40ME", phase = "master", supplier = "feats-srd:5MG4dBTsFZVbHcX7", linked = true }
 at_provider_level = true
 
 ["feats-srd:kaQToQHbAXuQOnlO"] # Master Hedge Mage Spellcasting
 source_hash = "9f963566fe99bcdb9f67c522fbb12296739f7cc7d0fe6eacc9a951e8316797d7"
 kind = "path"
-path = { entry = "feats-srd:R8yrfP6GDYT7gb0z", track = "keepsake", traditions = ["arcane", "divine", "occult", "primal"], phase = "master", supplier = "feats-srd:Ps2uQGJbRhAVu2Zx", linked = true }
+path = { entry = "feats-srd:R8yrfP6GDYT7gb0z", phase = "master", supplier = "feats-srd:Ps2uQGJbRhAVu2Zx", linked = true }
 at_provider_level = true
 
 ["feats-srd:AJRWIcBGCIxXG0RS"] # Master Magus Spellcasting
 source_hash = "d8ca41ac226a80727a3254cae9cedb1bb7676c99f3d22fd64fd3331416da7b5a"
 kind = "path"
-path = { entry = "feats-srd:TxKWgxor49xntDlU", track = "book", traditions = ["arcane"], phase = "master", supplier = "feats-srd:oIfCpkpH0Jb1mzj9", linked = true, lower = true }
+path = { entry = "feats-srd:TxKWgxor49xntDlU", phase = "master", supplier = "feats-srd:oIfCpkpH0Jb1mzj9", linked = true, lower = true }
 at_provider_level = true
 
 ["feats-srd:10W1pS3GeyBkie1o"] # Master Necromancer Spellcasting
 source_hash = "fd97055130f221edae12bb2f8b5c50ca7c5364eb38c7130fb08aa8e92f024065"
 kind = "path"
-path = { entry = "feats-srd:Tt6WVxyR4YjmvZLO", track = "dirge", traditions = ["occult"], phase = "master", supplier = "feats-srd:EwXyc7vjIDpIDtc2", linked = true, lower = true }
+path = { entry = "feats-srd:Tt6WVxyR4YjmvZLO", phase = "master", supplier = "feats-srd:EwXyc7vjIDpIDtc2", linked = true, lower = true }
 at_provider_level = true
 
 ["feats-srd:ZkGhDEpqe7fzJuSr"] # Master Oracle Spellcasting
 source_hash = "163e74d42a57553182a388607ecefa51fd2ced0148445a484e75bb686c66375b"
 kind = "path"
-path = { entry = "feats-srd:OUNj8nXTHwGcEdlh", track = "repertoire", traditions = ["divine"], phase = "master", supplier = "feats-srd:7ycF0fgSw1ovUPit", linked = true }
+path = { entry = "feats-srd:OUNj8nXTHwGcEdlh", phase = "master", supplier = "feats-srd:7ycF0fgSw1ovUPit", linked = true }
 at_provider_level = true
 
 ["feats-srd:QxsVOQ9lD2hMaVFu"] # Master Pactbreaker Spellcasting
 source_hash = "ee77410f93f40b75cdeda073c33971c14c32132118aca0e3a171de2f95535bb8"
 kind = "path"
-path = { entry = "feats-srd:GChkYVGsDVimNB40", track = "book", traditions = ["divine"], phase = "master", supplier = "feats-srd:aUQg6y0Q1sbpreoZ", linked = false }
+path = { entry = "feats-srd:GChkYVGsDVimNB40", phase = "master", supplier = "feats-srd:aUQg6y0Q1sbpreoZ", linked = false }
 at_provider_level = true
 
 ["feats-srd:zQazwiELy8Vhb1tS"] # Master Prophet Spellcasting
 source_hash = "13b5f946dc289bf394860c77a12df397d3a068d92106302d57157b8d28277428"
 kind = "path"
-path = { entry = "feats-srd:OGCb4N1RL0w6JkR8", track = "repertoire", traditions = ["occult"], phase = "master", supplier = "feats-srd:mWbIoWKDi1wANHDZ", linked = true }
+path = { entry = "feats-srd:OGCb4N1RL0w6JkR8", phase = "master", supplier = "feats-srd:mWbIoWKDi1wANHDZ", linked = true }
 at_provider_level = true
 
 ["feats-srd:PzbfpOQXOjpUWKkL"] # Master Psychic Spellcasting
 source_hash = "004adc38b8f6ed3e4a36fdb9c93450169387583e2672618a83a1ee3ae9a7e11c"
 kind = "path"
-path = { entry = "feats-srd:OW3W2vMARiojda7e", track = "repertoire", traditions = ["occult"], phase = "master", supplier = "feats-srd:ePKe13FzKWaQqLo6", linked = true }
+path = { entry = "feats-srd:OW3W2vMARiojda7e", phase = "master", supplier = "feats-srd:ePKe13FzKWaQqLo6", linked = true }
 at_provider_level = true
 
 ["feats-srd:4jl3w1ojlsnYVNZs"] # Master Red Mantis Magic
 source_hash = "1c570378ae79d905e279aad63edb2d065b8c63fa9553a6dcf0ce2bb54f5b0b60"
 kind = "path"
-path = { entry = "feats-srd:UuPZ7drPBnSmI8Eo", track = "prepare", traditions = ["divine"], phase = "master", linked = false }
+path = { entry = "feats-srd:UuPZ7drPBnSmI8Eo", phase = "master", linked = false }
 at_provider_level = true
 
 ["feats-srd:WqAgDITfHmh1uGSm"] # Master Rivethun Spellcasting
 source_hash = "fddd3994051a1cf46a505a195cd3c05ed34caf226ca22f8d2257af9d004c0878"
 kind = "path"
-path = { entry = "feats-srd:uiX2xS6vTBRBjxdA", track = "repertoire", traditions = ["divine"], phase = "master", supplier = "feats-srd:vqSLlUdEvkAPJIQM", linked = true }
+path = { entry = "feats-srd:uiX2xS6vTBRBjxdA", phase = "master", supplier = "feats-srd:vqSLlUdEvkAPJIQM", linked = true }
 at_provider_level = true
 
 ["feats-srd:syxJQ48bxE8NY91a"] # Master Snowcasting
 source_hash = "b393f79db93e9b101eb9294477b216e0b75696dd6d2eeb9cb3aa8996b64e1119"
 kind = "path"
-path = { entry = "feats-srd:j2XKVhDuhdcI15kD", track = "repertoire", traditions = ["arcane"], phase = "master", supplier = "feats-srd:81pD03pQup9sPzXv", linked = true, cold = true }
+path = { entry = "feats-srd:j2XKVhDuhdcI15kD", phase = "master", supplier = "feats-srd:81pD03pQup9sPzXv", linked = true }
 at_provider_level = true
 
 ["feats-srd:phD0PbElkEeldZ2U"] # Master Sorcerer Spellcasting
 source_hash = "abaa90b8b5a4a0142a9fc97afac7f1a0f8f068b5d859866e04255005e52c98b7"
 kind = "path"
-path = { entry = "feats-srd:5UQagWB13Z8xR5Z6", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "master", supplier = "feats-srd:AvfswILmh3BwNbyR", selector = "bloodline", linked = true }
+path = { entry = "feats-srd:5UQagWB13Z8xR5Z6", phase = "master", supplier = "feats-srd:AvfswILmh3BwNbyR", linked = true }
 at_provider_level = true
 
 ["feats-srd:NAgaDfwUSjPAon4o"] # Master Spellcasting
 source_hash = "9dff351e8870daa4f499a20a5edd32eb87bd69c666480e0c18cc8ca49e6c7414"
 kind = "path"
-path = { entry = "feats-srd:I2DGiMcof703Cnjc", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "master", supplier = "feats-srd:B5f7eCAC3ZEmlR9h", linked = true }
+path = { entry = "feats-srd:I2DGiMcof703Cnjc", phase = "master", supplier = "feats-srd:B5f7eCAC3ZEmlR9h", linked = true }
 at_provider_level = true
 
 ["feats-srd:kPsJIz19viZy8YjO"] # Master Summoner Spellcasting
 source_hash = "4612483c94af6a4631ebd35b7947c0e14998df6c33c8a7ab45afaadd23e40fb8"
 kind = "path"
-path = { entry = "feats-srd:SwzPqEsLzZpNufvm", track = "repertoire", traditions = ["arcane", "divine", "occult", "primal"], phase = "master", supplier = "feats-srd:YY7wmYQ9ccAO8fut", selector = "eidolon", linked = true }
+path = { entry = "feats-srd:SwzPqEsLzZpNufvm", phase = "master", supplier = "feats-srd:YY7wmYQ9ccAO8fut", linked = true }
 at_provider_level = true
 
 ["feats-srd:i7ibUqJCl1GXRFEa"] # Master Witch Spellcasting
 source_hash = "bebbf95f6fcad89079ef017815f5f39c6195c83a2313451bcf783a4cac434755"
 kind = "path"
-path = { entry = "feats-srd:y0vdu6DGhKKElmE6", track = "familiar", traditions = ["arcane", "divine", "occult", "primal"], phase = "master", supplier = "feats-srd:nU5Pow4HMzoDHa8Z", selector = "patron", linked = true }
+path = { entry = "feats-srd:y0vdu6DGhKKElmE6", phase = "master", supplier = "feats-srd:nU5Pow4HMzoDHa8Z", linked = true }
 at_provider_level = true
 
 ["feats-srd:PMckhnGYMyiwUNiL"] # Master Wizard Spellcasting
 kind = "path"
 source_hash = "ee04a290b3a07922a98cad3608f9e18610372f294cce953e567b17a26bcf9b08"
-path = { entry = "feats-srd:oQ6EZRFXbHWCx08C", track = "book", traditions = ["arcane"], phase = "master", supplier = "feats-srd:SHUfHzElHZPXJFiP", linked = true }
+path = { entry = "feats-srd:oQ6EZRFXbHWCx08C", phase = "master", supplier = "feats-srd:SHUfHzElHZPXJFiP", linked = true }
 at_provider_level = true
 
 ["feats-srd:y4Cws9vZj3Bf9uqH"] # Mysterious Breadth
 source_hash = "95b727f8f215d2ecd48eb00beed59ff03726303b5465d523d8ff0a4e23c41dec"
 kind = "path"
-path = { entry = "feats-srd:OUNj8nXTHwGcEdlh", track = "repertoire", traditions = ["divine"], phase = "breadth", supplier = "feats-srd:7ycF0fgSw1ovUPit" }
+path = { entry = "feats-srd:OUNj8nXTHwGcEdlh", phase = "breadth", supplier = "feats-srd:7ycF0fgSw1ovUPit" }
 at_provider_level = true
 
 ["feats-srd:Tt6WVxyR4YjmvZLO"] # Necromancer Dedication
@@ -9939,7 +9883,7 @@ at_provider_level = true
 ["feats-srd:Yvxr1Q2TslWiKqqi"] # Occult Breadth
 source_hash = "4a300d905999ca5d491a9fd1516ae5dc94a4f8d7a5df3599353f38ba58fd90e9"
 kind = "path"
-path = { entry = "feats-srd:dIH771mt4PcVTyAs", track = "repertoire", traditions = ["occult"], phase = "breadth" }
+path = { entry = "feats-srd:dIH771mt4PcVTyAs", phase = "breadth" }
 at_provider_level = true
 
 ["feats-srd:OUNj8nXTHwGcEdlh"] # Oracle Dedication
@@ -9951,19 +9895,19 @@ at_provider_level = true
 ["feats-srd:Wz0LLKjEi8GfKloV"] # Patron's Breadth
 source_hash = "6924ad5fdcbd820f5feb01d8bcbc275ced1e4e89e14669c7f7843dddcafb6635"
 kind = "path"
-path = { entry = "feats-srd:y0vdu6DGhKKElmE6", track = "familiar", traditions = ["arcane", "divine", "occult", "primal"], phase = "breadth", supplier = "feats-srd:nU5Pow4HMzoDHa8Z", selector = "patron" }
+path = { entry = "feats-srd:y0vdu6DGhKKElmE6", phase = "breadth", supplier = "feats-srd:nU5Pow4HMzoDHa8Z" }
 at_provider_level = true
 
 ["feats-srd:niKCBA11zzgGT1PU"] # Primal Breadth
 source_hash = "9752478c527bac41774fa23f13cae0877b0f32de790f94ada1ecfc8d891017dc"
 kind = "path"
-path = { entry = "feats-srd:vhw3n86TEs6laopA", track = "prepare", traditions = ["primal"], phase = "breadth" }
+path = { entry = "feats-srd:vhw3n86TEs6laopA", phase = "breadth" }
 at_provider_level = true
 
 ["feats-srd:9oLtfp28J5DQfiIS"] # Prolific Prophet Spellcasting
 source_hash = "6ec4aadc0212c82726796cb238bbbb3dd3e5b93d32c2734d81856795e3b8195a"
 kind = "path"
-path = { entry = "feats-srd:OGCb4N1RL0w6JkR8", track = "repertoire", traditions = ["occult"], phase = "breadth", supplier = "feats-srd:mWbIoWKDi1wANHDZ" }
+path = { entry = "feats-srd:OGCb4N1RL0w6JkR8", phase = "breadth", supplier = "feats-srd:mWbIoWKDi1wANHDZ" }
 at_provider_level = true
 
 ["feats-srd:OGCb4N1RL0w6JkR8"] # Prophet of Kalistrade Dedication
@@ -9989,7 +9933,7 @@ at_provider_level = true
 ["feats-srd:QRqs9NIWeh0ONRSP"] # Rising Blood Magic
 source_hash = "c1be12077b50561a1f050d5f2d70924f7430eaedb62cc2417397a9e8e8c32369"
 kind = "path"
-path = { entry = "feats-srd:EcyPTxSwtdqrOtxY", track = "repertoire", traditions = ["arcane", "divine"], phase = "basic", supplier = "feats-srd:QRqs9NIWeh0ONRSP", linked = true, learning = { kind = "common" } }
+path = { entry = "feats-srd:EcyPTxSwtdqrOtxY", phase = "basic", supplier = "feats-srd:QRqs9NIWeh0ONRSP", linked = true, learning = { kind = "common" } }
 at_provider_level = true
 
 ["feats-srd:uiX2xS6vTBRBjxdA"] # Rivethun Involutionist Dedication
@@ -10001,7 +9945,7 @@ at_provider_level = true
 ["feats-srd:81pD03pQup9sPzXv"] # Snowcaster
 source_hash = "0a6121e7f139296136f122d2ecf1b198927c8d9ed20cb16d0a2b370f0c90dc3c"
 kind = "path"
-path = { entry = "feats-srd:j2XKVhDuhdcI15kD", track = "repertoire", traditions = ["arcane"], phase = "basic", supplier = "feats-srd:81pD03pQup9sPzXv", rank_note = "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.", linked = false, cold = true }
+path = { entry = "feats-srd:j2XKVhDuhdcI15kD", phase = "basic", supplier = "feats-srd:81pD03pQup9sPzXv", rank_note = "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.", linked = false }
 at_provider_level = true
 
 ["feats-srd:5UQagWB13Z8xR5Z6"] # Sorcerer Dedication
@@ -10019,13 +9963,13 @@ at_provider_level = true
 ["feats-srd:LLhVVhDPv9Z8Kd1k"] # Surging Blood Magic
 source_hash = "ffca15e5ff0461132729c1ddce0514155ae4f21ba117a403ad3b4c24ce5278b8"
 kind = "path"
-path = { entry = "feats-srd:EcyPTxSwtdqrOtxY", track = "repertoire", traditions = ["arcane", "divine"], phase = "expert", supplier = "feats-srd:QRqs9NIWeh0ONRSP", linked = true }
+path = { entry = "feats-srd:EcyPTxSwtdqrOtxY", phase = "expert", supplier = "feats-srd:QRqs9NIWeh0ONRSP", linked = true }
 at_provider_level = true
 
 ["feats-srd:cppQZwnuoXqX8mgF"] # Vernai Training
 source_hash = "06b4483d55e92c87879a329bc56ed84618c87521177c6533c6037fde34ac4b52"
 kind = "path"
-path = { entry = "feats-srd:UuPZ7drPBnSmI8Eo", track = "prepare", preparation = "red_mantis_school", traditions = ["divine"], phase = "breadth" }
+path = { entry = "feats-srd:UuPZ7drPBnSmI8Eo", preparation = "red_mantis_school", phase = "breadth" }
 at_provider_level = true
 
 ["feats-srd:y0vdu6DGhKKElmE6"] # Witch Dedication
@@ -10193,183 +10137,6 @@ effects = [
 ]
 references = "all"
 role = { kind = "hex_choice" }
-
-["classfeatures:RcmqV0cuOLcnKQr0"] # Lesson of Bargains
-source_hash = "d5ee72da429b8b1c0df850fd18d3a4e3b6da3f5e60b05e53f4a4f9730029d2bb"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:PLMmDXJCDdMS0V5C"] # Lesson of Calamity
-source_hash = "add110ff0b17cd958705fcdc3592172a66d8c2d58c253ba7e2a66acd6239a6a9"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:wRHeY7tCN6HFFF3a"] # Lesson of Death
-source_hash = "e2950e2713771851583afc4c0058e621df94ff22aec44351578fc23e773d3fc1"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:hEsmQcEryweYweis"] # Lesson of Decay
-source_hash = "89bfcf533712fffb68e6700f63e1aea3f08a9694d448a5dd2e44dc5ae983091c"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:evKUM58ymuuypRn9"] # Lesson of Dreams
-source_hash = "c9dc7da268c24096fcc9f314d63fd68f6b6ba746aa8254495dc24be560306333"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:FuOHRoEU8nHOXZnk"] # Lesson of Elements
-source_hash = "3217e4291acaa7df5c8a6cb1ec88eb38d8141892afece01ec611f35294531289"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [
-    { kind = "hex" },
-    { kind = "familiar_choice" },
-    { kind = "familiar_choice" },
-    { kind = "familiar_choice" },
-    { kind = "familiar_choice" },
-]
-at_provider_level = true
-references = "all"
-
-["classfeatures:2IhZbkx889pATIjq"] # Lesson of Favors
-source_hash = "39a279d743b52f7a8fb076c22fe811ef7a6c29fd1e8d16cb6a318e9d6ab0c8c0"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:HbREpzudMXPscgCj"] # Lesson of Life
-source_hash = "1896313bab81af756c665fa555470bdcd878f310ccdb074aca5eec5680c3cf48"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:e6nZuYDbRffnJwHZ"] # Lesson of Memory
-source_hash = "12221c23306aa545f4243350405bcf916856e49c97742b26cb38244723b98941"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:XBgBh3xZhgGQP7lF"] # Lesson of Mischief
-source_hash = "b1ded9849dd8a42efb93640c2550b149cd54ce569337fe364395b7ce9015b535"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:KHKe3PmctOFUeh85"] # Lesson of Protection
-source_hash = "ca37ac3d7f5362ee48920bba138e970785a6f662274a3469ce1a7b332a2bb0f3"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:7Y2XDqr4gRisjiAG"] # Lesson of Renewal
-source_hash = "266cd79a45deee3da0720c96159a654189b437f5e72400012bfa6f2681a49c34"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:YSxymsAe2Dvq47f2"] # Lesson of Shadow
-source_hash = "5634ceb15e0c35db05b1ceb13477473740aebfb4f3436522b83df3168fa86ee7"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:rECRfbkVwHuG06vO"] # Lesson of Snow
-source_hash = "83929b63bd6bdf10b6ef01a4660bff8f11cf6a27a0107ad0e74eca27259f388a"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:DtmKrCvsmutVLAhH"] # Lesson of Vengeance
-source_hash = "69fd37fc1a813c6439c2bb17ec086a268872619416dcbe4cadbdc5d1f74fae74"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:ZFWmfZezeJDWSMFA"] # Lesson of Vows
-source_hash = "91e672fc1da05e04aab4d0d70b671c0fce782f3af0c9aafc2049b48edada63ab"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:JjseD5wylg4Hg9O2"] # Lesson of the Flock
-source_hash = "7b0cb04d7c1f800040f4eb348a2d35f34b39ca3a12f8ce9e637d717a9e35425c"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:29ynmOCdtIFDzrWx"] # Lesson of the Frozen Queen
-source_hash = "2822ee5f475c3e0776346bf78b696cda7782044b905622e3b15ccf1791d0f602"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
-
-["classfeatures:LP6PfKqwyRJmWqOJ"] # Lesson of the Shark
-source_hash = "d470ef6ca3d5affdce006ce8c56ff6cd2ccb56097caf35133edb6f5d8813e1d3"
-kind = "roster"
-class_name = "Witch"
-mode = "prepared"
-roles = [{ kind = "hex" }, { kind = "familiar" }]
-at_provider_level = true
-references = "all"
 
 ["classfeatures:wguqw300DB5XdD8W"] # Link Spells
 source_hash = "d38d2fa583da5619d82717418b0fa90d13a9b3fb7fb218c6d8eac01ba062c3d2"

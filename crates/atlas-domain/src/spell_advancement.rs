@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpellAdvancement {
+    /// A modification of a particular named spell from this source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub affected_spell: Option<RecordKey>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub varies_by_tradition: bool,
     /// Authored field on the provider.

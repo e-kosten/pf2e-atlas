@@ -717,7 +717,15 @@ pub(super) fn read_context(
         // The picked spell owns its scoped continuation. It has no editable
         // answers of its own and must keep its identity on a cold graph.
         if !context.controls.is_empty() || !resolved.inherited.is_empty() {
-            let spells = reader.immediate_spell_offers(&BTreeSet::from([key.clone()]))?;
+            let mut spells = reader.immediate_spell_offers(&BTreeSet::from([key.clone()]))?;
+            let answers = inputs::learning::spell_answers(&reader, &key, &path.answers)?;
+            if !answers.is_empty() {
+                spells.retain(|o| {
+                    o.spell.as_ref().is_none_or(|s| {
+                        inputs::learning::permits_spell(&reader, &key, &answers, &s.advancement)
+                    })
+                });
+            }
             let destinations =
                 reader.record_destinations(&key, resolved.binding.as_ref(), &spells)?;
             context.option_count = (destinations.total > 0).then_some(destinations.total);

@@ -249,14 +249,28 @@ impl Visit<'_> {
         )
     }
     pub(super) fn search(&self) -> Option<ReferenceFilterActionView> {
-        search_action(self.key, self.active.or(self.group)?, &self.route.spells)
+        self.route.search(self.key, self.active.or(self.group)?)
     }
 }
 
-pub(in crate::progression) fn search_action(
+impl Route {
+    pub(in crate::progression) fn search_all(&self) -> Option<bool> {
+        self.spells.contains_key(NAME).then_some(true)
+    }
+    pub(in crate::progression) fn search(
+        &self,
+        key: &PoolKey,
+        offer: &PoolOffer,
+    ) -> Option<ReferenceFilterActionView> {
+        scoped_search(key, offer, &self.spells, self.graph_rank)
+    }
+}
+
+pub(in crate::progression) fn scoped_search(
     key: &PoolKey,
     offer: &PoolOffer,
     filters: &Filters,
+    graph_rank: Option<u8>,
 ) -> Option<ReferenceFilterActionView> {
     let PoolKey::Spells(tradition) = key else {
         return None;
@@ -267,7 +281,16 @@ pub(in crate::progression) fn search_action(
     };
     let (cantrip, common, rank) = match source.effect {
         Benefit::Rule { rule } => {
-            let rank = rule.candidate_rank();
+            let rank = match (rule.candidate_rank(), graph_rank) {
+                (SpellRank::CantripOrFirst, Some(0)) => SpellRank::Cantrip,
+                (SpellRank::CantripOrFirst, Some(1)) => SpellRank::Exact { rank: 1 },
+                (SpellRank::Through { maximum }, Some(rank))
+                    if rule.adds_each_level() && rank == maximum =>
+                {
+                    SpellRank::Exact { rank }
+                }
+                (rank, _) => rank,
+            };
             (
                 rank == SpellRank::Cantrip,
                 rule.pool == SpellPool::Common,
@@ -287,7 +310,23 @@ pub(in crate::progression) fn search_action(
             value,
         })
     };
-    if !cantrip {
+    if rank == SpellRank::CantripOrFirst {
+        children.push(cmp(
+            "spell.rank",
+            QueryCompare::Eq,
+            QueryLiteral::Number(1.into()),
+        ));
+        let alternatives = [
+            atlas_record::progression::spell_choice_filters(*tradition, true, common),
+            children,
+        ];
+        children = vec![QueryPredicate::new(QueryExpression::AnyOf {
+            children: alternatives
+                .into_iter()
+                .map(|children| QueryPredicate::new(QueryExpression::AllOf { children }))
+                .collect(),
+        })];
+    } else if !cantrip {
         let (op, n) = match rank {
             SpellRank::Exact { rank } => (QueryCompare::Eq, rank),
             SpellRank::Through { maximum } => (QueryCompare::Lte, maximum),

@@ -57,7 +57,12 @@ it("keeps the slot and folds only its exact, unambiguous learning supplier on a 
     {
       step: {
         provider: "provider",
-        spell: { address: "slot", trigger: {}, supplier_address: "learning" },
+        spell: {
+          address: "slot",
+          trigger: {},
+          supplier_address: "learning",
+          represented_address: "learning",
+        },
       },
     } as unknown as Offer,
   ];

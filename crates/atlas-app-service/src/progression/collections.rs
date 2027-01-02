@@ -71,7 +71,7 @@ pub(super) fn key(text: &str) -> AppServiceResult<Option<PoolKey>> {
 /// Sources may be narrowed to the traced member, but the list remains browsable.
 #[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Route {
+pub(super) struct Route {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     spells: spells::Filters,
     /// Rank browse is part of the checked source, separate from editable filters.
@@ -86,7 +86,7 @@ struct Route {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     maximum: Option<u8>,
     #[serde(default, skip_serializing_if = "Inputs::empty")]
-    inputs: Inputs,
+    pub(super) inputs: Inputs,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source: Option<(RecordKey, String)>,
     /// A witness for the effective domain, without a selected provider.
@@ -148,7 +148,7 @@ fn visit_link(
     let mut link = ProgressionLinkView {
         proposition: None,
         step: offer
-            .map(|o| super::steps::collection(key, o, &route.inputs, domain, levels::maximum(o)))
+            .map(|o| super::steps::collection(key, o, route, domain, levels::maximum(o)))
             .transpose()?,
         offer_maximum: offer
             .filter(|_| levels::supported(key))
@@ -436,9 +436,6 @@ impl<'a> Visit<'a> {
             link.visit_scope = self.address().scope(self.key)?;
             if !self.route.spells.is_empty() {
                 link.option_count = Some(self.members().len());
-                if let Some(spell) = link.step.as_mut().and_then(|s| s.spell.as_mut()) {
-                    spell.browse = spells::search_action(self.key, offer, &self.route.spells);
-                }
                 link.qualifications.push(spells::filter_note(
                     self.members().len(),
                     self.domain().len(),
@@ -497,14 +494,7 @@ impl<'a> Visit<'a> {
             link.witness = choices::membership_witness(decision, member)?;
             return Ok(link);
         }
-        let route = Route {
-            member: self.route.member.clone(),
-            ..if offers::owner(offer) == offers::Owner::Capability {
-                Route::default()
-            } else {
-                Route::offer(offer)?
-            }
-        };
+        let route = self.source_route(offer)?;
         visit_link(
             reader,
             self.key,
@@ -514,6 +504,19 @@ impl<'a> Visit<'a> {
             &offer.members,
             spells::source_notes(offer, self.route.member.as_ref()),
         )
+    }
+    fn source_route(&self, offer: &PoolOffer) -> AppServiceResult<Route> {
+        if self.active.is_some_and(|a| std::ptr::eq(a, offer)) {
+            return Ok(self.address());
+        }
+        Ok(Route {
+            member: self.route.member.clone(),
+            ..if offers::owner(offer) == offers::Owner::Capability {
+                Route::default()
+            } else {
+                Route::offer(offer)?
+            }
+        })
     }
     fn address(&self) -> Route {
         Route {

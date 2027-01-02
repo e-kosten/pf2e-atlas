@@ -266,6 +266,7 @@ impl Benefits<'_> {
                 ),
                 Some(guard),
                 None,
+                None,
             );
         }
     }
@@ -285,6 +286,7 @@ impl Benefits<'_> {
                     .map(sources::class_guard)
                     .into(),
             )),
+            None,
             None,
         );
         for (class, tradition) in [
@@ -315,7 +317,7 @@ impl Benefits<'_> {
                     format!("Add 2 {class} cantrips from your spell list to your repertoire.")
                 },
                 Some(sources::class_guard(class)),
-                (class == "sorcerer").then_some(ClassTraditionSource::Bloodline),
+                (class == "sorcerer").then_some(ClassTraditionSource::Bloodline), None,
             );
         }
     }
@@ -418,7 +420,7 @@ impl Benefits<'_> {
                 pool: Pool::ChosenSource,
                 trigger: Trigger::NewRank,
                 learned_rank: Rank::EachAvailable,
-                limit: Limit::PriorSelection,
+                limit: Limit::DivineAccess,
                 ..base(Change::Repertoire)
             },
             "Add each selected spell to your repertoire as soon as you can cast its rank. An existing spell gives no extra pick.",

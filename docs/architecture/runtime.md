@@ -765,6 +765,12 @@ in Progression. Search receives an editable predicate and uses the normal
 query compiler. CLI Progression can also page a checked choice directly,
 retaining the provider, earlier answers and pick budget.
 
+For a recurring spellbook addition, a Graph rank shows spells printed at
+that rank. A repertoire may include lower ranks that can be learned heightened.
+A mixed choice such as Adaptive Adept has one allowance across its two rank
+views. Keep the original provider and offer identity on each view. Use the
+checked visit for source, overview and paged Search actions.
+
 Progression reads the same domain through `spell_paths` and tests named
 prerequisites on indexed dependent records. A repertoire requirement can
 apply to repertoire acquisition, while a book entry leaves casting and

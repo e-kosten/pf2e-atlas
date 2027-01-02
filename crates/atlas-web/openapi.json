@@ -20406,6 +20406,9 @@
             "description": "The class whose levels govern this spell award, when applicable.",
             "type": "string"
           },
+          "spell_display_group": {
+            "type": "string"
+          },
           "spell_group": {
             "description": "Common instruction for the whole set of alternatives on one provider.",
             "type": "string"
@@ -23820,6 +23823,10 @@
               "offer": {
                 "$ref": "#/components/schemas/SpellAdvancement",
                 "description": "The provider can have several picks with the same member."
+              },
+              "receipt": {
+                "$ref": "#/components/schemas/Receipt",
+                "description": "The named award retains the selection role, frequency and lifetime."
               },
               "source": {
                 "$ref": "#/components/schemas/RecordKey"
@@ -32716,6 +32723,10 @@
       },
       "SpellAdvancement": {
         "properties": {
+          "affected_spell": {
+            "$ref": "#/components/schemas/RecordKey",
+            "description": "A modification of a particular named spell from this source."
+          },
           "archetype": {
             "oneOf": [
               {
@@ -34093,6 +34104,88 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "effect_duration"
+                ],
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "minutes",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "optional_effects"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rank",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "selected_spells"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "same_alternate_tradition"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "no_heightening_or_signature"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "focus_access"
                 ],
                 "type": "string"
@@ -34404,15 +34497,9 @@
                   "new_rituals"
                 ],
                 "type": "string"
-              },
-              "picks": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
               }
             },
             "required": [
-              "picks",
               "kind"
             ],
             "type": "object"
@@ -34566,15 +34653,9 @@
                   "daily_choice"
                 ],
                 "type": "string"
-              },
-              "picks": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
               }
             },
             "required": [
-              "picks",
               "kind"
             ],
             "type": "object"
@@ -34628,15 +34709,9 @@
                   "repertoire_choice"
                 ],
                 "type": "string"
-              },
-              "picks": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
               }
             },
             "required": [
-              "picks",
               "kind"
             ],
             "type": "object"
@@ -36455,6 +36530,9 @@
             "description": "Required class for a shared choice. A class can have several tradition branches.",
             "type": "string"
           },
+          "compact_rank": {
+            "type": "string"
+          },
           "condition": {
             "$ref": "#/components/schemas/Condition"
           },
@@ -36472,6 +36550,9 @@
             "$ref": "#/components/schemas/SpellGraphRankView",
             "description": "Graph-only grouping of a checked spell choice, without consuming picks."
           },
+          "instruction_group": {
+            "type": "string"
+          },
           "offer_scope": {
             "type": "string"
           },
@@ -36483,6 +36564,15 @@
           "rank_label": {
             "type": "string"
           },
+          "represented_address": {
+            "description": "A local acquisition already explained by this offer, if both rows are loaded.",
+            "type": "string"
+          },
+          "schedule_level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "schedule_track": {
             "$ref": "#/components/schemas/CastingTrack",
             "description": "Only attach a class pick to the matching provider's verified table."
@@ -36492,6 +36582,9 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "search_all": {
+            "type": "boolean"
           },
           "series": {
             "description": "Stable within the projection. Only rank and quantity vary in scheduled rows.",
@@ -37377,6 +37470,20 @@
               "kind": {
                 "enum": [
                   "cantrip"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "cantrip_or_first"
                 ],
                 "type": "string"
               }

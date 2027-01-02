@@ -265,6 +265,7 @@ impl Path {
                     return (
                         vec![],
                         vec![SpellAdvancement {
+                            affected_spell: None,
                             varies_by_tradition: self.traditions.len() > 1,
                             field: description().into(),
                             archetype: Some(self.entry.clone()),
@@ -306,6 +307,7 @@ impl Path {
                     None => note,
                 };
                 let row = SpellAdvancement {
+                    affected_spell: None,
                     varies_by_tradition: self.traditions.len() > 1,
                     field: description().into(),
                     archetype: Some(self.entry.clone()),
@@ -471,7 +473,7 @@ impl Path {
                     );
                 }
                 if level > 4 && self.phase == Phase::Basic {
-                    unresolved.push(SpellAdvancement{varies_by_tradition:self.traditions.len()>1,field:description().into(),archetype:Some(self.entry.clone()),level:None,tradition:Some(tradition),mode:Some(mode),effect:Effect::UnresolvedSchedule,journal:evidence.clone(),written:"The provider starts later than the standard Basic schedule. Confirm how earlier milestones apply on entry.".into()});
+                    unresolved.push(SpellAdvancement{affected_spell:None, varies_by_tradition:self.traditions.len()>1,field:description().into(),archetype:Some(self.entry.clone()),level:None,tradition:Some(tradition),mode:Some(mode),effect:Effect::UnresolvedSchedule,journal:evidence.clone(),written:"The provider starts later than the standard Basic schedule. Confirm how earlier milestones apply on entry.".into()});
                 }
             }
             if self.phase == Phase::Breadth || self.extra_slots {
@@ -555,6 +557,7 @@ impl Path {
                         ),
                     };
                     let row = SpellAdvancement {
+                        affected_spell: None,
                         varies_by_tradition: self.traditions.len() > 1,
                         field: description().into(),
                         archetype: Some(self.entry.clone()),
@@ -703,22 +706,15 @@ fn binding(
     if matches.peek().is_none() {
         return Ok(false);
     }
-    let mut matches = matches.filter(|(candidate, s)| {
-        s.archetype == slot.archetype
-            && s.mode == slot.mode
-            && s.tradition == slot.tradition
-            && candidate.condition == step.condition
-    });
-    let Some((candidate, s)) = matches.next() else {
+    let mut matches =
+        matches.filter(|(candidate, s)| terms.matches_supplier(step, slot, candidate, s));
+    let Some((_, s)) = matches.next() else {
         return Err("Conflicting learning source or guard");
     };
     if matches.next().is_some() {
         return Ok(false);
     }
-    if candidate.timing.earliest_level.is_none()
-        || candidate.timing.earliest_level > step.timing.earliest_level
-        || terms.triggered_learning(slot, s).is_none()
-    {
+    if terms.triggered_learning(slot, s).is_none() {
         return Err("Conflicting spell learning trigger or timing");
     }
     Ok(true)
@@ -732,6 +728,21 @@ pub struct SpellLearning {
     fey: Option<RecordKey>,
 }
 impl SpellLearning {
+    pub fn matches_supplier(
+        &self,
+        trigger: &atlas_domain::Step,
+        slot: &SpellAdvancement,
+        source: &atlas_domain::Step,
+        addition: &SpellAdvancement,
+    ) -> bool {
+        addition.archetype == slot.archetype
+            && addition.mode == slot.mode
+            && addition.tradition == slot.tradition
+            && source.condition == trigger.condition
+            && source.timing.earliest_level.is_some()
+            && source.timing.earliest_level <= trigger.timing.earliest_level
+    }
+
     /// Bind a verified ongoing addition to its actual triggering slot.
     /// Storage, candidate ranks and casting capacity need not coincide.
     pub fn triggered_learning(

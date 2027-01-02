@@ -312,15 +312,11 @@ export function ProgressionCasting({
           >
             {classes?.[index] ??
               s.casting_branch ??
-              (isCantrip(l) && s.picks != null
-                ? "Cantrips · " + s.picks
-                : level === 1 &&
-                    active.length === 2 &&
-                    active.some(isCantrip) &&
-                    s.picks != null &&
-                    s.rank_label === "1"
-                  ? "Rank 1 · " + s.picks
-                  : s.summary)}
+              ((isCantrip(l) ||
+                (level === 1 && active.length === 2 && active.some(isCantrip))) &&
+              s.compact_rank
+                ? s.compact_rank
+                : s.summary)}
           </Button>
         );
       })}

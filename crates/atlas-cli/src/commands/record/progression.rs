@@ -937,7 +937,7 @@ fn spell_search_command(
                 value,
             } if matches!(
                 field.as_str(),
-                "kind" | "spell.focus" | "spell.rank" | "rarity"
+                "kind" | "spell.focus" | "spell.rank" | "spell.deals_damage" | "rarity"
             ) =>
             {
                 format!("{field} == {}", json!(value))
@@ -1102,7 +1102,7 @@ fn connection_rows(
                 None,
             )
         {
-            line(6, &shell_command(&args));
+            println!("      {}", shell_command(&args));
         }
     }
     if !rows.contributions.is_empty() {

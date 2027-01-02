@@ -55,10 +55,15 @@ impl Inputs {
     ) -> AppServiceResult<Option<Self>> {
         let mut result = Self::default();
         if let Some(spell) = &offer.spell {
-            result.answers = inputs::eidolon::consumed(reader, &offer.provider, &reader.answers);
+            result.answers =
+                inputs::learning::spell_answers(reader, &offer.provider, &reader.answers)?;
             if !result.answers.is_empty()
-                && !inputs::eidolon::binding(reader, &result.answers)
-                    .is_some_and(|b| b.permits(&spell.advancement))
+                && !inputs::learning::permits_spell(
+                    reader,
+                    &offer.provider,
+                    &result.answers,
+                    &spell.advancement,
+                )
             {
                 return Ok(None);
             }
@@ -90,7 +95,7 @@ impl Inputs {
         reader: &ChoiceProjection<'_>,
         owner: &RecordKey,
     ) -> AppServiceResult<Option<String>> {
-        let answers = inputs::eidolon::consumed(reader, owner, &self.answers);
+        let answers = inputs::learning::spell_answers(reader, owner, &self.answers)?;
         if answers.is_empty() {
             return Ok(None);
         }
@@ -118,9 +123,13 @@ impl Inputs {
         if let Some(spell) = &offer.spell {
             if self.decision.is_some()
                 || self.answers.values().any(|v| v.len() != 1)
-                || inputs::eidolon::consumed(reader, owner, &self.answers) != self.answers
-                || !inputs::eidolon::binding(reader, &self.answers)
-                    .is_some_and(|b| b.permits(&spell.advancement))
+                || inputs::learning::spell_answers(reader, owner, &self.answers)? != self.answers
+                || !inputs::learning::permits_spell(
+                    reader,
+                    &offer.provider,
+                    &self.answers,
+                    &spell.advancement,
+                )
             {
                 return Err(invalid());
             }

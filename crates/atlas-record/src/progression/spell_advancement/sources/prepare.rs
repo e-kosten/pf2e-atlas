@@ -14,6 +14,7 @@ pub(in crate::progression) struct Evidence {
     pub(in crate::progression) rows: BTreeMap<RecordKey, SourceRule>,
     ranks: BTreeMap<RecordKey, u8>,
     pub(in crate::progression) domains: Vec<atlas_domain::SpellDomain>,
+    ancestry_feats: BTreeMap<RecordKey, Vec<String>>,
     errors: Vec<String>,
     prompts: BTreeMap<RecordKey, branches::Prompt>,
 }
@@ -138,6 +139,13 @@ impl Evidence {
         } else {
             return;
         };
+        if let Some(system) = access::feat_source(record).and_then(|f| f.system.as_value())
+            && system.category.as_value()
+                == Some(&atlas_foundry_model::generated::FeatSystemSourceCategory::Ancestry)
+            && let Some(traits) = system.traits.as_value().and_then(|t| t.value.as_value())
+        {
+            self.ancestry_feats.insert(key.clone(), traits.clone());
+        }
         if row.source_hash != hash {
             self.errors.push(format!("Spell source changed for {key}"));
             return;
@@ -196,6 +204,13 @@ impl Evidence {
             if !row.branch_providers.is_empty() && !branches::bind(row, &self.prompts) {
                 return Err(format!("Unverified spell branches on {key}"));
             }
+            for event in &row.effects {
+                if let Some(member) = event.member
+                    && (event.enhancement.is_none() || member.get() > row.spells.len())
+                {
+                    return Err(format!("Invalid enhancement target on {key}"));
+                }
+            }
             for terms in row.overrides.drain(..) {
                 let target = row
                     .spells
@@ -242,8 +257,65 @@ impl Evidence {
         }
         domains::expand(&mut self.domains, &mut self.rows, &self.ranks)?;
         rosters::expand(&mut self.rows)?;
+        for (owner, row) in &self.rows {
+            if let Some(prior) = &row.innate_from
+                && (prior == owner || !self.rows.contains_key(prior))
+            {
+                return Err(format!("Missing prior spell provider on {owner}"));
+            }
+        }
+        let innate = self
+            .rows
+            .iter()
+            .filter_map(|(key, row)| {
+                let mut traditions = row
+                    .effects
+                    .iter()
+                    .filter(|e| e.change == Change::Innate)
+                    .filter_map(|e| e.terms(row.origin()).tradition())
+                    .collect::<Vec<_>>();
+                if row.kind == Kind::ArcaneCantrip {
+                    traditions.push(SpellTradition::Arcane);
+                }
+                if !row.spells.is_empty() && self.ancestry_feats.contains_key(key) {
+                    traditions.extend(row.tradition);
+                }
+                traditions.sort();
+                traditions.dedup();
+                (!traditions.is_empty()).then_some((key.clone(), traditions))
+            })
+            .collect::<BTreeMap<_, _>>();
         for (key, row) in &mut self.rows {
-            for owner in row.parent.iter().chain(row.indirect.values().flatten()) {
+            if let Some(ancestry) = &row.other_ancestry_feat {
+                for (prior, traits) in &self.ancestry_feats {
+                    if prior != key
+                        && traits.contains(ancestry)
+                        && let Some(lists) = innate.get(prior)
+                    {
+                        row.innate_sources.insert(prior.clone(), lists.clone());
+                    }
+                }
+            } else if row.different_tradition_on_repeat {
+                let source = row.innate_from.as_ref().unwrap_or(key);
+                let lists = innate
+                    .get(source)
+                    .ok_or_else(|| format!("Missing innate tradition on {source}"))?;
+                if innate.get(key) != Some(lists) {
+                    return Err(format!("Conflicting innate traditions on {key}"));
+                }
+                row.innate_sources.insert(source.clone(), lists.clone());
+            }
+            if row.other_ancestry_feat.is_some() && row.innate_sources.is_empty() {
+                return Err(format!("Missing earlier ancestry spells on {key}"));
+            }
+        }
+        for (key, row) in &mut self.rows {
+            for owner in row
+                .parent
+                .iter()
+                .chain(&row.innate_from)
+                .chain(row.indirect.values().flatten())
+            {
                 row.names.insert(
                     owner.clone(),
                     names
@@ -388,9 +460,44 @@ fn curriculum_rows<'a>(
     Ok(rows)
 }
 pub(super) fn reviews() -> Result<BTreeMap<RecordKey, SourceRule>, String> {
-    let mut rows: BTreeMap<RecordKey, SourceRule> =
+    let declared: BTreeMap<String, serde_json::Value> =
         serde_json::from_str(DECLARATIONS).map_err(|e| e.to_string())?;
+    // Resolve shared entry facts before the strict typed decode. A tier can
+    // contribute its own timing and learning supplier, never a second track.
+    let mut entries = BTreeMap::new();
+    for (key, row) in &declared {
+        let path = &row["path"];
+        if path["phase"] == "entry" && path["entry"] == key.as_str() {
+            entries.insert(key.clone(), path.clone());
+        }
+    }
+    let mut rows = BTreeMap::new();
+    for (key, mut row) in declared {
+        if let Some(path) = row.get_mut("path") {
+            let entry = path["entry"]
+                .as_str()
+                .and_then(|id| entries.get(id))
+                .ok_or_else(|| format!("Missing archetype entry for {key}"))?;
+            if path["phase"] != "entry" {
+                for field in ["track", "traditions", "selector", "cold"] {
+                    if path.get(field).is_some() {
+                        return Err(format!("Redundant archetype {field} on {key}"));
+                    }
+                    if let Some(value) = entry.get(field) {
+                        path[field] = value.clone();
+                    }
+                }
+            } else if path["entry"] != key {
+                return Err(format!("Mismatched archetype entry on {key}"));
+            }
+        }
+        rows.insert(
+            RecordKey::parse(&key).map_err(|e| e.to_string())?,
+            serde_json::from_value::<SourceRule>(row).map_err(|e| format!("{key}: {e}"))?,
+        );
+    }
     for row in rows.values_mut() {
+        row.benefit_dependency()?;
         use SpellTradition::*;
         let (class, tradition, mode) = match row.kind {
             Kind::Muse => ("Bard", Occult, CastingMode::Repertoire),

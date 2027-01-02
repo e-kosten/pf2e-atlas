@@ -296,7 +296,7 @@ fn audit_reverse_links(
             let step = super::super::steps::collection(
                 key,
                 offer,
-                &Inputs::default(),
+                &Route::default(),
                 &offer.members,
                 levels::maximum(offer),
             )

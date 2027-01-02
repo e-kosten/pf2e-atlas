@@ -2,7 +2,7 @@
 use super::*;
 pub(in crate::progression::paths) mod eidolon;
 pub(in crate::progression) use eidolon::casting_link;
-mod learning;
+pub(super) mod learning;
 mod local;
 pub(in crate::progression) mod spells;
 pub(super) use local::local_key;

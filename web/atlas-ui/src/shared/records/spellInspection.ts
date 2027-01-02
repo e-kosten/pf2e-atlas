@@ -22,20 +22,9 @@ export function milestone(link: Link, schedule?: ClassCastingView | null) {
   if (!spell) return null;
   const level = spell.scheduled_level;
   if (level != null) return level;
-  // Admitted class tables start with the checked acquisition of their feature.
-  if (
-    schedule &&
-    step.provider === schedule.feature.record_key &&
-    spell.schedule_track &&
-    spell.source.effect.kind === "rule" &&
-    spell.source.effect.rule.trigger.kind === "acquisition"
-  ) {
-    return (
-      schedule.tracks.find((t) => t.track === spell.schedule_track)?.levels[0]?.level ??
-      null
-    );
-  }
-  return null;
+  return schedule && step.provider === schedule.feature.record_key
+    ? (spell.schedule_level ?? null)
+    : null;
 }
 
 export function distinctClassLabels(links: readonly Link[]) {

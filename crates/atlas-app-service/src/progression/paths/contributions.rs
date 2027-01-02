@@ -314,7 +314,7 @@ impl Contributions {
             (binding, rule.limit),
             (
                 ProgressionSpellInputView::OtherTradition { .. },
-                SpellLimit::OtherTradition
+                SpellLimit::OtherTradition | SpellLimit::SameAlternateTradition
             ) | (
                 ProgressionSpellInputView::AncestryInnate { .. },
                 SpellLimit::AncestryInnate

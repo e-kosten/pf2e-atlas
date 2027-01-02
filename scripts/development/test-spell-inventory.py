@@ -138,11 +138,12 @@ class SpellInventory(unittest.TestCase):
         self.assertIn([FEAT, audit.DESCRIPTION, "changed_reviewed_wording"], self.snapshot(catalog)["issues"])
 
     def test_named_spells_check_member_timing_and_the_full_limit(self):
-        limit = dict(kind="daily_choice", picks=2)
-        source = dict(kind="benefit", roles=[limit], threshold=4, printed_ranks=[3],
+        limit = dict(kind="daily_choice")
+        source = dict(kind="benefit", roles=[limit], picks=2, threshold=4, printed_ranks=[3],
                       spells=[SPELL], members={SPELL: dict(level=6)})
         event, = audit.expected(FEAT, None, {}, {}, {}, {FEAT: source})
-        rule = dict(listed_rank=dict(kind="exact", rank=3), limit=limit)
+        rule = dict(listed_rank=dict(kind="exact", rank=3), limit=limit,change=dict(kind="innate"),
+                    amount=dict(kind="choose", minimum=2,maximum=2,distinct=True))
         receipt = dict(target=SPELL, field=audit.DESCRIPTION, role="offer",
                        timing=dict(earliest_level=6), benefit=dict(kind="rule", rule=rule))
         self.assertTrue(audit.compatible(event, receipt))
@@ -150,7 +151,10 @@ class SpellInventory(unittest.TestCase):
         self.assertFalse(audit.compatible(dict(event, origin=dict(kind="unknown")), receipt))
         self.assertFalse(audit.compatible(dict(event, recipient=dict(kind="eidolon")), receipt))
         self.assertFalse(audit.compatible(dict(event, cast_rank=dict(kind="half_level_up")), receipt))
-        rule["limit"] = dict(kind="daily_choice", picks=1)
+        rule["change"] = dict(kind="focus")
+        self.assertFalse(audit.compatible(event, receipt))
+        rule["change"] = dict(kind="innate")
+        rule["amount"]["maximum"] = 1
         self.assertFalse(audit.compatible(event, receipt))
 
     def test_independent_controls_cover_nested_localized_and_structured_sources(self):
@@ -212,6 +216,38 @@ class SpellInventory(unittest.TestCase):
         for changed in [dict(amount=dict(kind="add", count=1)), dict(trigger=dict(kind="acquisition")),
                         dict(limit=dict(kind="refocus"))]:
             self.assertEqual(check(**changed), [[FEAT, "wrong_refocus_benefit"]])
+
+    def test_adaptive_choice_requires_all_branches_and_an_earlier_source(self):
+        owner = "feats-srd:DBWfPOYZaupwo3rz"
+        declaration = dict(adapted_from="feats-srd:X9tKWtQrAcmn26Nv")
+        def check():
+            issues = []
+            audit.check_effects(owner, "", declaration, rows, audit.Counter(), issues)
+            return issues
+        same = dict(kind="same_alternate_tradition")
+        rows = []
+        for tradition in ("arcane", "divine", "occult", "primal"):
+            rule = dict(change=dict(kind="learn_permission"), trigger=dict(kind="acquisition"),
+                        limit=same, amount=dict(kind="choose", minimum=1, maximum=1, distinct=True),
+                        learned_rank=dict(kind="cantrip_or_first"))
+            restriction = dict(text=f"If this selection uses the {tradition} tradition.")
+            rows.append(dict(grant=dict(effect=dict(rule=rule), tradition=tradition, level=None),
+                             timing=dict(trigger="acquisition", earliest_level=5),
+                             condition=dict(value=dict(test=dict(restriction=restriction)))))
+        for change, mode in (("preparation", "prepared"), ("swap", "repertoire"), ("restriction", None)):
+            limit = dict(kind="no_heightening_or_signature") if not mode else same
+            rule = dict(change=dict(kind=change), limit=limit)
+            rows.append(dict(grant=dict(effect=dict(rule=rule), mode=mode)))
+        self.assertFalse(check())
+        for obj, field, wrong in ((declaration, "adapted_from", FEAT),
+                                  (rows[0], "condition", rows[1]["condition"]),
+                                  (rows[1]["timing"], "earliest_level", 1),
+                                  (rows[2]["grant"]["effect"]["rule"]["amount"], "maximum", 2)):
+            original, obj[field] = obj[field], wrong
+            self.assertEqual(check(), [[owner, "wrong_adapted_spell_choice"]])
+            obj[field] = original
+        rows.pop(3)
+        self.assertEqual(check(), [[owner, "wrong_adapted_spell_choice"]])
 
     def test_reference_proof_preserves_repeat_and_detects_wrong_target(self):
         self.add(FEAT, "Teaching", "feat", {"description": {"value": f"@UUID[{UUID}] @UUID[{UUID}]"}})

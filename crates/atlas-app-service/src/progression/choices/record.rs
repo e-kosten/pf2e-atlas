@@ -383,27 +383,25 @@ impl RecordChoices<'_> {
         }
         let decisions = match direction {
             ProgressionPathDirection::Incoming => {
-                let choices =
-                    if self.ranked && self.reader.member_origin.is_none() && self.binding.is_none()
-                    {
-                        let offers = RecordOffers::load(self.reader, PoolQuery::Record(self.key))?;
-                        let mut links = self.incoming(Some(&offers))?;
-                        offers.graph_ranks(self.reader, &mut links)?;
-                        links
-                    } else {
-                        self.incoming(None)?
-                    };
+                let choices = if self.ranked
+                    && self.reader.member_origin.is_none()
+                    && self.binding.is_none()
+                {
+                    let mut offers = RecordOffers::load(self.reader, PoolQuery::Record(self.key))?;
+                    offers.ranked = true;
+                    self.incoming(Some(&offers))?
+                } else {
+                    self.incoming(None)?
+                };
                 ProgressionDecisionsView {
                     choices,
                     ..Default::default()
                 }
             }
             ProgressionPathDirection::Outgoing => {
-                let offers = RecordOffers::load(self.reader, PoolQuery::Provider(self.key))?;
+                let mut offers = RecordOffers::load(self.reader, PoolQuery::Provider(self.key))?;
+                offers.ranked = self.ranked;
                 let mut view = self.outgoing(&offers)?;
-                if self.ranked {
-                    offers.graph_ranks(self.reader, &mut view.choices)?;
-                }
                 if self.binding.is_none_or(RecordBinding::ordinary)
                     && self.key.pack().as_str() == "classes"
                 {

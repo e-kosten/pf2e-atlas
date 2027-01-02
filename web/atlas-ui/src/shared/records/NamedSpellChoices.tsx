@@ -57,7 +57,7 @@ export function namedSpellEntries(entries: readonly Entry[]) {
   return grouped;
 }
 
-type Props = { entries: Entry[]; generation: string; pages: string };
+type Props = { complete: boolean; entries: Entry[]; generation: string; pages: string };
 export function NamedSpellChoices(props: Props) {
   const owners = new Set(
     props.entries.flatMap((entry) => {
@@ -96,13 +96,20 @@ function ExtendedChoices({ owner, ...props }: Props & { owner: string }) {
       )}
       <Choices
         {...props}
-        entries={[...result.entries.filter(isNamedSpellChoice), ...props.entries]}
+        complete={
+          props.complete && result.loaded && !result.partial && !result.query.error
+        }
+        entries={
+          result.loaded && !result.partial && !result.query.error
+            ? [...result.entries.filter(isNamedSpellChoice), ...props.entries]
+            : props.entries
+        }
       />
     </>
   );
 }
 
-function Choices({ entries, pages }: Props) {
+function Choices({ entries, pages, complete }: Props) {
   const groups = new Map<string, Entry[]>();
   function isCantrip(entry: Entry) {
     const award = entry.routes[0].award!;
@@ -116,17 +123,8 @@ function Choices({ entries, pages }: Props) {
   for (const e of entries) {
     // Only declared selections share a budget. Fixed awards share a display
     // row only for the same provider, effect, qualification and timing.
-    const { provider, award: grant } = e.routes[0];
-    const key =
-      grant!.spell_budget ??
-      JSON.stringify([
-        provider,
-        grant!.condition,
-        grant!.receipt.field,
-        grant!.receipt.spell,
-        grant!.timing,
-        grant!.spell_group,
-      ]);
+    const { award: grant } = e.routes[0];
+    const key = grant!.spell_budget ?? grant!.spell_display_group ?? e.routes[0].id;
     const group = groups.get(key) ?? [];
     group.push(e);
     groups.set(key, group);
@@ -156,11 +154,14 @@ function Choices({ entries, pages }: Props) {
     award(entry).spell_selection?.pool.kind === "named"
       ? (entry.routes[0].notes ?? [])
       : [];
-  const common = conditions(entries[0]).filter((term) =>
-    entries.every((entry) => conditions(entry).includes(term)),
-  );
+  const common = !complete
+    ? []
+    : conditions(entries[0]).filter((term) =>
+        entries.every((entry) => conditions(entry).includes(term)),
+      );
   const note = award(entries[0]).spell_group_note;
-  const shared = note && entries.every((e) => award(e).spell_group_note === note);
+  const shared =
+    complete && note && entries.every((e) => award(e).spell_group_note === note);
   const extended = entries.some((e) => award(e).spell_selection?.extension);
   return (
     <div

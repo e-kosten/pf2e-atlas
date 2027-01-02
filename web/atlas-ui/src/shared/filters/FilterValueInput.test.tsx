@@ -691,28 +691,31 @@ it("keeps exact mixed-case Record identities when editing same-name and missing 
       },
     };
   });
-  render(
+  const client = new QueryClient();
+  const editor = (value: string[]) => (
     <RouterTestContext>
       <ConfigProvider theme={{ token: { motion: false } }}>
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={client}>
           <FilterValueInput
             field={field}
             operator="in"
-            value={[first, missing]}
+            value={value}
             onChange={onChange}
             scope={{ kind: "artifact" }}
             countsEnabled={false}
           />
         </QueryClientProvider>
       </ConfigProvider>
-    </RouterTestContext>,
+    </RouterTestContext>
   );
+  const { rerender } = render(editor([first, missing]));
   fireEvent.click(
     await screen.findByRole("button", {
       name: "Remove selected Record unavailable (actors:Absent) from Record",
     }),
   );
   expect(onChange).toHaveBeenCalledWith([first]);
+  rerender(editor([first]));
   fireEvent.click(screen.getByRole("button", { name: "Edit Record values" }));
   const input = await screen.findByRole("textbox", { name: "Search record choices" });
   expect(input).toHaveAttribute("autocomplete", "off");
@@ -723,7 +726,7 @@ it("keeps exact mixed-case Record identities when editing same-name and missing 
       name: "Record: Mist (Legacy), activate to select",
     }),
   );
-  expect(onChange).toHaveBeenLastCalledWith([first, missing, second]);
+  expect(onChange).toHaveBeenLastCalledWith([first, second]);
 });
 
 it("selects both capability names and exact deferred record keys as progression targets", async () => {

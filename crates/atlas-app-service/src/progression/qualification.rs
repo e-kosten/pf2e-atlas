@@ -397,6 +397,17 @@ fn award_view(
         .as_ref()
         .and_then(|s| super::steps::key(s.budget()).ok());
     ProgressionAwardView {
+        spell_display_group: receipt.spell.and_then(|rule| {
+            super::steps::key((
+                provider,
+                &condition,
+                &receipt.field,
+                rule,
+                award.timing,
+                member_tradition,
+            ))
+            .ok()
+        }),
         spell_group: spells::group(receipt, award.timing, member_tradition),
         spell_group_note: spell_selection
             .as_ref()

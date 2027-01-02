@@ -653,6 +653,7 @@ export function AccessResults({
       )}
       {!!named?.size && (
         <NamedSpellChoices
+          complete={loaded && !partial && !query.error}
           entries={[...named]}
           generation={context.generation}
           pages={pagesKey}

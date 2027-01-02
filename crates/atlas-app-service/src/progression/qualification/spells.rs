@@ -39,12 +39,12 @@ pub(super) fn group(
         Limit::MythicInnateChoice { school_maximum } => Some(format!(
             "Choose one · Once per day · Your chosen sin’s spells through rank {school_maximum} also qualify"
         )),
-        Limit::NewRituals { picks } => Some(format!("Learn {picks} new rituals")),
+        Limit::NewRituals => Some(format!("Learn {} new rituals", rule.picks()?)),
         Limit::SharedDailyChoice => Some("Once per day · Choose when casting".to_owned()),
         Limit::PreparedDailyChoice => Some("Choose one each day · Cast once".to_owned()),
         Limit::PreparedCantripChoice => Some("Choose one cantrip each day".to_owned()),
         Limit::SlotFreeChoice => Some("Choose one · Cast once per day without a slot".into()),
-        Limit::DailyChoice { picks } => Some(format!("Choose {picks} · Once per day each")),
+        Limit::DailyChoice => Some(format!("Choose {} · Once per day each", rule.picks()?)),
         Limit::FocusChoice => Some("Choose one focus spell".to_owned()),
         Limit::AccessibleFocusChoice => {
             Some("Choose one · Other accessible qi spells of this rank also qualify".to_owned())
@@ -58,7 +58,7 @@ pub(super) fn group(
             .map_or(String::new(), |t| format!("{t:?} · "));
         let rank = match (rule.limit, rule.cast_rank) {
             (
-                Limit::DailyChoice { .. } | Limit::SlotFreeChoice,
+                Limit::DailyChoice | Limit::SlotFreeChoice,
                 atlas_domain::SpellRank::Heightening { initial, .. },
             ) => format!("Rank {initial} · "),
             _ => String::new(),
@@ -165,7 +165,7 @@ pub(crate) fn summary(
                 ));
             }
             match rule.change {
-                Learned if matches!(rule.limit, NewRituals { .. }) => "Choose a ritual you haven’t learned".into(),
+                Learned if matches!(rule.limit, NewRituals) => "Choose a ritual you haven’t learned".into(),
                 Book if rule.limit == StudiousSpell => "Add to your spellbook if missing".into(),
                 atlas_domain::SpellChange::Familiar => {
                     if rule.picks().is_some() {
@@ -221,7 +221,7 @@ pub(crate) fn summary(
                             "Temporary repertoire spell"
                         }
                         ApparitionAddition => "Add to apparition repertoire",
-                        RepertoireChoice { .. } => "Repertoire choice",
+                        RepertoireChoice => "Repertoire choice",
                         Gift => "Bloodline gift",
                         MysteryGift => "Mystery spell",
                         _ => "Add to repertoire",
@@ -348,7 +348,7 @@ pub(crate) fn summary(
                         PreparedCantripChoice => {
                             "choose during daily preparations · At will".to_owned()
                         }
-                        DailyChoice { picks } => format!("choose {picks} · Once per day each"),
+                        DailyChoice => format!("choose {} · Once per day each",rule.picks()?),
                         UnspecifiedFrequency => "frequency unspecified".to_owned(),
                         _ => "once per day".to_owned(),
                     };

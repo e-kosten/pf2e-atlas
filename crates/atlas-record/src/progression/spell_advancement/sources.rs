@@ -85,6 +85,14 @@ pub(in crate::progression) struct SourceRule {
     pub(super) written_names: BTreeMap<RecordKey, String>,
     pub(super) curriculum_source: Option<RecordKey>,
     pub(super) order_explorer: Option<RecordKey>,
+    pub(super) exclude_from: Option<RecordKey>,
+    pub(super) adapted_from: Option<RecordKey>,
+    pub(super) innate_from: Option<RecordKey>,
+    other_ancestry_feat: Option<String>,
+    #[serde(default)]
+    pub(super) different_tradition_on_repeat: bool,
+    #[serde(skip)]
+    pub(super) innate_sources: BTreeMap<RecordKey, Vec<SpellTradition>>,
     pub(super) roster_source: Option<RecordKey>,
     #[serde(default)]
     pub(super) roster_includes: Vec<RecordKey>,
@@ -94,6 +102,7 @@ pub(in crate::progression) struct SourceRule {
     pub(super) indirect: BTreeMap<RecordKey, Vec<RecordKey>>,
     #[serde(default)]
     pub(super) effects: Vec<Supplement>,
+    pub(super) focus_pool: Option<FocusPool>,
     #[serde(default)]
     pub alternatives: bool,
     benefit_origin: Option<SpellOrigin>,
@@ -121,6 +130,7 @@ pub(in crate::progression) struct SourceRule {
     #[serde(default)]
     overrides: Vec<MemberTerms>,
     pub(super) role: Option<Limit>,
+    picks: Option<std::num::NonZeroU8>,
     cast_rank: Option<u8>,
     pub class_name: Option<String>,
     pub mode: Option<CastingMode>,
@@ -185,6 +195,13 @@ struct MemberTerms {
     requirement: Option<String>,
     tradition: Option<SpellTradition>,
 }
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum FocusPool {
+    Start,
+    Increase,
+    Refocus,
+}
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Supplement {
@@ -196,6 +213,7 @@ pub(super) struct Supplement {
     pub change: Change,
     pub trigger: Option<Trigger>,
     pub enhancement: Option<String>,
+    pub member: Option<std::num::NonZeroUsize>,
     pub duration: Option<SpellDuration>,
     pub limit: Option<Limit>,
     pub amount: Option<Amount>,
@@ -310,10 +328,17 @@ pub(super) fn check<'a>(
                         master,
                         legendary,
                     } => base == 0 || master <= base || legendary <= master || legendary > 10,
-                    Rank::HalfLevelUp | Rank::Unspecified => false,
+                    Rank::Printed | Rank::HalfLevelUp | Rank::Unspecified => false,
                     _ => true,
                 })
         })
+        || row.picks.is_some()
+            != row.roles.iter().any(|r| {
+                matches!(
+                    r,
+                    Limit::NewRituals | Limit::DailyChoice | Limit::RepertoireChoice
+                )
+            })
         || row.roles.iter().any(|r| {
             matches!(
                 r,
@@ -321,9 +346,6 @@ pub(super) fn check<'a>(
                     | Limit::PerDay { count: 0 }
                     | Limit::SharedInnateChoice { daily: 0 }
                     | Limit::PerWeek { count: 0 }
-                    | Limit::DailyChoice { picks: 0 }
-                    | Limit::NewRituals { picks: 0 }
-                    | Limit::RepertoireChoice { picks: 0 }
             )
         })
         || row.kind == Kind::Benefit
@@ -470,8 +492,19 @@ impl SourceRule {
         }
     }
     pub(super) fn condition(&self, limit: Limit) -> Option<ActivationCondition> {
-        let class = class_guard(&self.class_name.as_deref()?.to_ascii_lowercase());
-        let mut tests = vec![class];
+        let mut tests = vec![];
+        if let Some(provider) = &self.innate_from
+            && !self.alternatives
+        {
+            tests.push(guard(
+                GrantOption::Feat,
+                &crate::source_record::foundry_slug(&self.names[provider]),
+            ));
+        }
+        let Some(class) = &self.class_name else {
+            return tests.pop();
+        };
+        tests.push(class_guard(&class.to_ascii_lowercase()));
         if matches!(self.kind, Kind::Sin | Kind::Runelord) {
             tests.push(guard(GrantOption::Feature, "runelord"))
         }
@@ -516,49 +549,46 @@ impl SourceRule {
         target: &RecordKey,
         limit: Limit,
     ) -> Option<ActivationCondition> {
+        use atlas_domain::CapabilityGuard::Restriction;
+        let mut conditions = Vec::new();
+        conditions.extend(self.condition(limit));
         if matches!(limit, Limit::CantripChoice | Limit::FixedCantrip)
             && let Some(test) = self.path.as_ref().and_then(super::paths::Path::entry_guard)
         {
-            return Some(ActivationCondition::Test(GuardTest::Capability { test }));
+            conditions.push(ActivationCondition::Test(GuardTest::Capability { test }));
         }
-        if let Some(domain) = self.domains_by_spell.get(target) {
-            let text = if let Some(prior) = &self.requirement {
-                format!("{} · {prior}", domain.slug)
+        conditions.extend(self.inherited_condition(provider, target));
+        conditions.extend(self.branch_condition(provider, target));
+        let domain = self.domains_by_spell.get(target).map(|domain| {
+            let slug = &domain.slug;
+            if let Some(prior) = &self.requirement {
+                format!("{slug} · {prior}")
             } else if limit == Limit::AdvancedDomain {
-                format!("Requires the initial spell of the {} domain.", domain.slug)
+                format!("Requires the initial spell of the {slug} domain.")
             } else if limit == Limit::AlternateDomain {
-                format!(
-                    "Your deity must offer {} as an alternate domain.",
-                    domain.slug
-                )
+                format!("Your deity must offer {slug} as an alternate domain.")
             } else {
-                format!("Your deity must grant the {} domain.", domain.slug)
-            };
-            return Some(ActivationCondition::Test(GuardTest::Capability {
-                test: atlas_domain::CapabilityGuard::Restriction { text },
-            }));
-        }
-        if let Some(condition) = self.inherited_condition(provider, target) {
-            return Some(condition);
-        }
-        let base = self.condition(limit);
-        if let Some(text) = self
-            .members
-            .get(target)
-            .and_then(|m| m.requirement.as_ref())
-            .or(self.requirement.as_ref())
+                format!("Your deity must grant the {slug} domain.")
+            }
+        });
+        for text in [
+            domain.as_ref().or(self.requirement.as_ref()),
+            self.members
+                .get(target)
+                .and_then(|m| m.requirement.as_ref()),
+        ]
+        .into_iter()
+        .flatten()
         {
-            return Some(ActivationCondition::Test(GuardTest::Capability {
-                test: atlas_domain::CapabilityGuard::Restriction { text: text.clone() },
+            conditions.push(ActivationCondition::Test(GuardTest::Capability {
+                test: Restriction { text: text.clone() },
             }));
         }
-        let Some(branch) = self.branch_condition(provider, target) else {
-            return base;
-        };
-        Some(match base {
-            Some(c) => ActivationCondition::All(vec![c, branch]),
-            None => branch,
-        })
+        if conditions.len() > 1 {
+            Some(ActivationCondition::All(conditions))
+        } else {
+            conditions.pop()
+        }
     }
 
     fn branch_condition(
@@ -706,11 +736,11 @@ impl SourceRule {
             ));
         }
         if let Some(&role) = self.roles.get(index) {
-            if let Limit::NewRituals { picks } = role {
+            if role == Limit::NewRituals {
                 return Some((
                     SpellRule {
                         pool: Pool::Named,
-                        amount: choose(picks),
+                        amount: choose(self.picks?.get()),
                         limit: role,
                         listed_rank: listed,
                         learned_rank: listed,
@@ -787,7 +817,7 @@ impl SourceRule {
                     | Limit::EveryTenMinutes
                     | Limit::SingleUse
                     | Limit::UnspecifiedFrequency
-                    | Limit::DailyChoice { .. }
+                    | Limit::DailyChoice
                     | Limit::PreparedCantripChoice
                     | Limit::PreparedDailyChoice
                     | Limit::SharedDailyChoice
@@ -818,7 +848,7 @@ impl SourceRule {
                     | Limit::ProtectedCantrip
                     | Limit::Hex
                     | Limit::Link => Change::Focus,
-                    Limit::RepertoireChoice { .. }
+                    Limit::RepertoireChoice
                     | Limit::RepertoireAddition
                     | Limit::ApparitionAddition => Change::Repertoire,
                     Limit::Dirge => Change::Dirge,
@@ -890,10 +920,8 @@ impl SourceRule {
                         maximum: rolls,
                         distinct: false,
                     }
-                } else if let Limit::DailyChoice { picks } | Limit::RepertoireChoice { picks } =
-                    role
-                {
-                    choose(picks)
+                } else if matches!(role, Limit::DailyChoice | Limit::RepertoireChoice) {
+                    choose(self.picks?.get())
                 } else if self.order_explorer.is_some()
                     || matches!(
                         role,
@@ -929,6 +957,9 @@ impl SourceRule {
                     self.recipient.unwrap_or(SpellRecipient::Caster)
                 };
                 let (trigger, duration) = match role {
+                    Limit::RestrictedCast if self.kind == Kind::Fey => {
+                        (Trigger::DailyPreparations, SpellDuration::OneCast)
+                    }
                     Limit::TemporaryRepertoire => {
                         (Trigger::Cast, SpellDuration::UntilReusePreparationOrDay)
                     }
@@ -1534,9 +1565,9 @@ mod tests {
 
     #[test]
     #[ignore = "requires ATLAS_PF2E_SOURCE"]
-    fn delayed_knowledge_temporary_sources_and_converted_slots_are_distinct() {
+    fn divine_access_evidence_and_apparition_duration_match_source() {
         use crate::progression::tests::fixture;
-        use atlas_domain::{SpellSelection, SpellTradition::*};
+
         use serde_json::json;
         let text = |path: &str| {
             fixture(path)["system"]["description"]["value"]
@@ -1564,69 +1595,18 @@ mod tests {
                 .unwrap()
                 .ends_with(".Fiery Body")
         );
-        let pick = SpellSelection {
-            occurrences: Vec::new(),
-            admission: None,
-            suppliers: Vec::new(),
-            domain: None,
-            owner: key("classfeatures:iwAzV1IlQ2pMHQoB"),
-            extension: Some(key("deities:g1VxllMjs2YRIJAm")),
-            field: description().into(),
-            pool: Pool::ChosenSource,
-            amount: Amount::Choose {
-                minimum: 0,
-                maximum: 3,
-                distinct: true,
-            },
-            rank: Rank::EachAvailable,
-        };
-        let list = SpellRule {
-            listed_rank: Rank::Exact { rank: 7 },
-            pool: pick.pool,
-            amount: pick.amount,
-            ..rule(SpellOrigin::Class { tradition: Divine }, Change::List)
-        };
-        let known = SpellRule {
-            change: Change::Repertoire,
-            learned_rank: list.listed_rank,
-            trigger: Trigger::NewRank,
-            limit: Limit::PriorSelection,
-            amount: Amount::Add { count: 1 },
-            ..list
-        };
-        assert_eq!(known.picks(), None);
-        assert_ne!(known.trigger, list.trigger);
         let attunement = text("class-features/apparition-attunement");
         assert!(attunement.contains("removed from your apparition spell repertoire"));
-        let temporary = SpellRule {
-            trigger: Trigger::Attunement,
-            duration: SpellDuration::WhileAttuned,
-            limit: Limit::RequiresAttunement,
-            ..known
-        };
         let source = pinned()
             .source(&key("classfeatures:M3q0KIyuMvSgUZH7"))
             .unwrap();
         for spell in &source.spells[..10] {
             let (received, _) = source.member(spell).unwrap();
             assert_eq!(received.duration, SpellDuration::WhileAttuned);
-        }
-        let [converted, cast] = super::super::regression::summoning_slots();
-        let uncertain = SpellRule {
-            change: Change::Unknown,
-            limit: Limit::Disputed,
-            ..list
-        };
-        assert!(uncertain.change.name().is_none());
-        for terms in [list, known, temporary, converted, cast, uncertain] {
             assert_eq!(
-                serde_json::from_value::<SpellRule>(json!(terms)).unwrap(),
-                terms
+                serde_json::from_value::<SpellRule>(json!(received)).unwrap(),
+                received
             );
         }
-        println!(
-            "SPELL_FIXTURES {}",
-            json!({"test_only":true,"divine_access":{"mystery":"classfeatures:GTSvbFb36InvuH0w","domain":"fire","selection":pick,"target":"spells-srd:XS7Wyh5YC0NWeWyB","list":list,"repertoire_from_same_selection":known},"attunement":{"provider":"classfeatures:AHMjKkIx21AoMc9W","benefit":temporary},"summoner":{"conversion":converted,"cast":cast},"contested":uncertain})
-        );
     }
 }

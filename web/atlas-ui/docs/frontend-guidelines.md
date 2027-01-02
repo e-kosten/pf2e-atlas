@@ -2212,15 +2212,14 @@ destinations. Compact table rows suit short progression values; prose-heavy roll
 tables need more cell spacing. Keep source-authored tables as tables.
 
 Use the same verified daily totals in class advancement, the spellcasting
-feature and the inspector. Stack the full schedule, selected benefit and
+feature. Stack the full schedule, selected benefit and
 named prerequisite links in wide List. Run levels down and ranks across.
 Keep cantrips and ranked acquisitions together in **New spells**,
 separate from daily totals. Keep the selected benefit and Search
 accessible near early rows when space allows. Keep keyboard focus clear
 of the docked benefit. When a resize changes layout, reveal a displaced
 picker or selected row.
-In narrower List columns, show one level with stepping and direct
-selection. Keep the
+In narrower List columns, show one level and a single level selector. Keep the
 source beside the first track, footnotes outside the scroller, and level,
 rank and track in each cell’s accessible label. Scroll wide tables locally.
 Sparse rules keep their own timing. Use the service’s track, level and
@@ -2245,17 +2244,16 @@ Keep alternatives and qualified requirements intact.
 
 In both Graph hosts use the service's ranked offers for exploration.
 Use the card’s connection picker for paths in both directions. Put
-scoped **Search** beside every broad rank. A rank already drawn or
+a **Search** link beside every broad rank. A rank already drawn or
 without onward paths remains searchable and contributes no addition
 to the checklist or bulk action. Count drawable connections separately
 from onward spells and the full Search results.
 
-Show a spell source beside applied Search filters, including when the
-toolbar is collapsed or the last clause is cleared. Keep the source out
-of the filter count and editor. Show the original allowance, timing,
-conditions, candidate total and **View progression** in its popover.
-Keep per-spell qualifications on results. Only explicit source removal
-releases the restriction. Preserve the search criteria and order.
+Open spell choices in ordinary Search with editable filters. Keep acquisition
+timing, qualifications and shared allowances in Progression. Clearing the
+filters clears the whole restriction. Use Back to return to the same visit.
+When a local name filter cannot travel, label the full destination count
+using the service’s `search_all` value.
 
 Keep the selected record’s description, prerequisites and distinct
 material facts in its inspector. Leave source directories in the picker

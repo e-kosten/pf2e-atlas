@@ -817,6 +817,7 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                     let (op, n) = match comparison {
                         SpellRank::Exact { rank } => (QueryCompare::Eq, rank),
                         SpellRank::Through { maximum } => (QueryCompare::Lte, maximum),
+                        SpellRank::CantripOrFirst => (QueryCompare::Eq, 1),
                         _ => panic!("unhandled rank"),
                     };
                     filters.push(QueryPredicate::new(QueryExpression::Compare {
@@ -828,6 +829,13 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                 let mut expected = search(QueryPredicate::new(QueryExpression::AllOf {
                     children: filters,
                 }));
+                if comparison == SpellRank::CantripOrFirst {
+                    expected.extend(search(QueryPredicate::new(QueryExpression::AllOf {
+                        children: atlas_record::progression::spell_choice_filters(
+                            tradition, true, false,
+                        ),
+                    })));
+                }
                 for (target, gifts) in &spelling.gifts {
                     let extra = expected.insert(target.clone());
                     assert!(!gifts.is_empty());
@@ -853,7 +861,7 @@ fn spell_list_search_parity_and_trigger_witnesses() {
             ("archetype", (42, 42)),
             ("previous casting", (12, 12)),
             ("innate", (94, 74)),
-            ("granted", (11, 11)),
+            ("granted", (15, 15)),
         ])
     );
     for (source, expected) in [

@@ -240,17 +240,12 @@ fn off_list_and_innate_selections_are_bound_to_the_exact_previous_source() {
             Some(("innate-spell", Set, "spells-srd:0zU8CPejjQFnhZFI")),
         )
         .unwrap();
-    assert_eq!(
-        rules(&atlas, mage, chosen.visit_scope.as_deref()),
-        [(
-            SpellChange::Repertoire,
-            Some(ProgressionSpellInputView::AncestryInnate {
-                source: RecordKey::parse("heritages:gf2CfXocpIQgRsCY").unwrap(),
-                spell: RecordKey::parse("spells-srd:0zU8CPejjQFnhZFI").unwrap(),
-                offer: None,
-                condition: None
-            })
-        )]
+    assert!(
+        matches!(rules(&atlas, mage, chosen.visit_scope.as_deref()).as_slice(),
+        [(SpellChange::Repertoire, Some(ProgressionSpellInputView::AncestryInnate {
+             source,spell,receipt:Some(award),offer:None,condition:None
+        }))] if source.to_string()=="heritages:gf2CfXocpIQgRsCY"
+            && spell.to_string()=="spells-srd:0zU8CPejjQFnhZFI" && &award.target==spell && award.spell.is_some())
     );
     // Figment occurs on both sources. Even an identical member needs a new witness.
     let same_member = atlas
@@ -513,4 +508,202 @@ fn summoner_archetype_fey_options_share_the_primal_pick_and_require_the_initial_
             }
         }
     }
+}
+
+#[test]
+#[ignore = "requires pinned full index"]
+fn another_focus_spell_excludes_the_exact_prior_member() {
+    let atlas = Atlas::open();
+    let owner = "feats-srd:NM5a1tF0OW5mVYdR";
+    let all = super::dependent_spells::grants(&atlas, owner, None);
+    assert_eq!(all.len(), 2);
+    for (prior, remaining) in [
+        ("spells-srd:9BGEf9Sv5rgNBCk0", "Shadow Jump"),
+        ("spells-srd:5ttAVJbWg2GVKmrN", "Dance of Darkness"),
+    ] {
+        let selected = atlas
+            .context(owner, None, Some(("focus-spell", Set, prior)))
+            .unwrap();
+        let grants =
+            super::dependent_spells::grants(&atlas, owner, selected.visit_scope.as_deref());
+        assert_eq!(grants.len(), 1);
+        assert!(grants.iter().any(|g| g == remaining));
+    }
+}
+#[test]
+#[ignore = "requires pinned full index"]
+fn ancestry_innate_keeps_shared_uses_separate_from_lasting_grants() {
+    use atlas_domain::{SpellBenefit, SpellDuration, SpellLimit};
+    let atlas = Atlas::open();
+    let mage = "feats-srd:YNk0BekymS3bBvCT";
+    let source = atlas
+        .context(
+            mage,
+            None,
+            Some(("innate-source", Set, "feats-srd:0UhGmal2reVQVhpQ")),
+        )
+        .unwrap();
+    for (target, limit, duration) in [
+        (
+            "spells-srd:BBvV7qoXGdw09q1C",
+            SpellLimit::AtWill,
+            SpellDuration::Lasting,
+        ),
+        (
+            "spells-srd:qvwIwJ9QBihy8R0t",
+            SpellLimit::SharedDailyChoice,
+            SpellDuration::OneCast,
+        ),
+    ] {
+        let chosen = atlas
+            .context(
+                mage,
+                source.visit_scope.as_deref(),
+                Some(("innate-spell", Set, target)),
+            )
+            .unwrap();
+        let rows = rules(&atlas, mage, chosen.visit_scope.as_deref());
+        let [
+            (
+                _,
+                Some(ProgressionSpellInputView::AncestryInnate {
+                    receipt: Some(award),
+                    ..
+                }),
+            ),
+        ] = rows.as_slice()
+        else {
+            panic!("{rows:?}")
+        };
+        let Some(SpellBenefit::Rule { rule }) = award.spell else {
+            panic!()
+        };
+        assert_eq!((rule.limit, rule.duration), (limit, duration));
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn adaptive_adept_tracks_the_earlier_list_and_clears_a_conflicting_edit() {
+    let atlas = Atlas::open();
+    let owner = "feats-srd:DBWfPOYZaupwo3rz";
+    let pick = |scope: Option<&str>, input: &str, value: &str| {
+        atlas.context(owner, scope, Some((input, Set, value)))
+    };
+    let first = pick(None, "class-tradition", "divine").unwrap();
+    assert!(
+        pick(
+            first.visit_scope.as_deref(),
+            "alternate-tradition",
+            "divine"
+        )
+        .is_err()
+    );
+    let second = pick(
+        first.visit_scope.as_deref(),
+        "alternate-tradition",
+        "arcane",
+    )
+    .unwrap();
+    let third = pick(
+        second.visit_scope.as_deref(),
+        "alternate-cantrip",
+        "spells-srd:6DfLZBl8wKIV03Iq",
+    )
+    .unwrap();
+    let changed = pick(third.visit_scope.as_deref(), "class-tradition", "arcane").unwrap();
+    assert!(changed.cleared.iter().any(|s| s == "Ignition"));
+    let ProgressionResult::Overview(view) = atlas.record(
+        owner,
+        third.visit_scope.as_deref(),
+        ProgressionRead::Overview {
+            include_entry_requirements: true,
+            include_ancestry_evidence: true,
+            include_first_pool: false,
+            include_workspace_header: true,
+        },
+    ) else {
+        panic!()
+    };
+    let steps = view
+        .choices
+        .iter()
+        .filter_map(|link| link.step.as_ref()?.spell.as_ref())
+        .collect::<Vec<_>>();
+    assert_eq!(steps.len(), 1);
+    assert_eq!(steps[0].source.tradition, Some(SpellTradition::Arcane));
+    assert_eq!(third.option_count, Some(steps[0].structural_count));
+    for (mode, allowed, excluded) in [
+        ("prepared", SpellChange::Preparation, SpellChange::Swap),
+        ("repertoire", SpellChange::Swap, SpellChange::Preparation),
+    ] {
+        let edited = pick(third.visit_scope.as_deref(), "spellcasting-mode", mode).unwrap();
+        let result = rules(&atlas, owner, edited.visit_scope.as_deref());
+        assert!(result.iter().any(|(kind, _)| *kind == allowed));
+        assert!(!result.iter().any(|(kind, _)| *kind == excluded));
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn earlier_innate_tradition_binds_every_rank_and_excludes_repeats() {
+    let atlas = Atlas::open();
+    for (owner, input, answer, expected, list) in [
+        (
+            "feats-srd:cIClNoUqtX2SGWfz",
+            "innate-tradition",
+            "divine",
+            3,
+            SpellTradition::Divine,
+        ),
+        (
+            "feats-srd:cIClNoUqtX2SGWfz",
+            "previous-innate-tradition",
+            "divine",
+            3,
+            SpellTradition::Occult,
+        ),
+        (
+            "feats-srd:KgiYiDz1lWoBMRlF",
+            "earlier-innate-feat",
+            "feats-srd:Pat4H0VbmApblZxc",
+            1,
+            SpellTradition::Arcane,
+        ),
+        (
+            "feats-srd:KgiYiDz1lWoBMRlF",
+            "earlier-innate-feat",
+            "feats-srd:3NZSRyoulnzsi3sn",
+            1,
+            SpellTradition::Primal,
+        ),
+    ] {
+        let path = atlas
+            .context(owner, None, Some((input, Set, answer)))
+            .unwrap();
+        let ProgressionResult::Overview(view) = atlas.record(
+            owner,
+            path.visit_scope.as_deref(),
+            ProgressionRead::Overview {
+                include_entry_requirements: true,
+                include_ancestry_evidence: true,
+                include_first_pool: false,
+                include_workspace_header: true,
+            },
+        ) else {
+            panic!()
+        };
+        let lists = view
+            .choices
+            .iter()
+            .filter_map(|l| l.step.as_ref()?.spell.as_ref()?.source.tradition)
+            .collect::<Vec<_>>();
+        assert_eq!(lists, vec![list; expected]);
+    }
+    let owner = "feats-srd:KgiYiDz1lWoBMRlF";
+    assert!(
+        atlas
+            .context(owner, None, Some(("earlier-innate-feat", Set, owner)))
+            .is_err()
+    );
 }

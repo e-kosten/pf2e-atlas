@@ -163,6 +163,7 @@ pub(super) fn questions(
             attuned.records(reader, &route.candidates)?;
             if let Some(chosen) = answers.get(ATTUNED).filter(|v| v.len() <= attuned.limit) {
                 let mut limit = 1;
+                let mut extra_choice = None;
                 if chosen.len() > 1 && !primary_limits.is_empty() {
                     let mut extra =
                         Question::new(PRIMARY_LIMIT, "Additional primary apparitions", 1);
@@ -184,7 +185,7 @@ pub(super) fn questions(
                             ));
                         }
                     }
-                    out.push(extra);
+                    extra_choice = Some(extra);
                 }
                 let mut primary = Question::new(PRIMARY, "Primary apparition", limit);
                 primary.values = attuned
@@ -194,6 +195,7 @@ pub(super) fn questions(
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
                 out.push(attuned);
+                out.extend(extra_choice);
                 out.push(primary);
             } else {
                 out.push(attuned);

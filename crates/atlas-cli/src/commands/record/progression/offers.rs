@@ -270,8 +270,14 @@ fn show_options(
                 && let Some(workspace) = f.workspace
                 && let Some(command) = spell_search_command(&action.predicate, workspace)
             {
+                if let Some(spell) = link.step.as_ref().and_then(|s| s.spell.as_ref()) {
+                    for gift in &spell.exceptions {
+                        line(2, &gift.title);
+                        line(4, &gift.qualification);
+                    }
+                }
                 line(2, &action.label);
-                line(4, &command);
+                println!("    {command}");
             }
         }
         if let Some(page) = page {
@@ -287,7 +293,7 @@ fn show_options(
                     &format!("{} [{}]", entry.title, entry.navigation.record_key),
                 );
                 if let Some(command) = follow_member(entry) {
-                    line(4, &shell_command(&command));
+                    println!("    {}", shell_command(&command));
                 }
                 for note in &entry.qualifications {
                     line(4, note)

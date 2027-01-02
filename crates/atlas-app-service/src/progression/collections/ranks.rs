@@ -14,6 +14,7 @@ struct Terms {
     rank: u8,
     change: Change,
     printed: bool,
+    mixed: bool,
     count: u8,
     common: bool,
     level: Option<u8>,
@@ -26,10 +27,16 @@ impl Terms {
             return Err(invalid());
         };
         let mut printed = false;
+        let mut mixed = false;
         let (rank, change, count, common) = match s.effect {
             Benefit::Rule { rule } => {
                 let rank = match rule.learned_rank {
                     SpellRank::Cantrip => 0,
+                    SpellRank::CantripOrFirst => {
+                        mixed = true;
+                        printed = true;
+                        1
+                    }
                     SpellRank::Exact { rank } => rank,
                     SpellRank::Through { maximum } => {
                         // Only a recurring book schedule has parallel offers
@@ -53,13 +60,27 @@ impl Terms {
             rank,
             change,
             printed,
+            mixed,
             count,
             common,
             level: spell.scheduled_level,
         })
     }
+    fn slice(mut self, rank: u8) -> Option<Self> {
+        if self.rank != rank && !(self.mixed && rank == 0) {
+            return None;
+        }
+        self.rank = rank;
+        Some(self)
+    }
     fn includes(self, printed: &BTreeMap<RecordKey, SpellPathRank>, key: &RecordKey) -> bool {
-        !self.printed || printed.get(key) == Some(&SpellPathRank::Ranked { rank: self.rank })
+        !self.printed
+            || printed.get(key)
+                == Some(&if self.rank == 0 {
+                    SpellPathRank::Cantrip
+                } else {
+                    SpellPathRank::Ranked { rank: self.rank }
+                })
     }
 }
 
@@ -156,42 +177,47 @@ impl Occasion<'_> {
     }
 }
 
-impl RecordOffers {
-    pub(in crate::progression) fn graph_ranks(
-        &self,
-        reader: &ChoiceProjection<'_>,
-        links: &mut Vec<ProgressionLinkView>,
+/// Hold the checked routes while grouping Graph ranks. No link decoding or pool lookup.
+#[derive(Default)]
+pub(super) struct Ranks<'a>(Vec<Occasion<'a>>);
+
+impl<'a> Ranks<'a> {
+    pub(super) fn add(
+        &mut self,
+        key: &'a PoolKey,
+        offer: &'a PoolOffer,
+        route: Route,
+        link: ProgressionLinkView,
     ) -> AppServiceResult<()> {
-        let mut occasions = vec![];
-        let mut rest = vec![];
-        for link in std::mem::take(links) {
-            let Some(spell) = link.step.as_ref().and_then(|step| step.spell.as_ref()) else {
-                rest.push(link);
-                continue;
-            };
-            let key = PoolKey::Spells(spell.source.tradition.ok_or_else(invalid)?);
-            let (key, pool) = self.0.pools.get_key_value(&key).ok_or_else(invalid)?;
-            let route = Route::parse(key, link.visit_scope.as_deref())?;
-            let (provider, source) = route.source.as_ref().ok_or_else(invalid)?;
-            let offer = pool
-                .offers
-                .iter()
-                .find(|offer| {
-                    &offer.provider == provider
-                        && encode("", &offer.source.identity()).as_ref().ok() == Some(source)
-                })
-                .ok_or_else(invalid)?;
-            occasions.push(Occasion {
-                terms: Terms::read(offer)?,
+        let terms = Terms::read(offer)?;
+        if terms.mixed {
+            self.0.push(Occasion {
+                terms: Terms { rank: 0, ..terms },
                 offer,
-                route,
+                route: route.clone(),
                 key,
-                link,
+                link: link.clone(),
                 filtered: None,
             });
         }
-        rest.extend(project(reader, occasions)?.into_iter().map(|s| s.choice));
-        *links = rest;
+        self.0.push(Occasion {
+            terms,
+            offer,
+            route,
+            key,
+            link,
+            filtered: None,
+        });
+        Ok(())
+    }
+    pub(super) fn append(
+        self,
+        reader: &ChoiceProjection<'_>,
+        links: &mut Vec<ProgressionLinkView>,
+    ) -> AppServiceResult<()> {
+        if !self.0.is_empty() {
+            links.extend(project(reader, self.0)?.into_iter().map(|s| s.choice));
+        }
         Ok(())
     }
 }
@@ -205,10 +231,9 @@ impl Visit<'_> {
         if !matches!(self.key, PoolKey::Spells(_)) {
             return Err(invalid());
         }
-        let terms = Terms::read(self.active.ok_or_else(invalid)?)?;
-        if terms.rank != rank {
-            return Err(invalid());
-        }
+        let terms = Terms::read(self.active.ok_or_else(invalid)?)?
+            .slice(rank)
+            .ok_or_else(invalid)?;
         if terms.printed {
             let ranks = spell_paths::printed_ranks(reader, self.domain())?;
             self.qualified = Some(
@@ -242,12 +267,11 @@ impl Visit<'_> {
             {
                 continue;
             }
-            let terms = Terms::read(offer)?;
-            if terms.rank != rank {
+            let Some(terms) = Terms::read(offer)?.slice(rank) else {
                 continue;
-            }
+            };
             let link = self.source(reader, offer)?;
-            let route = Route::parse(self.key, link.visit_scope.as_deref())?;
+            let route = self.source_route(offer)?;
             occasions.push(Occasion {
                 terms,
                 offer,
@@ -342,7 +366,7 @@ fn project(
                 continue;
             }
             let spell = o.spell()?;
-            if o.terms.rank != 0 || spell.schedule_track.is_some() {
+            if !o.terms.mixed && (o.terms.rank != 0 || spell.schedule_track.is_some()) {
                 details.push(o.detail(spell, i > 0));
             }
         }
@@ -379,15 +403,9 @@ fn project(
         if route.spells.is_empty() {
             link.option_count = Some(domain.len());
         }
-        route.member = None;
-        let mut step =
-            steps::collection(key, offer, &route.inputs, &domain, levels::maximum(offer))?;
-        let spell = link
-            .step
-            .as_mut()
-            .and_then(|s| s.spell.take())
-            .ok_or_else(invalid)?;
-        step.spell = Some(spell);
+        let member = route.member.take();
+        let step = link.step.as_mut().ok_or_else(invalid)?;
+        steps::bind_collection(step, offer, &domain, levels::maximum(offer))?;
         let spell = step.spell.as_mut().ok_or_else(invalid)?;
         spell.offer_scope = route.scope(key)?;
         spell.structural_count = domain.len();
@@ -397,23 +415,22 @@ fn project(
         {
             details.push(spells::filter_note(members.len(), domain.len()));
         }
-        let mut filters = route.spells;
-        let local_name = filters.contains_key("spell_name");
-        if filters.contains_key("spell_name") {
-            filters.clear();
-        }
-        if terms.printed {
-            filters.insert("spell_rank".into(), terms.rank.to_string());
-        }
-        spell.browse = spells::search_action(key, offer, &filters);
-        if local_name && let Some(action) = &mut spell.browse {
-            action.label = "Search all candidates".into();
-        }
+        spell.browse = route.search(key, offer);
+        spell.search_all = route.search_all();
         let PoolKey::Spells(tradition) = key else {
             return Err(invalid());
         };
         let tradition = tradition.as_str();
         let rank = terms.rank;
+        if terms.mixed {
+            details.push(
+                "Choose one spell across both ranks, from the tradition of your Adapted Cantrip."
+                    .into(),
+            );
+            if rank == 1 {
+                details.push("You cannot prepare or learn heightened versions or select this as a signature spell.".into());
+            }
+        }
         let label = if rank == 0 && spell.schedule_track.is_some() {
             format!(
                 "{}{} cantrips",
@@ -536,7 +553,10 @@ fn project(
             Change::Innate => "Innate spells",
             _ => "Spells",
         };
-        if terms.change == Change::Repertoire && rank > 1 && !spell.cadence.is_empty() {
+        if terms.change == Change::Repertoire
+            && rank > 1
+            && matches!(spell.source.effect,Benefit::Rule{rule} if rule.trigger==SpellTrigger::OrdinarySlot)
+        {
             details.push("You can learn lower-rank spells heightened to this rank.".into());
         }
         if matches!(spell.source.effect, Benefit::Rule { rule } if rule.limit == SpellLimit::Cold) {
@@ -551,14 +571,16 @@ fn project(
         // The connection previews the whole rank. Its first occasion alone
         // would hide later additions to the same repertoire or spellbook.
         if grouped {
-            // Keep member-specific access and earlier-choice qualifications.
-            link.qualifications.retain(|note| {
-                note != &spell.source.written && note != &timing && !details.contains(note)
-            });
-            link.qualifications.splice(
-                ..0,
-                std::iter::once(timing.clone()).chain(details.iter().cloned()),
-            );
+            link.qualifications = std::iter::once(timing.clone())
+                .chain(details.iter().cloned())
+                .collect();
+            if let Some(member) = member.filter(|m| offer.conditional_members.contains(m)) {
+                link.qualifications
+                    .push(spells::restriction(offer, &member));
+            }
+            if let Some(journal) = &spell.source.journal {
+                link.qualifications.push(journal.heading.clone());
+            }
         }
         spell.graph = Some(SpellGraphRankView {
             rank,
@@ -569,7 +591,7 @@ fn project(
             group: group.into(),
             provider: record_title(summary),
         });
-        link.step = Some(step);
+
         let mut provider = graph::record_node(reader, summary);
         provider.visit_scope = route.inputs.spell_scope(reader, &offer.provider)?;
         rows.push(ProgressionChoiceSourceView {

@@ -80,11 +80,72 @@ fn has_spell(view: &Value, key: &str) -> bool {
 
 #[test]
 #[ignore = "requires ATLAS_PROGRESSION_CORPUS"]
+fn cantrip_commands_keep_both_damage_filters_and_the_separate_harm_condition() {
+    for (owner, damage) in [
+        ("feats-srd:tY9OothqtV3vMQUe", true),
+        ("heritages:By1y7HCfVPgX2GmI", false),
+    ] {
+        let offer = &overview(owner)["result"]["choices"][0];
+        let args = replay(&offer["open_args"]);
+        let out = command()
+            .args(args.iter().filter(|a| *a != "--json"))
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let human = String::from_utf8(out.stdout).unwrap();
+        let search = human
+            .lines()
+            .map(str::trim)
+            .find(|line| line.starts_with("atlas search "))
+            .unwrap();
+        assert!(search.contains(&format!("spell.deals_damage == {damage}")));
+        assert!(search.ends_with("--path-mode=repo"));
+        assert_eq!(human.contains("other direct harm"), !damage);
+    }
+}
+
+#[test]
+#[ignore = "requires ATLAS_PROGRESSION_CORPUS"]
 fn attunement_replays_primary_changes_and_withdrawal_before_opening_vessel_spells() {
     let before = overview("Apparition Attunement");
     assert_eq!(control(&before, "attuned")["max_selections"], 2);
     let one = choose(&before, "attuned", STEWARD);
     let two = choose(&one, "attuned", SPEAKER);
+    let mut full = choose(&two, "attunement-stage", "classfeatures:avLo2Jl3mNWssp0W");
+    for _ in 0..2 {
+        let key = control(&full, "attuned")["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| {
+                v["open_args"].is_array()
+                    && !control(&full, "attuned")["selected"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|s| s["key"] == v["key"])
+            })
+            .unwrap();
+        full = run(&key["open_args"]);
+    }
+    let medium = choose(&full, "primary-limit", "classfeatures:k6c2gesVQ8QuEWGm");
+    let first = choose(&medium, "primary-apparition", STEWARD);
+    let both = choose(&first, "primary-apparition", SPEAKER);
+    assert_eq!(
+        control(&both, "primary-apparition")["selected"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let reduced = run(&by_key(&control(&both, "attuned")["selected"], STEWARD)["remove_args"]);
+    assert_eq!(
+        control(&reduced, "attuned")["selected"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
     let primary = choose(&two, "primary-apparition", STEWARD);
     assert_eq!(members(&primary).len(), 2);
     let args = steward(&primary);

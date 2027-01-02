@@ -58,7 +58,32 @@ pub(super) fn questions(
     let member = answer(answers, SPELL).and_then(|k| RecordKey::parse(k).ok());
     let mut condition = None;
     let mut earlier = None;
-    if let Some((route, grant)) = &prior.literal {
+    let mut receipt = None;
+    let mut path = Question::new(OFFER, "Earlier spell choice", 1);
+    path.bound_to = Some(selected.into());
+    if prior.literal.is_some() {
+        path.values
+            .insert("decision".into(), "Named selection".into());
+    }
+    if !prior.receipts.is_empty() {
+        path.values
+            .insert("awards".into(), "Granted spells and alternatives".into());
+    }
+    for offer in &prior.offers {
+        path.values
+            .insert(offer_key(offer)?, source_notes(offer, None).join(" "));
+    }
+    let active = if path.values.len() > 1 {
+        let selected = answer(answers, OFFER).filter(|id| path.values.contains_key(*id));
+        out.push(path);
+        let Some(id) = selected else { return Ok(()) };
+        spell.bound_to = Some(id.into());
+        id
+    } else {
+        path.values.keys().next().ok_or_else(invalid)?.as_str()
+    };
+    if active == "decision" {
+        let (route, grant) = prior.literal.as_ref().ok_or_else(invalid)?;
         earlier = Some(Box::new(grant.clone()));
         let mut terms = grant.written.clone();
         let mut candidates = route.candidates.clone();
@@ -82,28 +107,13 @@ pub(super) fn questions(
         }
         spell.origin = Some(terms);
         spell.records(reader, &candidates)?;
-    } else if !prior.offers.is_empty() {
-        let offer = if let [only] = prior.offers.as_slice() {
-            only
-        } else {
-            let mut choice = Question::new(OFFER, "Earlier spell choice", 1);
-            choice.bound_to = Some(selected.into());
-            let mut active = None;
-            for offer in &prior.offers {
-                let id = offer_key(offer)?;
-                if answer(answers, OFFER) == Some(&id) {
-                    spell.bound_to = Some(id.clone());
-                    active = Some(offer);
-                }
-                choice
-                    .values
-                    .insert(id, source_notes(offer, None).join(" "));
-            }
-            out.push(choice);
-            let Some(active) = active else {
-                return Ok(());
-            };
-            active
+    } else if active != "awards" {
+        let Some(offer) = prior
+            .offers
+            .iter()
+            .find(|o| offer_key(o).as_deref().ok() == Some(active))
+        else {
+            return Ok(());
         };
         let witness = offer.spell.as_ref().ok_or_else(invalid)?;
         let atlas_domain::Advancement::Spell(stage) = &witness.advancement else {
@@ -115,9 +125,10 @@ pub(super) fn questions(
         spell.origin = Some(source_notes(offer, member.as_ref()).join(" "));
     } else {
         spell.records(reader, &prior.receipts.keys().cloned().collect())?;
-        if let Some(Some(test)) = member.as_ref().and_then(|k| prior.receipts.get(k)) {
-            spell.origin = Some(guard(test)?);
-            condition = Some(Box::new(test.clone()));
+        if let Some((award, test)) = member.as_ref().and_then(|k| prior.receipts.get(k)) {
+            receipt = Some(award.clone());
+            spell.origin = test.as_ref().map(guard).transpose()?;
+            condition = test.clone().map(Box::new);
         }
     }
     if let Some(member) = member.filter(|key| spell.values.contains_key(&key.to_string())) {
@@ -125,6 +136,7 @@ pub(super) fn questions(
             source: RecordKey::parse(selected).map_err(|_| invalid())?,
             spell: member,
             offer: earlier,
+            receipt,
             condition,
         }));
     }

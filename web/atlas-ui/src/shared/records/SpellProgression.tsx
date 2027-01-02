@@ -45,7 +45,7 @@ export function SpellBrowse({
   const spell = link.step?.spell;
   if (!spell || (!spell.browse && !offerFor(link, generation)))
     return <ListLink link={link} />;
-  const searchAll = spell.browse?.label === "Search all candidates";
+  const searchAll = spell.search_all;
   const count = searchAll
     ? spell.structural_count
     : (link.option_count ?? spell.structural_count);
@@ -206,16 +206,7 @@ export function SpellProgression({
     const groups = new Map<string, typeof options>();
     for (const option of options) {
       const spell = option.link.step!.spell!;
-      const key =
-        spell.tradition_branch &&
-        spell.access_qualification &&
-        option.link.qualifications?.length
-          ? JSON.stringify([
-              spell.class_branch,
-              spell.picks,
-              option.link.qualifications,
-            ])
-          : option.value;
+      const key = spell.instruction_group ?? option.value;
       const group = groups.get(key);
       if (group) group.push(option);
       else groups.set(key, [option]);

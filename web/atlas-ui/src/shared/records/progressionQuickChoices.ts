@@ -251,7 +251,7 @@ export function quickSections(
           namedSpellDetails(row.choice, !!budgets && group !== section),
         );
         const sharedDetails =
-          available.length > 1
+          complete && available.length > 1
             ? namedRows[0]?.filter(
                 (term): term is string =>
                   !!term && namedRows.every((details) => !!details?.includes(term)),

@@ -250,7 +250,7 @@ fn spell_mastery_prepares_the_same_four_choices_in_restricted_slots() {
     let slots = benefit(Change::Capacity, Trigger::Acquisition, When::Acquisition);
     for rule in [prepared, slots] {
         assert_eq!(rule.pool, SpellPool::ChosenSource);
-        assert_eq!(rule.limit, Limit::PriorSelection);
+        assert_eq!(rule.limit, Limit::SelectedSpells);
         assert_eq!(rule.picks(), None);
     }
     assert_eq!(prepared.amount, SpellAmount::Total { count: 4 });
@@ -421,6 +421,14 @@ fn gifts_keep_the_learning_rank_separate_from_the_printed_rank() {
     assert_eq!(gift.limit, Limit::Gift);
     assert_eq!(gift.learned_rank, Rank::Exact { rank: 2 });
     assert_eq!(nymph.tradition, Some(SpellTradition::Primal));
+    let phoenix = pinned()
+        .source(&key("classfeatures:TWR1wbPJuCLnGdFZ"))
+        .unwrap();
+    let (cleanse, level) = phoenix.member(&key("spells-srd:SUKaxVZW2TlM8lu0")).unwrap();
+    assert_eq!(
+        (cleanse.listed_rank, cleanse.learned_rank, level),
+        (Rank::Exact { rank: 2 }, Rank::Exact { rank: 4 }, 7)
+    );
     let flames = pinned()
         .source(&key("classfeatures:GTSvbFb36InvuH0w"))
         .unwrap();

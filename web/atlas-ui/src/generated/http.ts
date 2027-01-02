@@ -1320,6 +1320,8 @@ export type SpellRank = {
 } | {
   kind: 'cantrip';
 } | {
+  kind: 'cantrip_or_first';
+} | {
   kind: 'exact';
   /** @minimum 0 */
   rank: number;
@@ -1489,6 +1491,20 @@ export interface SpellUse {
 }
 
 export type SpellLimit = {
+  kind: 'effect_duration';
+  /** @minimum 0 */
+  minutes: number;
+} | {
+  kind: 'optional_effects';
+  /** @minimum 0 */
+  rank: number;
+} | {
+  kind: 'selected_spells';
+} | {
+  kind: 'same_alternate_tradition';
+} | {
+  kind: 'no_heightening_or_signature';
+} | {
   kind: 'focus_access';
 } | {
   kind: 'on_death';
@@ -1539,8 +1555,6 @@ export type SpellLimit = {
   kind: 'at_will_damage';
 } | {
   kind: 'new_rituals';
-  /** @minimum 0 */
-  picks: number;
 } | {
   class_grant: boolean;
   kind: 'replaced_spell';
@@ -1566,8 +1580,6 @@ export type SpellLimit = {
   kind: 'prepared_cantrip_choice';
 } | {
   kind: 'daily_choice';
-  /** @minimum 0 */
-  picks: number;
 } | {
   kind: 'focus_choice';
 } | {
@@ -1576,8 +1588,6 @@ export type SpellLimit = {
   kind: 'unspecified_frequency';
 } | {
   kind: 'repertoire_choice';
-  /** @minimum 0 */
-  picks: number;
 } | {
   kind: 'repertoire_addition';
 } | {
@@ -2028,6 +2038,8 @@ export const CastingMode = {
 } as const;
 
 export interface SpellAdvancement {
+  /** A modification of a particular named spell from this source. */
+  affected_spell?: RecordKey;
   archetype: RecordKey | null;
   effect: SpellAdvancementEffect;
   /** Authored field on the provider. */
@@ -4168,6 +4180,7 @@ export interface ProgressionAwardView {
   spell_budget?: string;
   /** The class whose levels govern this spell award, when applicable. */
   spell_class?: string;
+  spell_display_group?: string;
   /** Common instruction for the whole set of alternatives on one provider. */
   spell_group?: string;
   spell_group_note?: string;
@@ -4698,16 +4711,22 @@ export interface SpellOfferView {
   casting_branch?: string;
   /** Required class for a shared choice. A class can have several tradition branches. */
   class_branch?: string;
+  compact_rank?: string;
   condition?: Condition;
   /** @minimum 0 */
   conditional_candidates: number;
   exceptions?: SpellAlternativeView[];
   /** Graph-only grouping of a checked spell choice, without consuming picks. */
   graph?: SpellGraphRankView;
+  instruction_group?: string;
   offer_scope?: string;
   /** @minimum 0 */
   picks?: number;
   rank_label?: string;
+  /** A local acquisition already explained by this offer, if both rows are loaded. */
+  represented_address?: string;
+  /** @minimum 0 */
+  schedule_level?: number;
   /** Only attach a class pick to the matching provider's verified table. */
   schedule_track?: CastingTrack;
   /**
@@ -4715,6 +4734,7 @@ export interface SpellOfferView {
      * @minimum 0
      */
   scheduled_level?: number;
+  search_all?: boolean;
   /** Stable within the projection. Only rank and quantity vary in scheduled rows. */
   series: string;
   source: SpellAdvancement;
@@ -9153,6 +9173,8 @@ export type ProgressionSpellInputView = {
   kind: 'ancestry_innate';
   /** The provider can have several picks with the same member. */
   offer?: SpellAdvancement;
+  /** The named award retains the selection role, frequency and lifetime. */
+  receipt?: Receipt;
   source: RecordKey;
   spell: RecordKey;
 };

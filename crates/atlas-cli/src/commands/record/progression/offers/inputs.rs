@@ -32,7 +32,8 @@ fn offer_id(link: &ProgressionLinkView) -> String {
 
 // Bound both the command size and the number of service reads. Rebuild the
 // cursor from the resolved selections so changing an answer never grows it.
-const MAX_EDITS: usize = 8;
+// Capacity, four attunements, primary limit, two primaries and the next edit.
+const MAX_EDITS: usize = 9;
 const MAX_BYTES: usize = 2048;
 type Edit = (String, Op, Option<String>);
 

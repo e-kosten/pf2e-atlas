@@ -421,6 +421,7 @@ fn book_filter_preserves_structural_offer_and_budget_even_for_empty_results() {
         }
         let mut expected_spell = pick.step.as_ref().unwrap().spell.clone().unwrap();
         expected_spell.browse.as_mut().unwrap().label = "Search all candidates".into();
+        expected_spell.search_all = Some(true);
         assert_eq!(
             active.choice.step.as_ref().unwrap().spell.as_ref(),
             Some(&expected_spell)
@@ -779,6 +780,51 @@ fn rank(link: &ProgressionLinkView) -> &atlas_app_model::SpellGraphRankView {
 
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn adaptive_adept_has_one_pick_and_two_disjoint_searchable_rank_views() {
+    let atlas = Atlas::open();
+    let provider = "feats-srd:DBWfPOYZaupwo3rz";
+    let choices = list(&atlas, provider);
+    let links = ranked(&atlas, provider, Outgoing);
+    assert_eq!(links.len(), 8);
+    let mut lists = 0;
+    for choice in &choices.choices {
+        let Some(spell) = choice.step.as_ref().and_then(|s| s.spell.as_ref()) else {
+            continue;
+        };
+        lists += 1;
+        assert_eq!(spell.picks, Some(1));
+        let all = searched_members(&atlas, choice)
+            .into_iter()
+            .map(|x| x.navigation.record_key)
+            .collect::<BTreeSet<_>>();
+        let mut union = BTreeSet::new();
+        let mut ranks = BTreeSet::new();
+        for link in &links {
+            let step = link.step.as_ref().unwrap();
+            if step.offer != choice.step.as_ref().unwrap().offer {
+                continue;
+            }
+            assert!(ranks.insert(rank(link).rank));
+            assert!(
+                rank(link)
+                    .details
+                    .iter()
+                    .all(|s| !s.contains("each level") && !s.contains("gain slots"))
+            );
+            let members = searched_members(&atlas, link);
+            assert!(!members.is_empty());
+            for member in members {
+                assert!(union.insert(member.navigation.record_key));
+            }
+        }
+        assert_eq!(ranks, BTreeSet::from([0, 1]));
+        assert_eq!(all, union);
+    }
+    assert_eq!(lists, 4);
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
 fn graph_rank_visits_preserve_the_source_and_learning_rank() {
     let atlas = Atlas::with_metrics(true);
     let read = |key: &str, direction| ranked(&atlas, key, direction);
@@ -874,6 +920,57 @@ fn graph_rank_visits_preserve_the_source_and_learning_rank() {
     assert_eq!(wizard[6].option_count, Some(65));
     assert_eq!(bard[3].option_count, Some(353));
     assert_eq!(rank(&bard[3]).onward, 9);
+    for link in [&wizard[3], &bard[3]] {
+        let ProgressionSubjectResult::ChoiceOverview {
+            node,
+            options: Some(options),
+            active: Some(active),
+            ..
+        } = atlas
+            .subject(
+                id(&link.subject),
+                link.visit_scope.as_deref(),
+                ProgressionSubjectRead::ChoiceOverview { paths_only: false },
+            )
+            .unwrap()
+        else {
+            panic!()
+        };
+        let browse = |l: &ProgressionLinkView| {
+            l.step
+                .as_ref()
+                .unwrap()
+                .spell
+                .as_ref()
+                .unwrap()
+                .browse
+                .as_ref()
+                .unwrap()
+                .predicate
+                .clone()
+        };
+        let predicate = node.spell_search.as_ref().unwrap().predicate.clone();
+        assert_eq!(predicate, browse(link));
+        assert_eq!(predicate, browse(&active.choice));
+        assert_eq!(
+            &predicate,
+            &options
+                .step
+                .as_ref()
+                .unwrap()
+                .spell
+                .as_ref()
+                .unwrap()
+                .browse
+                .as_ref()
+                .unwrap()
+                .predicate
+        );
+        let members = search_keys(&atlas, predicate, link.option_count.unwrap());
+        if std::ptr::eq(link, &wizard[3]) {
+            assert!(members.iter().any(|s| s == "spells-srd:sxQZ6yqTn0czJxVd"));
+        }
+    }
     let third = &wizard[3];
     let ProgressionSubjectResult::ChoiceOverview {
         active, sources, ..
@@ -1605,7 +1702,7 @@ fn search_keys(
     use atlas_app_model::{SearchCriteria, SearchPageRequest, SearchResultsRequest};
     let filter = Some(predicate);
     let mut members = Vec::new();
-    for page in 1..=count.div_ceil(100) {
+    for page in 1..=count.div_ceil(100).max(1) {
         let result = atlas
             .app
             .search_page(
@@ -1641,7 +1738,7 @@ fn search_keys(
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
 fn every_open_spell_filter_matches_its_members_across_pages() {
     use crate::progression::{
-        collections::spells::search_action, qualification_audit::audit_reader,
+        collections::spells::scoped_search, qualification_audit::audit_reader,
     };
     use atlas_domain::{Advancement, SpellAdvancementEffect, SpellRank, SpellTradition::*};
     use atlas_search::{BuildCatalog, PoolKey, PoolQuery};
@@ -1664,23 +1761,29 @@ fn every_open_spell_filter_matches_its_members_across_pages() {
             let SpellAdvancementEffect::Rule { rule } = source.effect else {
                 panic!("untyped spell offer")
             };
-            let mut cases = vec![(BTreeMap::new(), offer.members.clone())];
-            if rule.adds_each_level()
-                && let SpellRank::Through { maximum } = rule.learned_rank
-            {
+            let mut cases = vec![(None, offer.members.clone())];
+            let mut ranks = vec![];
+            match rule.learned_rank {
+                SpellRank::Through { maximum } if rule.adds_each_level() => ranks.push(maximum),
+                SpellRank::CantripOrFirst => ranks.extend([0, 1]),
+                SpellRank::Exact { rank } => cases.push((Some(rank), offer.members.clone())),
+                SpellRank::Cantrip => cases.push((Some(0), offer.members.clone())),
+                SpellRank::Through { maximum } => {
+                    cases.push((Some(maximum), offer.members.clone()))
+                }
+                _ => panic!("unknown pick rank"),
+            }
+            for rank in ranks {
                 let members = offer
                     .members
                     .iter()
-                    .filter(|m| pool.level(m) == Some(maximum))
+                    .filter(|m| pool.level(m) == Some(rank))
                     .cloned()
                     .collect();
-                cases.push((
-                    BTreeMap::from([("spell_rank".into(), maximum.to_string())]),
-                    members,
-                ));
+                cases.push((Some(rank), members));
             }
-            for (filters, members) in cases {
-                let action = search_action(&key, offer, &filters).unwrap();
+            for (rank, members) in cases {
+                let action = scoped_search(&key, offer, &Default::default(), rank).unwrap();
                 let query = serde_json::to_string(&action.predicate).unwrap();
                 let found = by_query.entry(query).or_insert_with(|| {
                     search_keys(&atlas, action.predicate, members.len())

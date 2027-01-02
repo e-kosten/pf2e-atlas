@@ -307,6 +307,70 @@ fn prepared_feature(html: &Html, class: &str) -> Option<SourceRule> {
     Some(row)
 }
 
+fn lesson_roles(html: &Html) -> Option<Vec<Limit>> {
+    let mut paragraphs = html.root_element().child_elements();
+    let p = paragraphs.next()?;
+    if p.value().name() != "p" || paragraphs.next().is_some() {
+        return None;
+    }
+    let text = p.text().collect::<String>();
+    let (intro, gain) = text.split_once("You gain the ")?;
+    if intro.contains(SPELL) {
+        return None;
+    }
+    let spell = |s: &str| {
+        s.strip_prefix(SPELL)
+            .is_some_and(|v| v.ends_with(']') && v.matches(']').count() == 1)
+    };
+    let (hex, rest) = gain.split_once(" hex")?;
+    if !spell(hex) {
+        return None;
+    }
+    let learned = [
+        ", and your familiar learns ",
+        "; your familiar learns ",
+        ". Your familiar learns ",
+    ]
+    .iter()
+    .find_map(|prefix| rest.strip_prefix(prefix))?
+    .strip_suffix('.')?;
+    if spell(learned) {
+        return Some(vec![Limit::Hex, Limit::Familiar]);
+    }
+    let (head, last) = learned
+        .strip_prefix("your choice of ")?
+        .rsplit_once(", or ")?;
+    let mut choices = head.split(", ");
+    (spell(last) && choices.clone().count() == 3 && choices.all(spell)).then(|| {
+        vec![
+            Limit::Hex,
+            Limit::FamiliarChoice,
+            Limit::FamiliarChoice,
+            Limit::FamiliarChoice,
+            Limit::FamiliarChoice,
+        ]
+    })
+}
+
+#[test]
+fn lessons_require_the_actual_learning_clause() {
+    let link = format!("{SPELL}Spell]");
+    let lesson = |tail: &str| {
+        lesson_roles(&Html::parse_fragment(&format!(
+            "<p>You gain the {link} hex, and your familiar learns {tail}.</p>"
+        )))
+    };
+    assert_eq!(lesson(&link), Some(vec![Limit::Hex, Limit::Familiar]));
+    assert!(lesson("").is_none());
+    assert!(lesson(&format!("nothing. For example {link}")).is_none());
+    assert!(
+        lesson(&format!(
+            "your choice of {link}, {link}, or {link}.</p><p>Also {link}"
+        ))
+        .is_none()
+    );
+}
+
 pub(super) fn read(rules: &RuleInputs<'_>, hash: &str) -> Result<Option<SourceRule>, String> {
     let record = rules.record();
     let key = record.key();
@@ -317,18 +381,33 @@ pub(super) fn read(rules: &RuleInputs<'_>, hash: &str) -> Result<Option<SourceRu
         ("druid-order", "druid", Kind::Roster),
         ("magus-hybrid-study", "magus", Kind::Roster),
         ("witch-patron", "witch", Kind::Roster),
+        ("witch-lesson", "witch", Kind::Roster),
         ("animist-apparition", "animist", Kind::Apparition),
         ("oracle-mystery", "oracle", Kind::Mystery),
         ("sorcerer-bloodline", "sorcerer", Kind::Roster),
     ]
     .into_iter()
     .filter(|(tag, ..)| tags.iter().any(|t| t == tag));
-    let Some((_, class, kind)) = matches.next() else {
+    let Some((tag, class, kind)) = matches.next() else {
         return Ok(None);
     };
     let error = || format!("Check tagged {class} spell sections on {key}");
     if matches.next().is_some() || !classes.iter().any(|c| c == class) {
         return Err(error());
+    }
+    if tag == "witch-lesson" {
+        let (_, html) = rules.declaration_text().ok_or_else(error)?;
+        let roles = lesson_roles(&html).ok_or_else(error)?;
+        return Ok(Some(SourceRule {
+            kind,
+            source_hash: hash.into(),
+            class_name: Some("Witch".into()),
+            mode: Some(CastingMode::Prepared),
+            roles,
+            at_provider_level: true,
+            references: Some(References::All),
+            ..Default::default()
+        }));
     }
     if matches!(class, "druid" | "magus" | "witch") {
         let mut row = prepared_feature(&rules.declaration_text().ok_or_else(error)?.1, class)

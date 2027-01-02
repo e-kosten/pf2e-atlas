@@ -32,6 +32,7 @@ pub(in crate::progression) struct SpellTarget {
     focus: bool,
     cantrip: bool,
     psychic: bool,
+    hex: bool,
     common_familiar_target: bool,
 }
 
@@ -69,6 +70,7 @@ impl SpellTarget {
             },
             focus: item.spell_focus().value()?,
             cantrip: item.spell_cantrip().value()?,
+            hex: item.traits().value()?.iter().any(|t| t == "hex"),
             psychic: item.traits().value()?.iter().any(|t| t == "psychic"),
             common_familiar_target: matches!(
                 item.rarity().value(),
@@ -92,7 +94,7 @@ impl SpellTarget {
         if self.ritual {
             return benefit == SpellBenefit::Ritual
                 || matches!(benefit, SpellBenefit::Rule { rule } if
-                matches!(rule.limit, atlas_domain::SpellLimit::NewRituals { .. })
+                matches!(rule.limit, atlas_domain::SpellLimit::NewRituals)
                 && rule.change == atlas_domain::SpellChange::Learned
                 && rule.listed_rank == (atlas_domain::SpellRank::Exact { rank:self.rank }));
         }
@@ -110,15 +112,16 @@ impl SpellTarget {
                             }
                 }
                 atlas_domain::SpellChange::Focus => {
-                    (self.focus
-                        || self.cantrip
-                            && matches!(
-                                rule.limit,
-                                atlas_domain::SpellLimit::ProtectedCantrip
-                                    | atlas_domain::SpellLimit::Hex
-                                    | atlas_domain::SpellLimit::Grave
-                                    | atlas_domain::SpellLimit::Link
-                            ))
+                    (rule.limit != atlas_domain::SpellLimit::Hex || self.hex)
+                        && (self.focus
+                            || self.cantrip
+                                && matches!(
+                                    rule.limit,
+                                    atlas_domain::SpellLimit::ProtectedCantrip
+                                        | atlas_domain::SpellLimit::Hex
+                                        | atlas_domain::SpellLimit::Grave
+                                        | atlas_domain::SpellLimit::Link
+                                ))
                         && match rule.listed_rank {
                             atlas_domain::SpellRank::Cantrip => self.cantrip,
                             atlas_domain::SpellRank::Exact { rank } => {

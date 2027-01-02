@@ -25,6 +25,7 @@ impl Benefits<'_> {
             text,
             self.source.condition(terms.limit),
             self.source.selector,
+            None,
         );
     }
 
@@ -35,10 +36,12 @@ impl Benefits<'_> {
         text: impl Into<String>,
         condition: Option<atlas_domain::ActivationCondition>,
         selector: Option<atlas_domain::ClassTraditionSource>,
+        affected_spell: Option<atlas_domain::RecordKey>,
     ) {
         let tradition = terms.tradition();
         let text = text.into();
         let stage = SpellAdvancement {
+            affected_spell,
             varies_by_tradition: self.source.alternatives || self.source.selector.is_some(),
             field: if self.source.kind == Kind::TraditionChoice {
                 "/system/rules/0/choices"
@@ -49,11 +52,18 @@ impl Benefits<'_> {
             level,
             tradition,
             mode: match self.source.kind {
-                Kind::Benefit if terms.limit == Limit::OtherTradition => match terms.change {
-                    Change::Swap => Some(CastingMode::Repertoire),
-                    Change::Preparation => Some(CastingMode::Prepared),
-                    _ => None,
-                },
+                Kind::Benefit
+                    if matches!(
+                        terms.limit,
+                        Limit::OtherTradition | Limit::SameAlternateTradition
+                    ) =>
+                {
+                    match terms.change {
+                        Change::Swap => Some(CastingMode::Repertoire),
+                        Change::Preparation => Some(CastingMode::Prepared),
+                        _ => None,
+                    }
+                }
                 Kind::Expansion => Some(if terms.change == Change::Capacity {
                     CastingMode::Prepared
                 } else {
@@ -76,13 +86,34 @@ impl Benefits<'_> {
         if self.source.alternatives
             && let Some(t) = tradition
         {
-            grant.steps[0].condition = Some(atlas_domain::ActivationCondition::Test(
-                atlas_domain::GuardTest::Capability {
+            let branch = if self.source.innate_sources.is_empty() {
+                atlas_domain::ActivationCondition::Test(atlas_domain::GuardTest::Capability {
                     test: atlas_domain::CapabilityGuard::Restriction {
                         text: format!("If this selection uses the {} tradition.", t.as_str()),
                     },
-                },
-            ));
+                })
+            } else {
+                atlas_domain::ActivationCondition::Test(atlas_domain::GuardTest::PriorSelection {
+                    providers: self
+                        .source
+                        .innate_sources
+                        .iter()
+                        .filter(|(_, lists)| lists.contains(&t))
+                        .map(|(provider, _)| provider.to_string())
+                        .collect(),
+                    flag: if self.source.different_tradition_on_repeat {
+                        "distinct-innate-tradition"
+                    } else {
+                        "innate-tradition"
+                    }
+                    .into(),
+                    value: t.as_str().into(),
+                })
+            };
+            grant.steps[0].condition = Some(match grant.steps[0].condition.take() {
+                None => branch,
+                Some(base) => atlas_domain::ActivationCondition::All(vec![base, branch]),
+            });
         }
         if let Some(selector) = selector
             && let Some(tradition) = tradition
@@ -152,22 +183,66 @@ impl Benefits<'_> {
                 text,
             )
         }
+        match src.focus_pool {
+            Some(sources::FocusPool::Start) => self.initial_focus(1),
+            Some(sources::FocusPool::Increase) => self.add(
+                None,
+                SpellRule {
+                    amount: Amount::Add { count: 1 },
+                    limit: Limit::FocusCap { maximum: 3 },
+                    ..base(Change::FocusPool)
+                },
+                "Increase your focus pool by 1, to a maximum of 3.",
+            ),
+            Some(sources::FocusPool::Refocus) => self.add(
+                None,
+                SpellRule {
+                    amount: Amount::Refill,
+                    trigger: Trigger::Recovery,
+                    limit: Limit::Refocus,
+                    ..base(Change::FocusPool)
+                },
+                "When you Refocus, regain all your Focus Points instead of 1.",
+            ),
+            None => {}
+        }
         for event in &src.effects {
             let terms = event.terms(src.origin());
+            if terms.limit == Limit::SameAlternateTradition
+                && terms.change == Change::LearnPermission
+            {
+                use SpellTradition::*;
+                for tradition in [Arcane, Divine, Occult, Primal] {
+                    self.add(
+                        event.level,
+                        SpellRule {
+                            origin: SpellOrigin::Granted { tradition },
+                            ..terms
+                        },
+                        event.text.clone(),
+                    );
+                }
+                continue;
+            }
             if let Some(flag) = &event.enhancement {
+                use atlas_domain::ActivationCondition as When;
+                let enhancement = When::Test(atlas_domain::GuardTest::Option {
+                    family: atlas_domain::GrantOption::Enhancement,
+                    value: crate::source_record::foundry_slug(&src.name),
+                    producer: None,
+                    label_token: Some(flag.clone()),
+                });
+                let condition = match src.condition(terms.limit) {
+                    Some(base) => When::All(vec![base, enhancement]),
+                    None => enhancement,
+                };
                 self.qualified(
                     event.level,
                     terms,
                     event.text.clone(),
-                    Some(atlas_domain::ActivationCondition::Test(
-                        atlas_domain::GuardTest::Option {
-                            family: atlas_domain::GrantOption::Enhancement,
-                            value: crate::source_record::foundry_slug(&src.name),
-                            producer: None,
-                            label_token: Some(flag.clone()),
-                        },
-                    )),
-                    None,
+                    Some(condition),
+                    src.selector,
+                    event.member.map(|n| src.spells[n.get() - 1].clone()),
                 );
             } else {
                 self.add(event.level, terms, event.text.clone());

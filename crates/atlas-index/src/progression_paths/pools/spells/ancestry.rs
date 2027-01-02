@@ -5,7 +5,7 @@ use atlas_domain::{SpellChange, SpellPool};
 
 #[derive(Default)]
 pub struct AncestryInnateSpells {
-    pub receipts: BTreeMap<RecordKey, Option<ActivationCondition>>,
+    pub receipts: BTreeMap<RecordKey, (Box<atlas_domain::Receipt>, Option<ActivationCondition>)>,
     pub literal: Option<(BuildRoute, SpellAdvancement)>,
     pub offers: Vec<PoolOffer>,
 }
@@ -69,7 +69,7 @@ impl SqliteIndexReader {
                 (Some(Effect::Receive(receipt)), Some(spell)) if receipt.target == spell => {
                     let receipts = &mut by_source.entry(key.0).or_default().receipts;
                     if receipts
-                        .insert(spell, occurrence.condition.clone())
+                        .insert(spell, (receipt.clone(), occurrence.condition.clone()))
                         .is_some()
                     {
                         return Err(IndexError::Invalid(

@@ -403,6 +403,11 @@ schedule. Keep unplaced and conditional rules distinct. The generated
 contract identifier covers these additional fields and requires a matching
 client and service. Existing saved data and visit tokens are unaffected.
 
+Protocol 54 coordinates spell selection amounts, earlier-choice dependencies,
+rank-specific Search and acquisition display identities. Reopen a stale
+Progression visit at its source. A copied ordinary Search filter still has
+the same meaning.
+
 Protocol 53 hands a spell choice to Search as ordinary editable filters.
 The user can remove every filter. The dedicated `spell_offer` request and
 `?offer=` link are invalid, even alongside a valid filter. Reopen the

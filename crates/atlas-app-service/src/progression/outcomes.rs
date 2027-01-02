@@ -46,9 +46,22 @@ pub(super) fn bound_spell_note(
             cast_as,
             ..
         } => {
+            if rule.limit == atlas_domain::SpellLimit::SameAlternateTradition
+                && rule.change != SpellChange::LearnPermission
+            {
+                return None;
+            }
             let name = title(spell)?;
             let cast_as = cast_as.as_str();
             Some(match rule.change {
+                SpellChange::LearnPermission
+                    if rule.limit == atlas_domain::SpellLimit::SameAlternateTradition =>
+                {
+                    format!(
+                        "Choose a cantrip or rank-1 spell from the {} list used for {name}. Cast it as {cast_as}. You can’t prepare or learn the rank-1 spell heightened or make it a signature spell.",
+                        from.as_str()
+                    )
+                }
                 SpellChange::LearnPermission => format!(
                     "Choose {name} from the {} list and cast it using the {cast_as} tradition. You can change traditions when swapping or retraining.",
                     from.as_str()
@@ -60,11 +73,31 @@ pub(super) fn bound_spell_note(
                 _ => return None,
             })
         }
-        AncestryInnate { spell, source, .. } => Some(format!(
-            "Add {} from {} to your repertoire.",
-            title(spell)?,
-            title(source)?
-        )),
+        AncestryInnate {
+            spell,
+            source,
+            receipt,
+            ..
+        } => {
+            let spell = title(spell)?;
+            let source = title(source)?;
+            if let Some(award) = receipt {
+                if let Some(atlas_domain::SpellBenefit::Rule { rule }) = award.spell
+                    && rule.trigger == atlas_domain::SpellTrigger::Cast
+                    && rule.picks().is_some()
+                {
+                    return Some(format!(
+                        "{source} lets you choose {spell} when casting. Confirm whether this counts as gaining the spell before adding it to your repertoire."
+                    ));
+                }
+                if award.role == atlas_domain::ReceiptRole::Offer {
+                    return Some(format!(
+                        "If you gained {spell} through {source}, add it to your repertoire."
+                    ));
+                }
+            }
+            Some(format!("Add {spell} from {source} to your repertoire."))
+        }
     }
 }
 

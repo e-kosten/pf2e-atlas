@@ -64,6 +64,36 @@ fn purpose(d: &Decision) -> Terms {
     }
 }
 
+fn pool_key(
+    purpose: &str,
+    constraints: impl Serialize,
+    domain: &BTreeSet<RecordKey>,
+    offer: &str,
+) -> AppServiceResult<String> {
+    key((
+        "pool",
+        purpose,
+        constraints,
+        domain,
+        domain.is_empty().then_some(offer),
+    ))
+}
+
+pub(super) fn bind_collection(
+    step: &mut ProgressionStepView,
+    offer: &PoolOffer,
+    domain: &BTreeSet<RecordKey>,
+    limit: Option<u8>,
+) -> AppServiceResult<()> {
+    step.pool = pool_key(
+        &step.purpose,
+        (limit, &offer.conditional_members),
+        domain,
+        &step.offer,
+    )?;
+    Ok(())
+}
+
 fn project(
     provider: &RecordKey,
     purpose: String,
@@ -73,13 +103,7 @@ fn project(
 ) -> AppServiceResult<Box<ProgressionStepView>> {
     let offer = key(("offer", provider, origin))?;
     // Empty sets alone cannot establish equivalence.
-    let pool = key((
-        "pool",
-        &purpose,
-        constraints,
-        domain,
-        domain.is_empty().then_some(&offer),
-    ))?;
+    let pool = pool_key(&purpose, constraints, domain, &offer)?;
     Ok(Box::new(ProgressionStepView {
         spell_source: false,
         member_routes: vec![],
@@ -161,13 +185,7 @@ pub(super) fn gift_source(limit: atlas_domain::SpellLimit) -> Option<&'static st
     }
 }
 
-pub(super) fn collection(
-    pool: &PoolKey,
-    offer: &PoolOffer,
-    inputs: &super::paths::offers::Inputs,
-    domain: &BTreeSet<RecordKey>,
-    limit: Option<u8>,
-) -> AppServiceResult<Box<ProgressionStepView>> {
+fn collection_role(pool: &PoolKey, offer: &PoolOffer) -> AppServiceResult<(String, bool)> {
     let provider = &offer.provider;
     let mut independent = false;
     let role = match &offer.source {
@@ -213,9 +231,49 @@ pub(super) fn collection(
             .as_ref()
             .map(|s| (&s.advancement, &s.condition, &s.trigger)))?,
     };
+    Ok((key((pool, role))?, independent))
+}
+
+pub(super) fn collection_identity(
+    pool: &PoolKey,
+    offer: &PoolOffer,
+    limit: Option<u8>,
+) -> AppServiceResult<String> {
+    let (purpose, _) = collection_role(pool, offer)?;
+    let empty = if offer.members.is_empty() {
+        key((
+            "offer",
+            &offer.provider,
+            (
+                pool,
+                offer.source.identity(),
+                super::paths::offers::Inputs::default(),
+            ),
+        ))?
+    } else {
+        String::new()
+    };
+    pool_key(
+        &purpose,
+        (limit, &offer.conditional_members),
+        &offer.members,
+        &empty,
+    )
+}
+
+pub(super) fn collection(
+    pool: &PoolKey,
+    offer: &PoolOffer,
+    route: &super::collections::Route,
+    domain: &BTreeSet<RecordKey>,
+    limit: Option<u8>,
+) -> AppServiceResult<Box<ProgressionStepView>> {
+    let provider = &offer.provider;
+    let inputs = &route.inputs;
+    let (purpose, independent) = collection_role(pool, offer)?;
     let mut step = project(
         provider,
-        key((pool, role))?,
+        purpose,
         (limit, &offer.conditional_members),
         domain,
         (pool, offer.source.identity(), inputs),
@@ -330,7 +388,10 @@ pub(super) fn collection(
             {
                 cadence = "Learn spells as ordinary slots increase. Lower-rank spells can be learned heightened.".into();
             }
-            if !cadence.is_empty() {
+            if rule.adds_each_level()
+                || rule.trigger == SpellTrigger::OrdinarySlot
+                    && rule.change == SpellChange::Repertoire
+            {
                 // The published slot and book schedules vary on these columns only.
                 rule.learned_rank = SpellRank::Unspecified;
                 if rule.trigger == SpellTrigger::OrdinarySlot {
@@ -423,7 +484,33 @@ pub(super) fn collection(
         } else {
             None
         };
+        let address = format!("{provider}/{part}/{index}/{effect}");
+        let supplier_address = spell
+            .supplier
+            .as_ref()
+            .map(|(owner, part, step, effect)| format!("{owner}/{part}/{step}/{effect}"));
+        let represented_address = match (&spell.trigger, &spell.supplier) {
+            (None, None) => Some(address.clone()),
+            (Some(_), Some((owner, ..))) if owner == provider && spell.via.is_none() => {
+                supplier_address.clone().filter(|a| a != &address)
+            }
+            _ => None,
+        };
+        let compact_rank = if let SpellAdvancementEffect::Rule { rule } = source.effect
+            && let Some(n) = quantity
+        {
+            match rule.learned_rank {
+                SpellRank::Cantrip => Some(format!("Cantrips · {n}")),
+                SpellRank::Through { maximum: 1 } | SpellRank::Exact { rank: 1 } => {
+                    Some(format!("Rank 1 · {n}"))
+                }
+                _ => None,
+            }
+        } else {
+            None
+        };
         step.spell = Some(Box::new(atlas_app_model::SpellOfferView {
+            represented_address, compact_rank,
             exceptions: spell
                 .gifts
                 .iter()
@@ -449,6 +536,11 @@ pub(super) fn collection(
                     })
                 })
                 .collect(),
+            search_all: route.search_all(),
+            schedule_level: schedule_track.and_then(|_|spell.scheduled_level.or_else(||matches!(source.effect, SpellAdvancementEffect::Rule{rule} if rule.trigger==SpellTrigger::Acquisition).then_some(1))),
+            instruction_group: if conditioned_list && access_qualification.is_some() && let SpellAdvancementEffect::Rule{rule}=source.effect {
+                Some(key((provider,&class_branch,rule.change,rule.pool,rule.limit,rule.amount,rule.learned_rank,rule.trigger,source.mode))?)
+            } else {None},
             scheduled_level: spell.scheduled_level,
             class_branch,
             casting_branch,
@@ -458,16 +550,13 @@ pub(super) fn collection(
             schedule_track,
             picks: quantity,
             rank_label,
-            supplier_address: spell
-                .supplier
-                .as_ref()
-                .map(|(owner, part, step, effect)| format!("{owner}/{part}/{step}/{effect}")),
-            address: format!("{provider}/{part}/{index}/{effect}"),
+            supplier_address,
+            address,
             series,
             summary,
             cadence,
             offer_scope: None,
-            browse: super::collections::spells::search_action(pool, offer, &Default::default()),
+            browse: route.search(pool,offer),
             source: source.clone(),
             condition: spell.condition.clone(),
             trigger: spell.trigger.clone(),

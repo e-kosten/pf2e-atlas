@@ -271,7 +271,7 @@ impl SqliteIndexReader {
                 Advancement::Capability(c) if matches!(c.target, Capability::SpellList { .. }) => {}
                 Advancement::Spell(s) => match s.effect {
                     Benefit::RankAdditions { .. } if s.archetype.is_some() => {
-                        additions.push((provider, s, &occurrence.condition, (part, step, effect)));
+                        additions.push((provider, s, occurrence, (part, step, effect)));
                         continue;
                     }
                     Benefit::Rule { rule } if rule.is_list_pick() && s.tradition.is_some() => {}
@@ -294,6 +294,7 @@ impl SqliteIndexReader {
                 gifts: BTreeMap::new(),
             };
             rules.push((
+                occurrence,
                 provider,
                 PoolSource::Spell {
                     part,
@@ -307,7 +308,7 @@ impl SqliteIndexReader {
         // A slot by itself never creates a pick. Match only a unique ongoing
         // addition at the declared supplier with the same entry, guard, mode and tradition.
         let mut checked = Vec::with_capacity(rules.len());
-        for (provider, address, mut spell) in rules {
+        for (trigger, provider, address, mut spell) in rules {
             let Advancement::Spell(slot) = &spell.advancement else {
                 checked.push((provider, address, spell));
                 continue;
@@ -320,12 +321,8 @@ impl SqliteIndexReader {
                 continue;
             };
             let owner = &terms.supplier;
-            let mut matched = additions.iter().filter(|(source, s, guard, _)| {
-                source == owner
-                    && **guard == spell.condition
-                    && s.archetype == slot.archetype
-                    && s.mode == slot.mode
-                    && s.tradition == slot.tradition
+            let mut matched = additions.iter().filter(|(source, s, addition, _)| {
+                source == owner && terms.matches_supplier(trigger, slot, addition, s)
             });
             let Some((source, addition, _, (part, step, effect))) = matched.next() else {
                 return Err(IndexError::Invalid(format!(
@@ -560,6 +557,12 @@ impl List {
             let comparison = rule.candidate_rank();
             let mut members = match comparison {
                 SpellRank::Cantrip => self.cantrips.clone(),
+                SpellRank::CantripOrFirst => self
+                    .cantrips
+                    .iter()
+                    .chain(self.ranks.get(&1).into_iter().flatten())
+                    .cloned()
+                    .collect(),
                 SpellRank::Exact { rank } => self.ranks.get(&rank).cloned().unwrap_or_default(),
                 SpellRank::Through { maximum } => self
                     .ranks
@@ -569,7 +572,10 @@ impl List {
                     .collect(),
                 _ => return Err(IndexError::Invalid("missing spell rank comparison".into())),
             };
-            if rule.learned_rank != SpellRank::Cantrip {
+            if !matches!(
+                rule.learned_rank,
+                SpellRank::Cantrip | SpellRank::CantripOrFirst
+            ) {
                 members.retain(|k| !self.cantrips.contains(k));
             }
             if rule.pool == SpellPool::Common {

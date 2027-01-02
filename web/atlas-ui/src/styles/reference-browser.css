@@ -633,23 +633,3 @@
   overflow-wrap: anywhere;
   text-align: start;
 }
-
-.spell-source__details {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-control);
-  max-block-size: 50dvh;
-  overflow: auto;
-  overflow-wrap: anywhere;
-}
-.spell-search-note {
-  font-size: var(--font-size-small);
-  color: var(--muted);
-  padding-inline: var(--space-control);
-}
-
-.spell-source__details a[href],
-.spell-search-note a[href] {
-  text-decoration: underline;
-}

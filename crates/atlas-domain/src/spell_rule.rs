@@ -28,7 +28,7 @@ terms!(SpellRecipient {
 });
 terms!(SpellRank {
     Arcana { base:u8,master:u8,legendary:u8 },
-    Cantrip, Exact { rank: u8 }, Through { maximum: u8 }, EachAvailable,
+    Cantrip, CantripOrFirst, Exact { rank: u8 }, Through { maximum: u8 }, EachAvailable,
     Highest { offset: u8 }, HalfLevelUp, HalfLevelMinus { ranks: u8 },
     Heightening { initial: u8, first_level: u8, interval: u8, increment: u8, maximum: u8 }, SameAsReplaced, SlotMinus { ranks:u8 }, Printed, Unspecified
 });
@@ -150,13 +150,15 @@ pub struct SpellUse {
 }
 
 terms!(SpellLimit {
+    EffectDuration { minutes:u8 }, OptionalEffects { rank:u8 },
+    SelectedSpells, SameAlternateTradition, NoHeighteningOrSignature,
     FocusAccess, OnDeath, CurriculumAccess, ConvertedFocus, TemporaryRepertoire, HeightenedGrant,
     DailyRoll { rolls:u8, sides:u8, face:u8 }, FrequencyChoice { daily:u8 }, TurnReplacement,
     None, InitialSchool, AdvancedSchool, CurriculumSlot, NewCurriculumRank,
-    Muse, Composition, ProtectedCantrip, OncePerDayEach, AtWill, AtWillDamage { deals_damage: bool }, NewRituals { picks: u8 }, ReplacedSpell { class_grant: bool },
+    Muse, Composition, ProtectedCantrip, OncePerDayEach, AtWill, AtWillDamage { deals_damage: bool }, NewRituals, ReplacedSpell { class_grant: bool },
     PerDay { count:u8 }, OncePerHour, PerWeek { count:u8 }, EveryTenMinutes, SingleUse,
-    SharedDailyChoice, PreparedDailyChoice, PreparedCantripChoice, DailyChoice { picks:u8 }, FocusChoice,
-    RepertoireRequired, UnspecifiedFrequency, RepertoireChoice { picks:u8 }, RepertoireAddition, ApparitionAddition, DailyCast, SlotFreeChoice, SlotFreeAlternative, Fervor, FervorFocus, AccessibleFocusChoice,
+    SharedDailyChoice, PreparedDailyChoice, PreparedCantripChoice, DailyChoice, FocusChoice,
+    RepertoireRequired, UnspecifiedFrequency, RepertoireChoice, RepertoireAddition, ApparitionAddition, DailyCast, SlotFreeChoice, SlotFreeAlternative, Fervor, FervorFocus, AccessibleFocusChoice,
     ExcludeHighest { count: u8 }, RankTen, OncePerRank, InterruptedRetainsOriginal,
     SameRankIncludingCantrip, ProtectedRepertoire { origin: ProtectedSpellOrigin }, DistinctRanks, BloodlineGiftPool, ConsciousMindGiftPool, MysteryGiftPool,
     PermanentSelfChoice { lower:SpellUse, higher:SpellUse }, SharedInnateChoice { daily:u8 },
@@ -230,10 +232,10 @@ impl SpellRule {
         match self.limit {
             SpellLimit::TemporaryRepertoire
             | SpellLimit::DailyRoll { .. }
-            | SpellLimit::NewRituals { .. }
+            | SpellLimit::NewRituals
             | SpellLimit::SharedDailyChoice
             | SpellLimit::PreparedDailyChoice
-            | SpellLimit::DailyChoice { .. }
+            | SpellLimit::DailyChoice
             | SpellLimit::SlotFreeChoice
             | SpellLimit::PetSpell { .. }
             | SpellLimit::MythicInnateChoice { .. }
@@ -253,7 +255,10 @@ impl SpellRule {
         ) && self.picks().is_some()
             && matches!(
                 self.candidate_rank(),
-                SpellRank::Exact { .. } | SpellRank::Through { .. } | SpellRank::Cantrip
+                SpellRank::Exact { .. }
+                    | SpellRank::Through { .. }
+                    | SpellRank::Cantrip
+                    | SpellRank::CantripOrFirst
             )
     }
     pub fn tradition(self) -> Option<SpellTradition> {

@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { progressionSearch } from "../src/app/progressionLocation";
 import { stringifySearchParams } from "../src/app/urlState";
-import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
+import { decodeFilterUrl, encodeFilterUrl } from "../src/shared/filters/filterUrl";
 import { decodeSearchStateFromParams } from "../src/shared/filters/searchState";
 
 import {
@@ -126,6 +126,7 @@ test("equal cantrip counts distinguish prior casting and show the matching benef
     const href = await row.getByRole("link").getAttribute("href");
     const params = new URL(href!, page.url()).searchParams;
     expect(params.has("offer")).toBe(false);
+    expect(params.get("filter")).toBeTruthy();
     scopes.add(params.get("filter"));
   }
   expect(scopes.size).toBe(1);
@@ -875,10 +876,9 @@ test("a pending, failed or superseded spell read cannot move the picker or reuse
   await expect(paths).toBeVisible();
   await picker.press("Enter");
   await picker.press("ArrowDown");
-  await picker.press("ArrowDown");
   await picker.press("Enter");
   await expect(
-    section.getByRole("rowheader", { name: "3", exact: true }),
+    section.getByRole("rowheader", { name: "2", exact: true }),
   ).toBeVisible();
   await expect(paths).toHaveAttribute("aria-busy", "false");
   const gate = Promise.withResolvers<void>();
@@ -921,7 +921,7 @@ test("a pending, failed or superseded spell read cannot move the picker or reuse
   await expect(paths).toHaveAttribute("inert", "");
   expect(await firstResult()).toEqual(resultTop);
   await expect(section.locator(".spell-paths-heading")).toContainText(
-    "Previous · Level 3 · Ranks 1–2",
+    "Previous · Level 2 · Rank 1",
   );
   expect(await position()).toEqual(start);
   await expect(
@@ -935,15 +935,19 @@ test("a pending, failed or superseded spell read cannot move the picker or reuse
   await section.getByRole("button", { name: "Retry" }).click();
   await expect(paths).toHaveAttribute("aria-busy", "false");
   await expect(
-    section.getByRole("rowheader", { name: "4", exact: true }),
+    section.getByRole("rowheader", { name: "3", exact: true }),
   ).toBeVisible();
   await expect(section.getByRole("alert")).toHaveCount(0);
   const stale = Promise.withResolvers<void>();
+  const settled = Promise.withResolvers<void>();
   await page.route(
     "**/api/progression/subject",
     async (route) => {
       await stale.promise;
+      const response = route.request().response();
       await route.continue();
+      await (await response)?.finished();
+      settled.resolve();
     },
     { times: 1 },
   );
@@ -952,8 +956,9 @@ test("a pending, failed or superseded spell read cannot move the picker or reuse
   await movePicker(picker, "ArrowDown");
   await expect(paths).toHaveAttribute("aria-busy", "false");
   stale.resolve();
+  await settled.promise;
   await expect(
-    section.getByRole("rowheader", { name: "6", exact: true }),
+    section.getByRole("rowheader", { name: "5", exact: true }),
   ).toBeVisible();
   await expect(section.getByRole("link", { name: "Search 424 spells" })).toBeVisible();
 });
@@ -1656,7 +1661,13 @@ test("Wizard Graph keeps the Search rank independent of drawn paths and compares
   const third = "Rank 3 arcane spells";
   const link = book.getByRole("link", { name: "Search for " + third });
   const url = await link.getAttribute("href");
-  expect(url).toContain("filter=");
+  const filter = new URL(url!, page.url()).searchParams.get("filter");
+  expect(decodeFilterUrl(filter!)).toMatchObject({
+    kind: "all_of",
+    children: expect.arrayContaining([
+      expect.objectContaining({ field: "spell.rank", op: "eq", value: 3 }),
+    ]),
+  });
   await drawGraph(page, third);
   await expect(graphCard(page, third)).toHaveAccessibleName(
     /Rank 3 arcane spells, From level 5/,
@@ -2054,6 +2065,21 @@ test("off-list qualifications leave room for rank actions in the narrow Graph pi
   await expect(calm).toBeVisible();
   const search = row.getByRole("link", { name: /Search for Rank 2/ });
   await expect(search).toBeInViewport();
+  const url = new URL((await search.getAttribute("href"))!, page.url());
+  expect(decodeFilterUrl(url.searchParams.get("filter")!)).toMatchObject({
+    kind: "all_of",
+    children: expect.arrayContaining([
+      expect.objectContaining({
+        kind: "any_of",
+        children: expect.arrayContaining([
+          expect.objectContaining({
+            field: "record.key",
+            values: expect.arrayContaining(["spells-srd:b515AZlB0sridKSq"]),
+          }),
+        ]),
+      }),
+    ]),
+  });
   const button = await rank.boundingBox();
   expect(button!.width).toBeGreaterThan(120);
   expect((await calm.boundingBox())!.y).toBeGreaterThanOrEqual(

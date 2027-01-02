@@ -41,19 +41,16 @@ function representedSources(entries: Connection[], offers: readonly Offer[]) {
   const represented = new Set<string>();
   for (const { step } of offers) {
     const spell = step?.spell;
-    if (!step || !spell || spell.via || ambiguous.has(spell.address)) continue;
-    const trigger = addresses.get(spell.address);
-    if (trigger?.evidence?.record_key !== step.provider) continue;
-    const supplier = spell.trigger ? spell.supplier_address : spell.address;
     if (
-      !supplier ||
-      (spell.trigger && supplier === spell.address) ||
-      ambiguous.has(supplier)
+      !spell?.represented_address ||
+      ambiguous.has(spell.address) ||
+      !addresses.has(spell.address) ||
+      ambiguous.has(spell.represented_address)
     )
       continue;
-    const source = addresses.get(supplier);
+    const source = addresses.get(spell.represented_address);
     if (
-      source?.evidence?.record_key === step.provider &&
+      source &&
       source.outcome.presentation.spell_placement?.kind === "acquisition" &&
       !source.outcome.spell_search &&
       !source.outcome.spell_input

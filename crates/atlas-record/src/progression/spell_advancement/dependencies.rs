@@ -16,6 +16,15 @@ pub enum SpellDependency {
     TraditionChoice(Vec<atlas_domain::SpellTradition>),
     Eidolon,
     OtherTradition,
+    SameAlternateTradition(RecordKey),
+    ExcludeEarlier {
+        source: RecordKey,
+        spells: Vec<RecordKey>,
+    },
+    InnateTradition {
+        sources: std::collections::BTreeMap<RecordKey, Vec<atlas_domain::SpellTradition>>,
+        different_on_repeat: bool,
+    },
     AncestryInnate,
     Preparation {
         pool: atlas_domain::SpellPool,
@@ -38,6 +47,35 @@ pub enum SpellDependency {
     Apparition {
         vessel: RecordKey,
     },
+}
+impl super::sources::SourceRule {
+    pub(super) fn benefit_dependency(&self) -> Result<Option<SpellDependency>, String> {
+        let mut dependency = None;
+        for effect in &self.effects {
+            let next = match effect.limit {
+                Some(SpellLimit::AncestryInnate) => SpellDependency::AncestryInnate,
+                Some(SpellLimit::OtherTradition) => SpellDependency::OtherTradition,
+                Some(SpellLimit::SameAlternateTradition) => {
+                    SpellDependency::SameAlternateTradition(
+                        self.adapted_from
+                            .clone()
+                            .ok_or("Missing prior tradition provider")?,
+                    )
+                }
+                _ => continue,
+            };
+            if dependency
+                .replace(next.clone())
+                .is_some_and(|prev| prev != next)
+            {
+                return Err(format!(
+                    "Independent spell inputs cannot share a selection on {}",
+                    self.name
+                ));
+            }
+        }
+        Ok(dependency)
+    }
 }
 impl super::SpellAdvancementPreparation {
     fn grants_fey_access(&self, key: &RecordKey) -> bool {
@@ -66,6 +104,18 @@ impl super::SpellAdvancementPreparation {
                     .collect(),
             });
         }
+        if !row.innate_sources.is_empty() {
+            return Some(SpellDependency::InnateTradition {
+                sources: row.innate_sources.clone(),
+                different_on_repeat: row.different_tradition_on_repeat,
+            });
+        }
+        if let Some(source) = &row.exclude_from {
+            return Some(SpellDependency::ExcludeEarlier {
+                source: source.clone(),
+                spells: row.spells.clone(),
+            });
+        }
         if row.roster_source.is_some() {
             return Some(SpellDependency::ChosenSchool {
                 schools: row.allowed_schools.clone(),
@@ -76,11 +126,9 @@ impl super::SpellAdvancementPreparation {
             Kind::TraditionChoice => Some(SpellDependency::TraditionChoice(
                 row.tradition_options.clone(),
             )),
-            Kind::Benefit => row.effects.iter().find_map(|event| match event.limit {
-                Some(SpellLimit::AncestryInnate) => Some(SpellDependency::AncestryInnate),
-                Some(SpellLimit::OtherTradition) => Some(SpellDependency::OtherTradition),
-                _ => None,
-            }),
+            Kind::Benefit => row
+                .benefit_dependency()
+                .expect("checked during preparation"),
             Kind::Domain => {
                 let rows = &self.evidence.domains;
                 let eligible = || {
