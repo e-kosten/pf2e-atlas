@@ -1,10 +1,7 @@
 //! Access to a base spell list does not grant every spell on it. A
 //! lasting pick has a checked benefit and its own qualified subset.
 use super::*;
-use crate::{
-    prepared_progression::bodies,
-    query::{compiler::compile_node, validate_query},
-};
+use crate::{prepared_progression::bodies, query::compiler::compile_spell_domains};
 use atlas_domain::{Capability, Effect, SpellAdvancementEffect as Benefit};
 use atlas_record::progression::spell_list_predicate;
 
@@ -209,54 +206,31 @@ impl Lists {
         } else {
             "spell_projection s CROSS JOIN records r ON r.record_id=s.root_record_id".to_owned()
         };
-        // Each domain is a conjunction. Evaluate shared Search clauses once per
-        // spell, keeping nested alternatives (such as Fey gifts) intact.
-        let mut clauses = Vec::new();
-        let mut domains = Vec::new();
-        let mut predicates = Vec::new();
-        for (predicate, _) in &self.0 {
-            let query = validate_query(predicate).map_err(|e| IndexError::Invalid(e.message))?;
-            let atlas_domain::QueryExpression::AllOf { children } = &query.predicate().expression
-            else {
-                return Err(IndexError::Invalid(
-                    "Expected a spell list conjunction".into(),
-                ));
-            };
-            let mut domain = Vec::with_capacity(children.len());
-            for child in children {
-                if let Some(index) = clauses.iter().position(|p| p == child) {
-                    domain.push(index);
-                } else {
-                    let filter = compile_node(child, None, Some(reader), &mut params)?;
-                    domain.push(clauses.len());
-                    clauses.push(child.clone());
-                    predicates.push(format!("({filter}) IS TRUE"));
-                }
-            }
-            domains.push(domain);
-        }
-        let columns = predicates.join(",");
+        let (columns, domains) = compile_spell_domains(
+            self.0.iter().map(|(predicate, _)| predicate),
+            reader,
+            &mut params,
+        )?;
         let sql = format!(
-            "SELECT r.key,coalesce(r.rarity_state='value' AND r.rarity='common',0),{columns}
-             FROM {from} WHERE r.document_kind!='Macro' AND {policy}"
+            "WITH candidates AS MATERIALIZED (
+                SELECT r.key, coalesce(r.rarity_state='value' AND r.rarity='common',0) AS common, {columns}
+                FROM {from} WHERE r.document_kind!='Macro' AND {policy}
+             ) SELECT key, common, {domains} FROM candidates"
         );
         reader.count_statement();
         let mut stmt = reader.native()?.prepare_cached(&sql)?;
         let mut rows = stmt.query(params_from_iter(params))?;
-        let mut matches = vec![false; clauses.len()];
         while let Some(row) = rows.next()? {
-            for (i, matched) in matches.iter_mut().enumerate() {
-                *matched = row.get(2 + i)?;
-            }
-            for (domain, (_, list)) in domains.iter().zip(&mut self.0) {
-                if !domain.iter().all(|&i| matches[i]) {
+            let member = indexed_key(row.get(0)?)?;
+            let common = keys.is_none() && row.get::<_, bool>(1)?;
+            for (i, (_, list)) in self.0.iter_mut().enumerate() {
+                if !row.get::<_, bool>(2 + i)? {
                     continue;
                 }
-                let member = indexed_key(row.get(0)?)?;
-                if keys.is_none() && row.get::<_, bool>(1)? {
+                if common {
                     list.common.insert(member.clone());
                 }
-                list.members.insert(member);
+                list.members.insert(member.clone());
             }
         }
         Ok(())
