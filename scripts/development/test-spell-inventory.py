@@ -139,7 +139,8 @@ class SpellInventory(unittest.TestCase):
 
     def test_domain_requires_a_positive_matching_domain(self):
         event = dict(proposed="domain", target=SPELL, listed=1, level=1,
-                     conditions="fire", limit="domain_spell")
+                     conditions="fire", limit="domain_spell",
+                     restriction="Choose a Player Core domain or another you have access to.")
         focus = dict(kind="focus", rank=dict(kind="exact", rank=1), role=dict(kind="domain_spell"))
         guard = dict(kind="test", value=dict(kind="capability", test=dict(
             restriction=dict(text="fire · Choose a Player Core domain or another you have access to."))))
@@ -148,6 +149,12 @@ class SpellInventory(unittest.TestCase):
         self.assertTrue(audit.compatible(event, receipt))
         self.assertFalse(audit.compatible(event, dict(receipt, condition=dict(kind="not", value=guard))))
         self.assertFalse(audit.compatible(dict(event, conditions="ire"), receipt))
+        self.assertFalse(audit.compatible(dict(event, restriction="Requires a different source."), receipt))
+        cleric = dict(event, class_name="Cleric")
+        self.assertFalse(audit.compatible(cleric, receipt))
+        both = dict(kind="all", value=[dict(kind="test", value=dict(
+            kind="option", family="class", producer=None, value="cleric")), guard])
+        self.assertTrue(audit.compatible(cleric, dict(receipt, condition=both)))
 
     def test_hex_is_an_automatic_focus_grant(self):
         event = dict(proposed="named_hex", target=SPELL, listed=0, level=1, limit=dict(kind="hex"))
@@ -200,15 +207,17 @@ class SpellInventory(unittest.TestCase):
 
     def test_residual_terms_use_source_order_and_independent_rank_evidence(self):
         owner = dict(digest="abc", name="Example")
-        markup = f"@UUID[{UUID}] @UUID[{UUID} II] @UUID[{UUID}]"
+        mist = "spells-srd:Mist000000000001"
+        markup = f"@UUID[{UUID}] @UUID[{UUID} II] @UUID[Compendium.pf2e.spells-srd.Item.Mist]"
         record = dict(type="feat", system=dict(description=dict(value=markup), level=dict(value=7)))
         source = dict(kind="benefit", source_hash="abc", positions=[3, 1],
                       role=dict(innate=dict(kind="daily_choice", count=1)))
         issues = []
         rows = audit.source_terms({FEAT: (owner, record)}, {FEAT: source},
-                                  {"Fireball": {SPELL}}, {SPELL: 3}, issues)
+                                  {"Fireball": {SPELL}, "Mist": {mist}}, {SPELL: 3, mist: 2}, issues)
         self.assertEqual(issues, [])
-        self.assertEqual(rows[FEAT]["printed_ranks"], [3, 3])
+        self.assertEqual(rows[FEAT]["spells"], [mist, SPELL])
+        self.assertEqual(rows[FEAT]["printed_ranks"], [2, 3])
         self.assertEqual(rows[FEAT]["threshold"], 7)
         source["source_hash"] = "wrong"
         self.assertEqual(audit.source_terms({FEAT: (owner, record)}, {FEAT: source},
@@ -374,6 +383,10 @@ class SpellInventory(unittest.TestCase):
         other = dict(grant, benefit={"kind":"innate", "recipient":"familiar"})
         self.assertEqual(audit.compare_occurrences(receipts(grant, grant, grant), receipts(changed, grant, other),
                                          "receipts"), dict(unchanged=1, changed=1, removed=1, added=1))
+        def focus(who):
+            return receipts(dict(grant, benefit=dict(kind="focus", role=dict(kind="grant", recipient=who))))
+        self.assertEqual(audit.compare_occurrences(focus("caster"), focus("eidolon"), "receipts"),
+                         dict(unchanged=0, changed=0, removed=1, added=1))
         lead = dict(field="x", paragraph=1, occurrence=0, digest="abc", target="y",
                     signals=["grant"], disposition="future_lead")
         self.assertEqual(audit.compare_occurrences({FEAT: {"leads": [lead]}},

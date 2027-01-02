@@ -431,7 +431,7 @@ impl Benefits<'_> {
     pub(super) fn attunement(&mut self) {
         let origin = self.source.origin();
 
-        let Some(count) = self.source.attunement_count() else {
+        let Some(count) = self.source.resolved.attunements else {
             return;
         };
         self.add(
@@ -443,7 +443,7 @@ impl Benefits<'_> {
             },
             format!("At level {}, attune to {count} different apparitions during daily preparations. Each contributes its spells as you gain the appropriate ranks.", self.source.threshold.unwrap_or(1)),
         );
-        if count > 2 {
+        if self.source.threshold != Some(1) {
             self.add(
                 None,
                 contribution(

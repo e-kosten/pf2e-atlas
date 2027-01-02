@@ -807,6 +807,15 @@ def psychic_guard(condition):
     return condition == dict(kind="test", value=dict(kind="option", family="class", value="psychic", producer=None))
 
 
+def restriction_guard(event, text):
+    guard = dict(kind="test", value=dict(kind="capability", test=dict(
+        restriction=dict(text=text))))
+    if label := event.get("class_name"):
+        return dict(kind="all", value=[dict(kind="test", value=dict(
+            kind="option", family="class", producer=None, value=label.lower())), guard])
+    return guard
+
+
 def compatible(event, receipt):
     kind = event["proposed"]
     benefit = receipt["benefit"] or {}
@@ -851,25 +860,17 @@ def compatible(event, receipt):
                                     minimum_remaining_slot=event["minimum_remaining_slot"],
                                     minimum_prepared_rank=event["minimum_prepared_rank"]))
     if kind == "domain":
-        guard = receipt.get("condition")
-        if guard and guard.get("kind") == "all":
-            checks = guard["value"]
-            if len(checks) != 2 or checks[0] != dict(kind="test", value=dict(
-                    kind="option", family="class", value="cleric", producer=None)):
-                return False
-            guard = checks[1]
         domain = event["conditions"]
-        match guard:
-            case {"kind": "test", "value": {"kind": "capability", "test": {"restriction": {"text": str(text)}}}}:
-                required = {
-                    "domain_spell": f"Your deity must grant the {domain} domain.",
-                    "advanced_domain": f"Requires the initial spell of the {domain} domain.",
-                    "alternate_domain": f"Your deity must offer {domain} as an alternate domain.",
-                }[event["limit"]]
-                if text != required and not text.startswith(domain + " · "):
-                    return False
-            case _:
-                return False
+        if prior := event.get("restriction"):
+            text = f"{domain} · {prior}"
+        else:
+            text = {
+                "domain_spell": f"Your deity must grant the {domain} domain.",
+                "advanced_domain": f"Requires the initial spell of the {domain} domain.",
+                "alternate_domain": f"Your deity must offer {domain} as an alternate domain.",
+            }[event["limit"]]
+        if receipt.get("condition") != restriction_guard(event, text):
+            return False
         return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
                 and receipt["role"] == "offer" and benefit.get("kind") == "focus"
                 and receipt["timing"].get("earliest_level") == event["level"]
@@ -881,12 +882,7 @@ def compatible(event, receipt):
         listed = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")
         limit = event["limit"]
         if restriction := event.get("restriction"):
-            guard = dict(kind="test", value=dict(kind="capability", test=dict(
-                restriction=dict(text=restriction))))
-            if label := event.get("class_name"):
-                guard = dict(kind="all", value=[dict(kind="test", value=dict(
-                    kind="option", family="class", producer=None, value=label.lower())), guard])
-            if receipt.get("condition") != guard:
+            if receipt.get("condition") != restriction_guard(event, restriction):
                 return False
         if role in {"bloodline", "advanced_bloodline", "greater_bloodline", "focus_grant", "focus_choice", "accessible_focus_choice", "fervor_focus",
                     "grave", "order", "conflux", "protected_cantrip", "hex", "hex_choice", "link"}:
@@ -1354,7 +1350,9 @@ def snapshot(db, root, catalog, terms=None):
                 allowed = {slug for r in sources.values() if r["kind"] == "mystery"
                            for slug in r["domains"]}
             limit = declaration["domain_limit"]["kind"]
-            events.extend(dict(row, level=declaration["threshold"]) for row in domains[limit]
+            events.extend(dict(row, level=declaration["threshold"],
+                               class_name=declaration.get("class_name"),
+                               restriction=declaration.get("requirement")) for row in domains[limit]
                           if not allowed or row["conditions"] in allowed)
         if not (leads or events or review or declaration or structured or receipts[key] or pools[key]):
             continue
@@ -1407,10 +1405,17 @@ def snapshot(db, root, catalog, terms=None):
             if not lead["target"] or lead["field"] != DESCRIPTION or lead["proposed"] in ("example", "unresolved"):
                 continue
             for event in events:
-                if event["target"] == lead["target"] and "producer" not in event:
-                    lead.update(review=event["review"], disposition=event["disposition"],
-                                conditions=event["conditions"])
-                    break
+                if event["target"] != lead["target"]:
+                    continue
+                # The font prompt qualifies the two local spell links. Other
+                # producers supply the spell through a separate source.
+                if "producer" in event and not (event["proposed"] == "font_preparation"
+                                                and event["field"] == lead["field"]):
+                    continue
+                lead.update(review=event["review"], disposition=event["disposition"])
+                if "conditions" in event:
+                    lead["conditions"] = event["conditions"]
+                break
         counts.update(event.get("scope", event["proposed"]) for event in events)
         records[key] = dict(**meta, declaration=review and review["kind"], leads=leads,
                             terms=declaration.get("kind"), path_rule=declaration.get("path"),
@@ -1418,7 +1423,7 @@ def snapshot(db, root, catalog, terms=None):
                             structured=structured, reviewed=events, receipts=receipts[key],
                             symbolic=pools[key])
     dispositions = Counter(lead["disposition"] for record in records.values() for lead in record["leads"])
-    return dict(format=1, source=source, scanned=scanned, controls=totals, counts=counts, dispositions=dispositions, records=records,
+    return dict(format=2, source=source, scanned=scanned, controls=totals, counts=counts, dispositions=dispositions, records=records,
                 spell_lists=lists, issues=issues)
 
 
@@ -1626,6 +1631,8 @@ def occurrences(records, kind):
                 detail = row["disposition"]
             else:
                 rule = row.get("benefit") or {}
+                if rule.get("kind") == "focus":
+                    rule = rule["role"]
                 address = (owner, row["field"], row["target"], row["role"], row["lane"],
                            row["timing"]["trigger"], json.dumps(rule.get("recipient"), sort_keys=True))
                 detail = json.dumps({k: v for k, v in row.items() if k not in ("address", "occurrence")}, sort_keys=True)
@@ -1649,7 +1656,7 @@ def compare_occurrences(left, right, kind):
 
 
 def compare(before, after):
-    if before["format"] != 1 or after["format"] != 1:
+    if before["format"] != 2 or after["format"] != 2:
         raise ValueError("Regenerate snapshots with the same spell inventory format")
     left, right = before["records"], after["records"]
     changes = {}

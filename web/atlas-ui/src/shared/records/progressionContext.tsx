@@ -146,31 +146,6 @@ function PathInput({
       input.multiple ? undefined : titleFor(value),
     );
   }
-  if (input.key === "spell_name") {
-    return (
-      <div
-        className="progression-path__field"
-        ref={control}
-        data-progression-input={input.key}
-      >
-        <label htmlFor={id}>{input.label}</label>
-        <Input.Search
-          id={id}
-          key={selected[0] ?? ""}
-          defaultValue={selected[0]}
-          allowClear
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          maxLength={100}
-          placeholder={input.placeholder}
-          loading={pending}
-          onSearch={(value) => change(value.trim() || undefined)}
-        />
-      </div>
-    );
-  }
   if (input.groups) {
     return (
       <div

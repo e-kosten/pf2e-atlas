@@ -128,7 +128,12 @@ impl SpellAdvancementPreparation {
 }
 
 impl Evidence {
-    pub(in crate::progression) fn observe(&mut self, rules: &RuleInputs<'_>, hash: &str) {
+    pub(in crate::progression) fn observe(
+        &mut self,
+        rules: &RuleInputs<'_>,
+        hash: &str,
+        decisions: &crate::progression::decisions::Decisions,
+    ) {
         let record = rules.record();
         let key = record.key();
         if key.pack().as_str() == "spells-srd" {
@@ -231,6 +236,23 @@ impl Evidence {
         row.threshold = row
             .threshold
             .or_else(|| crate::progression::timing::provider_level(record));
+        if row.kind == Kind::Attunement {
+            row.resolved.attunements = match row.threshold {
+                Some(1) => match decisions.routes(key).as_slice() {
+                    [route] if route.mode == crate::progression::decisions::Terms::Literal => {
+                        Some(route.picks)
+                    }
+                    _ => None,
+                },
+                Some(7) => Some(3),
+                Some(15) => Some(4),
+                _ => None,
+            };
+            if row.resolved.attunements.is_none() {
+                self.errors
+                    .push(format!("Missing attunement choice on {key}"));
+            }
+        }
         if row.school() {
             match curriculum(rules, row.kind) {
                 Ok(lengths) => row.resolved.lengths = lengths,
@@ -728,7 +750,13 @@ impl Supplement {
                     pool: Pool::Known, ..
                 },
             )
-            | (T::Substitution { .. }, Some(Prepared), Op::ReplacePrepared { .. }) => true,
+            | (T::Substitution { .. }, Some(Prepared), Op::ReplacePrepared { .. })
+            | (T::Acquisition, Some(Prepared), Op::Preparation { .. })
+            | (
+                T::Acquisition,
+                Some(Repertoire),
+                Op::LearnPermission { .. } | Op::ChooseRepertoire { .. },
+            ) => true,
             (T::AbsorbSpell | T::ConcentrateAction, ..) | (_, Some(_), _) => false,
             (trigger, None, Op::StartPool { .. } | Op::StartWithRefocus { .. }) => {
                 trigger == T::FirstFocus

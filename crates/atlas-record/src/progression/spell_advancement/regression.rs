@@ -890,6 +890,48 @@ fn dedication_cantrips_keep_casting_history_separate_from_access_and_attack_limi
 
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn preparation_and_repertoire_alternatives_keep_their_casting_modes() {
+    for (pack, path) in [
+        (
+            "familiar-abilities",
+            "familiar-abilities/cantrip-connection",
+        ),
+        (
+            "feats-srd",
+            "feats/archetype/midnight-illusionist/level-2/midnight-illusionist-dedication",
+        ),
+    ] {
+        let rows = stages(pinned_grants(pack, path));
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows.iter()
+                .filter(|(s, _)| s.mode == Some(CastingMode::Prepared))
+                .count(),
+            1
+        );
+        for (stage, _) in rows {
+            let op = terms(&stage).operation;
+            match op {
+                Op::Preparation { .. } => assert_eq!(stage.mode, Some(CastingMode::Prepared)),
+                Op::LearnPermission { .. } if pack == "feats-srd" => {
+                    assert_eq!(stage.mode, Some(CastingMode::Repertoire))
+                }
+                Op::ChooseRepertoire {
+                    learned_rank: Rank::Cantrip,
+                    limit: atlas_domain::RepertoireTerms::RetrainingOnly,
+                    ..
+                } if pack == "familiar-abilities" => {
+                    assert_eq!(stage.mode, Some(CastingMode::Repertoire));
+                    assert_eq!(op.picks(), Some(1));
+                }
+                _ => panic!("unexpected {op:?} on {path}"),
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn speaker_spells_use_the_same_permanent_answer_across_providers() {
     let prep = pinned();
     for (owner, split, count, picks) in [
@@ -956,12 +998,13 @@ fn list_offers_and_preparation_exchanges_preserve_their_restrictions() {
         "boons-and-curses/nethys-major-boon",
     ));
     assert_eq!(boon.len(), 2);
-    for (branch, _) in boon {
-        assert_eq!(terms(&branch).trigger, Trigger::ConcentrateAction);
+    for mode in [CastingMode::Prepared, CastingMode::Repertoire] {
+        let (branch, _) = boon.iter().find(|(b, _)| b.mode == Some(mode)).unwrap();
+        assert_eq!(terms(branch).trigger, Trigger::ConcentrateAction);
         assert!(matches!(
-            (branch.mode, terms(&branch).operation),
-            (Some(CastingMode::Prepared), Op::Substitution { .. })
-                | (Some(CastingMode::Repertoire), Op::Swap { .. })
+            (mode, terms(branch).operation),
+            (CastingMode::Prepared, Op::Substitution { .. })
+                | (CastingMode::Repertoire, Op::Swap { .. })
         ));
     }
     let summon = stages(pinned_grants(

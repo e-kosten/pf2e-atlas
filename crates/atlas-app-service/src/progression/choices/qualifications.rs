@@ -311,7 +311,7 @@ pub(in crate::progression) fn qualifications(
 pub(super) fn local_instruction(provider: &RecordKey) -> &'static str {
     match provider.to_string().as_str() {
         "classfeatures:AHMjKkIx21AoMc9W" => {
-            "At level 1, attune to 2 apparitions during daily preparations. Some practices allow more than one primary apparition."
+            "Attune to apparitions during daily preparations. Some practices allow more than one primary apparition."
         }
         "feats-srd:Ekk2iEYMAXYT3EK2" => "Choose one 7th-rank innate spell to cast once per day.",
         "feats-srd:Dq4JSejEdCzGNeTc" => {

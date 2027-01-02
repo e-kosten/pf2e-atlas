@@ -112,7 +112,7 @@ fn replay(
         serde_json::from_str(raw).map_err(|_| invalid())?;
     if (filtered && !matches!(destination, Destination::Offer(_)))
         || edits.len() > MAX_EDITS
-        || (edits.is_empty() && !matches!(destination, Destination::Options(_)))
+        || (edits.is_empty() && matches!(destination, Destination::Record))
         || serde_json::to_string(&(&edits, &destination)).map_err(|_| invalid())? != raw
     {
         return Err(invalid());
@@ -258,7 +258,7 @@ pub(in crate::commands::record::progression) fn follow(
                         command(f, &path, None, Destination::Offer(offer_id(link)), None)
                 {
                     let item = node.as_deref_mut().map(|v| &mut v["choices"][i]);
-                    present_action(item, &link.title, &link.qualifications, args);
+                    present_action(item, &offer_title(link), &link.qualifications, args);
                 }
             }
             if let Some(options) = &decisions.direct_options {

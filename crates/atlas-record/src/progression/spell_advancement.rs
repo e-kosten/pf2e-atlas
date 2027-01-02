@@ -298,7 +298,7 @@ impl SpellAdvancementPreparation {
         use atlas_domain::BuildChoice;
         let record = rules.record();
         let key = record.key();
-        self.evidence.observe(rules, hash);
+        self.evidence.observe(rules, hash, decisions);
         match key.pack().as_str() {
             "classfeatures" => {
                 if self.source(key).is_some_and(|r| {

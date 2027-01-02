@@ -999,8 +999,8 @@ cast_rank = 9
 ["familiar-abilities:rs4Awf4k1e0Mj797"] # Cantrip Connection
 source_hash = "038afcbbe7805d4d82bbcebbf921a274a4a62013c8bc1d5f38a3c0d5f09ac36b"
 effects = [
-    { operation = { kind = "preparation", pool = "none", amount = { kind = "add", count = 1 }, slot_rank = { kind = "cantrip" }, limit = "none" }, text = "If you prepare cantrips, prepare one additional cantrip." },
-    { operation = { kind = "repertoire", pool = "none", amount = { kind = "add", count = 1 }, learned_rank = { kind = "cantrip" }, limit = { kind = "retraining_only" } }, text = "If you have a repertoire, add a cantrip when you select this ability. You may change it only through retraining." },
+    { mode = "prepared", operation = { kind = "preparation", pool = "none", amount = { kind = "add", count = 1 }, slot_rank = { kind = "cantrip" }, limit = "none" }, text = "If you prepare cantrips, prepare one additional cantrip." },
+    { mode = "repertoire", operation = { kind = "choose_repertoire", pool = "chosen_source", amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, learned_rank = { kind = "cantrip" }, limit = { kind = "retraining_only" } }, text = "If you have a repertoire, add a cantrip when you select this ability. You may change it only through retraining." },
 ]
 
 ["feats-srd:vQHnEkyBjcuER8Kf"] # Cantrip Supremacy
@@ -3543,8 +3543,8 @@ cast_rank = 2
 ["feats-srd:aObP7lhSmskzLhr6"] # Midnight Illusionist Dedication
 source_hash = "b21ceae38e550a6ad5b266503c3a41fb063229e9e43025b6beb7e60dc810e6ef"
 effects = [
-    { operation = { kind = "preparation", pool = "chosen_source", amount = { kind = "permission" }, slot_rank = { kind = "unspecified" }, limit = "none" }, text = "Prepared casters may prepare spells from the School of Shadow Veils in their qualifying tradition." },
-    { operation = { kind = "learn_permission", pool = "chosen_source", limit = "none" }, text = "Spontaneous casters may add spells from the School of Shadow Veils to their qualifying repertoire." },
+    { mode = "prepared", operation = { kind = "preparation", pool = "chosen_source", amount = { kind = "permission" }, slot_rank = { kind = "unspecified" }, limit = "none" }, text = "Prepared casters may prepare spells from the School of Shadow Veils in their qualifying tradition." },
+    { mode = "repertoire", operation = { kind = "learn_permission", pool = "chosen_source", limit = "none" }, text = "Spontaneous casters may add spells from the School of Shadow Veils to their qualifying repertoire." },
 ]
 inherit = { curriculum = "classfeatures:0QAFC61tpP63GUQa" }
 

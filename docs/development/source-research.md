@@ -258,6 +258,10 @@ written fact, update the owner's declaration and test the case that
 distinguishes it from an example, prerequisite, open pool or another
 recipient’s spell. Recheck both directions after preparing the new source.
 
+Compare snapshots produced by the same inventory version. Format 2 tracks
+recipients on the specific spell benefit or focus role. Regenerate older
+snapshots from their matching workspaces before comparing source updates.
+
 The comparison reports added, removed, changed and unchanged occurrences.
 A different trigger, recipient, role or target creates a different receipt.
 A change to the level on the same receipt appears under `changed`. For leads,

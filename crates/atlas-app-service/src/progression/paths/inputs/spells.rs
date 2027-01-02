@@ -155,7 +155,7 @@ fn ask(
             stages,
             primary_limits,
         } => {
-            let Some((first, _, _)) = stages.first() else {
+            let Some((first, _, initial)) = stages.first() else {
                 return Err(invalid());
             };
             if first != owner {
@@ -169,7 +169,7 @@ fn ask(
                 return Ok(());
             };
             let mut stage = Question::new(STAGE, "Attunement capacity", 1);
-            let limit = selected_limit(answers, STAGE, stages).unwrap_or(route.decision.picks);
+            let limit = selected_limit(answers, STAGE, stages).unwrap_or(*initial);
             for (key, level, count) in stages {
                 stage.values.insert(
                     key.to_string(),

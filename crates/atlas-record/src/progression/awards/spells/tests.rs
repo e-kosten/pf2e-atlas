@@ -265,15 +265,13 @@ fn pinned_deity_lists_are_independent_of_base_rank_and_not_picks() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_cantrip_expansion_is_one_class_scoped_pool() {
-    let mut item = fixture("feats/class/shared-class-feats/level-2/cantrip-expansion");
+    let provider = record(
+        "feats-srd",
+        fixture("feats/class/shared-class-feats/level-2/cantrip-expansion"),
+    );
     let prep = crate::progression::spell_advancement::pinned();
     let mut grants = Vec::new();
-    prep.benefits(
-        &record("feats-srd", item.clone()),
-        None,
-        &mut grants,
-        &mut vec![],
-    );
+    prep.benefits(&provider, None, &mut grants, &mut vec![]);
     let mut psychic = grants
         .iter()
         .flat_map(|g| &g.steps)
@@ -295,18 +293,17 @@ fn pinned_cantrip_expansion_is_one_class_scoped_pool() {
         rule.pick().unwrap().learned_rank,
         atlas_domain::SpellRank::Cantrip
     );
-    item["system"]["traits"]["value"]
-        .as_array_mut()
-        .unwrap()
-        .retain(|t| t != "psychic");
-    let provider = record("feats-srd", item);
+    // The reviewed fingerprint binds the class list to this source.
     let mut changed = SpellAdvancementPreparation::default();
     changed.observe(
         &crate::progression::RuleInputs::read(&provider),
         "changed",
         &Default::default(),
     );
-    assert!(changed.finish().is_err());
+    assert_eq!(
+        changed.finish(),
+        Err(format!("Spell source changed for {}", provider.key()))
+    );
 }
 
 #[test]

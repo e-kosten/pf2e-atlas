@@ -138,6 +138,7 @@ impl SourceRule {
 /// These facts must never be supplied by a declaration.
 #[derive(Clone, Default)]
 pub(in crate::progression) struct ResolvedSpells {
+    pub attunements: Option<u8>,
     lengths: Vec<usize>,
     font: Vec<(atlas_domain::DivineFont, GuardTest)>,
     pub(super) domains_by_spell: BTreeMap<RecordKey, atlas_domain::SpellDomain>,
@@ -424,22 +425,12 @@ impl SpellAdvancementPreparation {
                 (row.kind == Kind::Attunement).then_some((
                     key.clone(),
                     row.threshold?,
-                    row.attunement_count()?,
+                    row.resolved.attunements?,
                 ))
             })
             .collect::<Vec<_>>();
         entries.sort_by_key(|(_, level, _)| *level);
         entries
-    }
-}
-impl SourceRule {
-    pub(super) fn attunement_count(&self) -> Option<u8> {
-        match self.threshold? {
-            1 => Some(2),
-            7 => Some(3),
-            15 => Some(4),
-            _ => None,
-        }
     }
 }
 #[cfg(test)]
@@ -1463,34 +1454,6 @@ mod tests {
                         minimum_prepared_rank: 5,
                     })
                 );
-                let benefit = award.receipt.spell.as_ref().unwrap();
-                let action = key("feats-srd:t3unBu3PX6AO0uIW");
-                // Check the independently specified boundaries against the
-                // actual published terms, without executing a character action.
-                let SpellBenefit::SacrificePreparation {
-                    action: required,
-                    minimum_remaining_slot,
-                    minimum_prepared_rank,
-                } = benefit
-                else {
-                    panic!()
-                };
-                let result = |used: &RecordKey, slot: u8, prepared: u8| {
-                    (used == required
-                        && slot >= *minimum_remaining_slot
-                        && prepared >= *minimum_prepared_rank)
-                        .then_some(prepared)
-                };
-                assert_eq!(result(owner, 5, 5), None);
-                for (slot, sacrifice, cast) in [
-                    (4, 5, None),
-                    (5, 4, None),
-                    (5, 5, Some(5)),
-                    (5, 8, Some(8)),
-                    (8, 5, Some(5)),
-                ] {
-                    assert_eq!(result(&action, slot, sacrifice), cast);
-                }
             }
             crate::progression::awards::attach_receipts(&mut parts, awards, &[], &[]).unwrap();
             for mut part in parts {

@@ -416,6 +416,11 @@ fn archetype_spell_benefit_facet_uses_the_declared_destination() {
     for (provider, operation, expected) in [
         ("feats-srd:oQ6EZRFXbHWCx08C", "spellbook_cantrips", 1),
         ("feats-srd:dIH771mt4PcVTyAs", "repertoire_cantrips", 1),
+        (
+            "familiar-abilities:rs4Awf4k1e0Mj797",
+            "repertoire_cantrips",
+            1,
+        ),
         ("feats-srd:Pat4H0VbmApblZxc", "innate_cantrip", 1),
         ("feats-srd:R8yrfP6GDYT7gb0z", "spellbook_cantrips", 4),
     ] {

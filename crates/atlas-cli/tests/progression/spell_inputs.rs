@@ -259,6 +259,10 @@ fn domain_control_continues_to_later_deities_and_filters_their_spells() {
 fn eidolon_answers_bind_the_spell_offer_through_later_pages_and_filters() {
     let summoner = overview("Summoner Spellcasting");
     let dragon = choose(&summoner, "eidolon", "classfeatures:JttI3raKFGG4C8up");
+    let cleared = run(&control(&dragon, "eidolon")["selected"][0]["remove_args"]);
+    let unbound = &cleared["result"]["page"]["decisions"]["choices"][0];
+    let page = run(&unbound["open_args"]);
+    assert_eq!(page["offer"]["witness"], unbound["witness"]);
     let arcane = choose(&dragon, "eidolon-tradition", "arcane");
     let offers = arcane["result"]["page"]["decisions"]["choices"]
         .as_array()
@@ -270,7 +274,7 @@ fn eidolon_answers_bind_the_spell_offer_through_later_pages_and_filters() {
     );
     let offer = offers
         .iter()
-        .find(|o| o["step"]["spell"]["source"]["effect"]["rule"]["learned_rank"]["rank"] == 1)
+        .find(|o| o["step"]["spell"]["source"]["effect"]["study"]["kind"] == "first_rank")
         .unwrap();
     let first = run(&offer["open_args"]);
     let next = run(&first["next_args"]);

@@ -60,8 +60,20 @@ pub(super) fn present(result: &ProgressionResult, f: &Followup<'_>, mut out: Opt
                 };
                 &mut parent["choices"][index]
             });
-            present_action(node, &link.title, &link.qualifications, command);
+            present_action(node, &offer_title(link), &link.qualifications, command);
         }
+    }
+}
+
+fn offer_title(link: &ProgressionLinkView) -> std::borrow::Cow<'_, str> {
+    let tradition = link
+        .step
+        .as_ref()
+        .and_then(|step| step.spell.as_ref())
+        .and_then(|spell| spell.tradition_branch.as_deref());
+    match tradition {
+        Some(branch) => format!("{} · {branch}", link.title).into(),
+        None => link.title.as_str().into(),
     }
 }
 
@@ -255,7 +267,7 @@ fn show_options(
         }
         write_json_data(value)?;
     } else {
-        println!("{}", link.title);
+        println!("{}", offer_title(link));
         if let Some(label) = path.and_then(|p| p.label.as_deref()) {
             line(2, label);
         }
