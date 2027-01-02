@@ -456,7 +456,7 @@ to refresh the reference, including previously prepared archetype offers.
 This change preserves the workspace schema, saved data and stable record
 identities. A binary expecting the previous recipe rejects the new reference.
 
-Schema 61 and `record-progression/v31` require a reference refresh. Run
+Schema 61 and `record-progression/v32` require a reference refresh. Run
 `atlas setup --check` and then `atlas setup` with the matching executable.
 Setup archives saved work and retains compatible embeddings. A downgrade
 requires a consistent pre-upgrade workspace backup. Use the frontend built
@@ -464,7 +464,12 @@ against the same generated contract as the backend.
 
 The reference refresh includes named spell rosters, conditions on earlier
 selections and archetype spell schedules. An existing schema 61 database
-needs the new reference data even when its saved tables are current.
+prepared with v31 also needs this refresh. Version 32 stores the
+operation, recipient and duration of spell benefits on the original grant.
+It keeps the schema 61 outcome indexes and query catalog 29. Setup can
+commit a schema migration before reference preparation finishes. If
+interrupted, rerun setup and verify readiness with `atlas setup --check`
+before opening the workspace.
 
 Query catalog 29 exposes `record.key` for exact identity, inequality and
 set membership on root records. It reuses the unique key index. A copied

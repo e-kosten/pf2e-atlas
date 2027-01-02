@@ -755,6 +755,15 @@ an earlier selection, temporary effect or daily spell preparation adds no
 new decision. A conditional bloodline tradition needs evidence from its
 exemplar selection and retains that condition in either direction.
 
+A class schedule supplies base spell capacity. During preparation,
+`atlas-record` resolves source references and binds class and archetype
+terms to the existing grants. A receipt describes the benefit for a
+specific spell. An advancement describes a choice, change or other
+operation. The grant retains its origin, timing and dependencies.
+For example, the School of Battle Magic offers Fireball among the rank 3
+curriculum spells. The rank has one pick. The school's focus spells
+come from separate sections and never consume that pick.
+
 Progression and Search use the same candidate criteria. For an archetype
 that offers spells from a selected bloodline, resolve the qualifying
 repertoire receipts at the learned rank. Combine the ordinary list and

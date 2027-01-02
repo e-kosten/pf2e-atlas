@@ -98,7 +98,16 @@ through Sarenrae and Asmodeus. Check **View all causes** and Back, including
 the source and sanctification requirements. Exercise the Ancestral Paragon
 picker on **Choose an ancestry feat** through scrolling, paging, failed
 searches and Retry. Combine Human and Elf and compare against each alone.
-Check that Elf exposes separate heritages and feats. Trace Elven Lore back
+Check that Elf exposes separate heritages and feats.
+
+For spell choices, compare the keys on a filtered page and its continuation
+with the corresponding Search predicate. Include a bloodline gift outside
+the list and a gift learned at a different rank. Change the bloodline and
+verify that only its own gifts follow. From a later level on a class schedule,
+open Search and go Back. Check the selected level on the first visible frame
+and after loading in both the record and standalone views.
+
+Trace Elven Lore back
 through the feat pool and the intermediate Adopted Ancestry choice. Verify
 Combat Grab at level 2 from Fighter and level 4 from Wrestler. Exercise
 both exact and maximum edits on a daily offer and check Back after widening.

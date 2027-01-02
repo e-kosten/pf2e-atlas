@@ -501,6 +501,9 @@ For an open spell choice, run its `open_args` command. Insert
 `--spell-name=fire`, `--spell-rank=1`, `--spell-trait=fire` or
 `--spell-rarity=common` before the final `--`. Continue with `next_args`.
 The `--follow` value belongs to that canonical record and generation.
+Use the returned command for the path you are exploring. If a source
+update invalidates the visit, start again at the provider. A copied
+Search predicate still searches for the records it names.
 The offer's `step.spell` retains the source, timing, unfiltered count and
 conditions. A curriculum member's `award.spell_selection` identifies
 the shared rank budget, including a branch or sin when applicable.

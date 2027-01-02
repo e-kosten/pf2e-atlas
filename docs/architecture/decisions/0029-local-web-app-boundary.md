@@ -403,6 +403,13 @@ schedule. Keep unplaced and conditional rules distinct. The generated
 contract identifier covers these additional fields and requires a matching
 client and service. Existing saved data and visit tokens are unaffected.
 
+Protocol 55 distinguishes the operation on a spell allowance from a
+benefit for a specific spell. Use the generated alternatives for each
+operation. A choice can offer several ranks or several results under a
+single allowance. A grant can also change capacity without a choice.
+Build the service and client together. If a previous visit no longer
+resolves, reopen its provider and choose the path again.
+
 Protocol 54 coordinates spell selection amounts, earlier-choice dependencies,
 rank-specific Search and acquisition display identities. Reopen a stale
 Progression visit at its source. A copied ordinary Search filter still has

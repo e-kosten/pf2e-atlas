@@ -279,6 +279,13 @@ for each answer. Verify the ordinary and focus spells separately. For
 Order Magic, check both suppliers of Cornucopia and exclude an order
 already used for that feat.
 
+When reviewing a new school, follow the ordered spell links within
+each curriculum rank, including empty ranks. Check the initial and
+advanced school spells separately. Compare the prepared ranks and
+pick counts with the source before updating its fingerprint. Use
+the provider level and fixed class tradition when they apply. Record
+an explicit cast rank when the rule overrides the printed rank.
+
 For archetypes, compare the dedication, each tier and any breadth feat.
 Check the first slot, the next new rank and delayed acquisition. Compare
 the Search benefit with the destination of each pick, including a familiar
