@@ -212,8 +212,8 @@ impl SqliteIndexReader {
 
     /// Collect only class slots and grant parts addressed by this selected
     /// page. The class roster, receipt and effect must agree on the same slot.
-    /// A feat selector supplied by a fixed feature (Improved Flexibility) is
-    /// distinct from a choice of features. Only the latter excludes the slot.
+    /// A choice supplied by a fixed feature (e.g. Divine Font) does not make
+    /// the feature optional. Support::scheduled checks the class slot itself.
     pub fn normal_entry(
         &self,
         needs: &BTreeMap<RecordKey, Needs>,
@@ -249,7 +249,7 @@ impl SqliteIndexReader {
                LEFT JOIN record_progression h ON h.record_id=t.record_id AND h.part=0
                WHERE t.pack_id='classfeatures' AND t.source_type='feat' AND t.name IS NOT NULL
                  AND typeof(t.level)='integer' AND t.level BETWEEN 1 AND 255
-                 AND h.requirements_json IS NULL AND h.choices_json IS NULL
+                 AND h.requirements_json IS NULL
                  AND NOT EXISTS (SELECT 1 FROM progression_edges e WHERE e.source_record_id=t.record_id AND e.kind='feat_access')
              )
              SELECT key, feature, name, level, companions_json, NULL, NULL, NULL
@@ -422,6 +422,13 @@ mod tests {
         use atlas_domain::{CompanionCapability, ProficiencySubject};
         let path = std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap();
         let reader = open_reader(&path).unwrap();
+        let cleric: RecordKey = "classes:EizrWvUPMS67Pahd".parse().unwrap();
+        let font: RecordKey = atlas_record::progression::class_sources::DIVINE_FONT
+            .0
+            .parse()
+            .unwrap();
+        let deity: RecordKey = "classfeatures:DutW12WMFPHBoLTH".parse().unwrap();
+        let doctrine: RecordKey = "classfeatures:Qejo7FUWQtPTpgWH".parse().unwrap();
         let fighter: RecordKey = "classes:8zn3cD6GSmoo1LW4".parse().unwrap();
         let wizard: RecordKey = "classes:RwjIZzIxzPpUglnK".parse().unwrap();
         let witch: RecordKey = "classes:bYDXk9HUMKOuym9h".parse().unwrap();
@@ -429,6 +436,13 @@ mod tests {
         let bravery: RecordKey = "classfeatures:GJKJafDGuX4BeAeN".parse().unwrap();
         let thesis: RecordKey = "classfeatures:M89l9FOnjHe63wD7".parse().unwrap();
         let needs = BTreeMap::from([
+            (
+                cleric.clone(),
+                Needs {
+                    features: [font.clone(), deity, doctrine].into(),
+                    ..Needs::default()
+                },
+            ),
             (
                 fighter.clone(),
                 Needs {
@@ -462,6 +476,12 @@ mod tests {
         reader.reset_read_metrics();
         let result = reader.normal_entry(&needs).unwrap();
         assert_eq!(reader.read_metrics().source_body_decodes, 0);
+        // Martyr requires the feature itself, irrespective of the Heal or Harm choice.
+        assert_eq!(result[&cleric].len(), 1);
+        assert!(
+            result[&cleric].iter().any(|s| s.level == 1
+                && matches!(&s.fact, Established::Feature { key, .. } if key == &font))
+        );
         assert!(
             result[&fighter].iter().any(|s| s.level == 3
                 && matches!(&s.fact, Established::Feature{key,..} if key==&bravery))
