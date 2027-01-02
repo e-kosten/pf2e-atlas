@@ -2211,12 +2211,59 @@ authored spell tables in the class chapter where Atlas can verify their
 destinations. Compact table rows suit short progression values; prose-heavy roll
 tables need more cell spacing. Keep source-authored tables as tables.
 
-Use the same daily spell table in class advancement, the spellcasting
-feature and the inspector. Label each track, level and rank in the cell
-context. Keep horizontal scrolling local to the table. Restore the open
-bordered disclosure with the Progression visit. Keep the source link
-beside the first track heading. Place the rule notes below the last
-table, outside the scrolling area. Keep the casting feature in the class advancement rows
+Use the same verified daily totals in class advancement, the spellcasting
+feature. Stack the full schedule, selected benefit and
+named prerequisite links in wide List. Run levels down and ranks across.
+Keep cantrips and ranked acquisitions together in **New spells**,
+separate from daily totals. Keep the selected benefit and Search
+accessible near early rows when space allows. Keep keyboard focus clear
+of the docked benefit. When a resize changes layout, reveal a displaced
+picker or selected row.
+In narrower List columns, show one level and a single level selector. Keep the
+source beside the first track, footnotes outside the scroller, and level,
+rank and track in each cell’s accessible label. Scroll wide tables locally.
+Sparse rules keep their own timing. Use the service’s track, level and
+change metadata. Preserve the exact offer or capacity-only level across
+reflow and return. Keep previous paths labeled and inert during a compatible
+refresh. Reserve the status area in the heading. Check the first
+prerequisite row as well as the picker, selected benefit and scroll
+position in the first pending frame, through delayed feedback and after Retry.
+
+In both List hosts, show all named spells and targets with the remaining
+requirements. Keep the outline independent of the active result height.
+Use the confirmed unscoped list for tradition-wide links. Keep its access
+sources and Search link usable during prerequisite loading and recovery.
+Use outgoing `spell_placement` to keep independent acquisition
+and changes beside their benefits, outside the live level detail and before
+prerequisite paths. Keep reference-only instructions in Read. Preserve
+explicit evidence visits and any continuation or retry even when no visible
+effect remains. Share a read action only for identical landings in the
+same context. For casting conditions
+use the service’s matched path before separating additional requirements.
+Keep alternatives and qualified requirements intact.
+
+In both Graph hosts use the service's ranked offers for exploration.
+Use the card’s connection picker for paths in both directions. Put
+a **Search** link beside every broad rank. A rank already drawn or
+without onward paths remains searchable and contributes no addition
+to the checklist or bulk action. Count drawable connections separately
+from onward spells and the full Search results.
+
+Open spell choices in ordinary Search with editable filters. Keep acquisition
+timing, qualifications and shared allowances in Progression. Clearing the
+filters clears the whole restriction. Use Back to return to the same visit.
+When a local name filter cannot travel, label the full destination count
+using the service’s `search_all` value.
+
+Keep the selected record’s description, prerequisites and distinct
+material facts in its inspector. Leave source directories in the picker
+and schedules in List. Show timing, shared allowance, Search and
+**Compare paths** when inspecting a rank. Keep qualifications and
+evidence with the relevant connection. Keep finite named options and grants drawable
+in both directions even at terminal spells. Group choices by their
+shared allowance and let users draw alternatives together.
+
+Keep the casting feature in the class advancement rows
 and avoid linking a feature back to itself. Use ordinary subject links
 and Graph controls for spell lists. Put the editable Search action on
 the list subject and its selected graph node. For a cantrip pool, keep
@@ -2279,9 +2326,11 @@ Show the service’s positive `option_count` as **Leads to 1 option** or
 give it its own line below the metadata and above **Also adds**, including
 in checklist mode. Keep that text searchable. Omit the line for zero or
 absent counts. The count is independent of section progress and the path
-to the card. A full card shows its own count. Compact cards can omit this
-line. Keep the count in the accessible description and the title in the
-accessible name.
+to the card. Keep onward counts off full and compact Graph cards,
+including their accessible descriptions and sizing. Preserve title, rank,
+timing and distinguishing context in the accessible name. Distinguish
+otherwise identical choice cards by their surviving providers. Keep onward
+counts in the picker and applicable inspector summaries.
 
 Preserve `visit_scope` across links, view switches, history, loading and
 pagination in both hosts. A choice can have different candidates or benefits

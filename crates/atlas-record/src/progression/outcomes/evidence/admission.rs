@@ -34,6 +34,7 @@ pub enum Psychic {
     },
     ParallelBreakthrough {
         description: String,
+        selector: String,
     },
     Dedication {
         description: String,
@@ -44,29 +45,18 @@ pub enum Psychic {
     },
     Mind {
         description: String,
-        roster: Box<PsiRoster>,
+        identities: Box<PsiIdentities>,
     },
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct PsiRoster {
-    pub standard: [SpellReference; 2],
-    pub surface: SpellReference,
-    pub deeper: SpellReference,
-    pub deepest: SpellReference,
-    /// In printed order, starting with rank 1.
-    pub repertoire: [SpellReference; 9],
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct SpellReference {
-    pub name: String,
-    pub target: atlas_domain::RecordKey,
-    /// Only supplied when the written list uses a rank above the spell's base.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub base_rank: Option<u8>,
+pub struct PsiIdentities {
+    pub granted: String,
+    pub standard: [String; 2],
+    pub surface: String,
+    pub deeper: String,
+    pub deepest: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -143,6 +133,9 @@ pub struct Spells {
     pub description: String,
     pub level: u8,
     pub kind: SpellRule,
+    /// If present, the written ritual must corroborate this exact GrantItem.
+    pub ritual_rule: Option<usize>,
+    pub restriction: Option<String>,
     #[serde(default)]
     pub targets: Vec<atlas_domain::RecordKey>,
     #[serde(default)]
@@ -155,7 +148,5 @@ pub struct Spells {
 pub enum SpellRule {
     Devotion,
     DevotionChoice,
-    ArcaneSense,
     LearnRitual,
-    PsychicExpansion,
 }

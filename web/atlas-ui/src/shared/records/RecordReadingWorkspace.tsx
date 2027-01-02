@@ -172,9 +172,11 @@ export function RecordReadingWorkspace({
     event.preventDefault();
     void openProgression(event.currentTarget);
   }
-  const accessLabel = detail?.progression?.has_prerequisite_dependents
-    ? "Dependent feats"
-    : "Progression";
+  const accessLabel = detail?.progression?.spell_advancement
+    ? "Spell advancement"
+    : detail?.progression?.has_prerequisite_dependents
+      ? "Dependent feats"
+      : "Progression";
   const accessLink =
     scope &&
     detail &&

@@ -60,8 +60,11 @@ impl Continuation {
             self.scope
                 .step(catalog, self.scope.active(catalog)?, &Answers::new())?,
         );
-        link.qualifications =
-            vec!["Your sanctification determines which causes you can choose.".into()];
+        link.qualifications = vec![if self.scope.choice == BuildChoice::Deity {
+            "Only the deity’s cleric spells are available. Alternate domains and non-deity sources need confirmation.".into()
+        } else {
+            "Your sanctification determines which causes you can choose.".into()
+        }];
         Ok(link)
     }
 }
@@ -71,18 +74,17 @@ pub(in crate::progression) fn continuation(
     source: &BuildRoute,
     member: &RecordKey,
 ) -> Option<Continuation> {
-    if !matches!(
-        (source.decision.choice, source.decision.mode),
-        (Some(BuildChoice::Deity), Terms::Champion)
-    ) {
-        return None;
-    }
+    let choice = match (source.decision.choice, source.decision.mode) {
+        (Some(BuildChoice::Deity), Terms::Champion) => BuildChoice::Cause,
+        (Some(BuildChoice::Mystery), Terms::SpellSource) => BuildChoice::Deity,
+        _ => return None,
+    };
     let scope = ChoiceScope {
         route: None,
         provider: Some(source.provider.clone()),
         member: None,
         prior: Some(member.clone()),
-        choice: BuildChoice::Cause,
+        choice,
         fact: None,
     };
     let active = scope.active(catalog).ok()?;

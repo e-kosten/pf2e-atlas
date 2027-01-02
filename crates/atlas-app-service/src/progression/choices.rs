@@ -24,6 +24,7 @@ pub(super) struct ChoiceProjection<'a> {
     pub catalog: BuildCatalog,
     pub member_origin: Option<Box<ProgressionChoiceSourceView>>,
     pub skill_choice: Option<super::collections::slots::SkillChoice>,
+    innate_spells: std::cell::OnceCell<BTreeMap<RecordKey, atlas_search::AncestryInnateSpells>>,
     pub pool_titles: std::cell::RefCell<BTreeMap<atlas_search::PoolKey, String>>,
     pub answers: super::paths::Answers,
     pub trace: super::paths::Answers,
@@ -47,18 +48,24 @@ impl<'a> ChoiceProjection<'a> {
             trace: Default::default(),
             excluded: Default::default(),
             pool_titles: Default::default(),
+            innate_spells: Default::default(),
             member_origin: None,
             skill_choice: None,
             catalog,
         }
     }
 
-    pub(super) fn build_options(
+    /// An edit validates the old, proposed and reconciled answers in one read.
+    pub(super) fn innate_sources(
         &self,
-        keys: &BTreeSet<RecordKey>,
-    ) -> AppServiceResult<BTreeMap<RecordKey, BuildOptions>> {
-        self.options_with_spells(keys, &self.immediate_spell_offers(keys)?)
+    ) -> AppServiceResult<&BTreeMap<RecordKey, atlas_search::AncestryInnateSpells>> {
+        if let Some(sources) = self.innate_spells.get() {
+            return Ok(sources);
+        }
+        let sources = self.retrieval.ancestry_innate_spells()?;
+        Ok(self.innate_spells.get_or_init(|| sources))
     }
+
     fn options_with_spells(
         &self,
         keys: &BTreeSet<RecordKey>,
@@ -186,6 +193,18 @@ impl ChoiceScope {
         Ok(scope)
     }
     fn matches(&self, catalog: &BuildCatalog, r: &BuildRoute, member: &RecordKey) -> bool {
+        if r.decision.mode == Terms::SpellSource {
+            if self.fact.is_some() || !r.candidates.contains(member) {
+                return false;
+            }
+            return match (self.choice, self.prior.as_ref()) {
+                (BuildChoice::Mystery, None) => true,
+                (BuildChoice::Deity, Some(mystery)) => {
+                    spell_overlap(catalog, &r.provider, mystery, member).is_some()
+                }
+                _ => false,
+            };
+        }
         if let Some(deity) = &self.prior
             && (self.choice != BuildChoice::Cause
                 || self.fact.is_some()
@@ -252,6 +271,37 @@ impl ChoiceScope {
         Ok(active)
     }
 }
+/// Rejoin the exact parent and selected member in the admitted generation.
+fn spell_overlap(
+    catalog: &BuildCatalog,
+    provider: &RecordKey,
+    mystery: &RecordKey,
+    deity: &RecordKey,
+) -> Option<(String, bool)> {
+    use atlas_record::progression::decisions::FaithKind;
+    if !catalog.from_provider(provider).any(|r| {
+        r.decision.mode == Terms::SpellSource
+            && r.decision.choice == Some(BuildChoice::Mystery)
+            && r.candidates.contains(mystery)
+    }) {
+        return None;
+    }
+    let parent = &catalog.members.get(mystery)?.spell_domains;
+    let source = catalog.members.get(deity)?;
+    let uncertain = source.faith.as_ref()?.kind != FaithKind::Deity;
+    [
+        (false, &source.spell_domains),
+        (true, &source.alternate_spell_domains),
+    ]
+    .into_iter()
+    .find_map(|(alt, domains)| {
+        parent
+            .iter()
+            .find(|d| domains.contains(d))
+            .map(|d| (d.clone(), alt || uncertain))
+    })
+}
+
 pub(super) fn providers(
     retrieval: &ChoiceProjection<'_>,
     scope: &ChoiceScope,
@@ -313,6 +363,12 @@ pub(super) fn labels(route: &BuildRoute) -> Vec<String> {
         Patron => "Choose a deity or pantheon for this path.",
         Devotion | Champion if route.provider.pack().as_str() == "feats-srd" => {
             "Choose only if you don’t already follow a deity."
+        }
+        SpellSource if route.decision.choice == Some(BuildChoice::Mystery) => {
+            "Use your existing mystery to find deities with a shared domain."
+        }
+        SpellSource => {
+            "Select up to 3 cleric spells from one source. Add them to your list now and to your repertoire when their ranks become available. No worship or other deity benefits."
         }
         ExistingDeity => {
             "If you already follow a deity, choose a cause compatible with your sanctification. Gain its edicts and anathema only."
@@ -579,15 +635,17 @@ pub(super) fn subject(
         )
     };
     match request.read {
-        ChoiceOverview {} => {
+        ChoiceOverview { .. } => {
             let sources = source_page(retrieval, &scope, &routes, 0, true)?;
             let mut qualifications = vec![];
             if let Some(deity) = &scope.prior {
                 let names = record_summaries(retrieval, [deity])?;
-                qualifications.push(format!(
-                    "Causes available with {}.",
-                    record_title(names.get(deity).ok_or_else(invalid)?)
-                ));
+                let name = record_title(names.get(deity).ok_or_else(invalid)?);
+                qualifications.push(if scope.choice == BuildChoice::Deity {
+                    format!("Deities sharing a domain with {name}.")
+                } else {
+                    format!("Causes available with {name}.")
+                });
             }
             if let Some(member) = &scope.member {
                 let summaries = record_summaries(retrieval, [member])?;
@@ -743,6 +801,13 @@ fn candidate_page(
                 }
             }
         }
+        if route.decision.mode == Terms::SpellSource
+            && let Some(prior) = scope.and_then(|s| s.prior.as_ref())
+        {
+            let (domain, check) =
+                spell_overlap(catalog, provider, prior, &key).ok_or_else(invalid)?;
+            qualifications.push(if check{format!("Shared domain · {domain}. Confirm whether this source or alternate domain qualifies.")}else{format!("Shared domain · {domain}")});
+        }
         if let Some(tier) = catalog.members.get(&key).and_then(|m| m.tactic_tier)
             && tier > 0
         {
@@ -860,6 +925,7 @@ fn candidate_page(
     }
     let end = offset + entries.len();
     let mut page = ProgressionAccessPageView {
+        shared_spell_notes: None,
         instructions: Vec::new(),
         member_counts_complete: counts,
         step: binding
@@ -905,6 +971,67 @@ fn candidate_page(
     Ok(page)
 }
 
+fn dependent_spell_sources(
+    reader: &ChoiceProjection<'_>,
+    member: &RecordKey,
+) -> AppServiceResult<Vec<ProgressionLinkView>> {
+    let catalog = &reader.catalog;
+    if catalog
+        .members
+        .get(member)
+        .is_none_or(|m| m.faith.is_none())
+    {
+        return Ok(vec![]);
+    }
+    let mut results = vec![];
+    for route in catalog.routes.iter().filter(|r| {
+        r.decision.mode == Terms::SpellSource
+            && r.decision.choice == Some(BuildChoice::Deity)
+            && r.candidates.contains(member)
+    }) {
+        let matches = catalog
+            .from_provider(&route.provider)
+            .filter(|r| {
+                r.decision.mode == Terms::SpellSource
+                    && r.decision.choice == Some(BuildChoice::Mystery)
+            })
+            .flat_map(|r| r.candidates.iter())
+            .filter_map(|m| {
+                spell_overlap(catalog, &route.provider, m, member).map(|domain| (m, domain))
+            })
+            .collect::<BTreeMap<_, _>>();
+        if matches.is_empty() {
+            continue;
+        }
+        let names = record_summaries(reader, matches.keys().copied().chain([&route.provider]))?;
+        let label = |k: &RecordKey| names.get(k).map(record_title).ok_or_else(invalid);
+        for (parent, (domain, uncertain)) in matches {
+            let mut scope = ChoiceScope::offered(catalog, route, BuildChoice::Deity);
+            scope.prior = Some(parent.clone());
+            scope.member = Some(member.clone());
+            // The scoped destination carries the complete selection terms.
+            // On a deity record, only the matching mystery and domain vary.
+            let mut source = link(&scope, None, None)?;
+            source.title = format!("{} · {}", label(&route.provider)?, label(parent)?);
+            source.witness = membership_witness(route, member)? + &format!("/{parent}");
+            source.qualifications.insert(
+                0,
+                format!(
+                    "Shared domain · {domain}{}",
+                    if uncertain {
+                        " · Confirm this match"
+                    } else {
+                        ""
+                    }
+                ),
+            );
+            results.push(source);
+        }
+    }
+    results.sort_by(|l, r| l.title.cmp(&r.title));
+    Ok(results)
+}
+
 fn record_sources(
     retrieval: &ChoiceProjection<'_>,
     key: &RecordKey,
@@ -912,6 +1039,9 @@ fn record_sources(
 ) -> AppServiceResult<Vec<ProgressionLinkView>> {
     let catalog = &retrieval.catalog;
     let mut choices = close_over(catalog, key)?;
+    // Spell-only access is reached through the qualifying mystery. An
+    // unqualified deity visit cannot represent this route (or its budget).
+    choices.extend(dependent_spell_sources(retrieval, key)?);
     choices.extend(offers.reverse(retrieval, key)?);
     let locals = catalog
         .routes
@@ -919,7 +1049,7 @@ fn record_sources(
         .filter(|r| {
             r.decision.choice.is_none()
                 && r.candidates.contains(key)
-                && !offers.covers(r)
+                && !offers.covers(catalog, r)
                 && !(r.decision.mode == Terms::Specialization && r.decision.via.is_none())
         })
         .collect::<Vec<_>>();
@@ -947,6 +1077,47 @@ fn record_sources(
     Ok(choices)
 }
 
+/// Raw progression pages (including CLI) keep their original pool previews,
+/// routes and counts. Only attach spell continuations here. Turning on the
+/// browser decision projection would consume ancestry pools and change counts.
+pub(super) fn attach_spell_offers(
+    retrieval: &AtlasRetrievalService,
+    key: &RecordKey,
+    result: &mut ProgressionResult,
+) -> AppServiceResult<()> {
+    let (outgoing, incoming) = match result {
+        ProgressionResult::Overview(v) => (Some(&mut v.choices), &mut v.available_through.choices),
+        ProgressionResult::AvailableThrough(v) => (None, &mut v.choices),
+        _ => return Ok(()),
+    };
+    let reader = ChoiceProjection::focused(retrieval, Some(key), false)?;
+    let offers = RecordOffers::load(&reader, PoolQuery::Record(key))?;
+    let spell = |link: &ProgressionLinkView| link.step.as_ref().is_some_and(|s| s.spell.is_some());
+    if let Some(links) = outgoing {
+        // A dependent spell route starts at the prior choice. Replay the
+        // same destinations as the browser, never an unbound deity list.
+        for (choice, routes) in totals::destinations(&reader.catalog, key, None, None).shared {
+            for route in routes
+                .into_iter()
+                .filter(|r| r.decision.mode == Terms::SpellSource)
+            {
+                let scope = ChoiceScope::offered(&reader.catalog, route, choice);
+                let mut next = link(&scope, Some(route), Some(route.candidates.len()))?;
+                next.step = Some(scope.step(&reader.catalog, route, &reader.answers)?);
+                links.push(next);
+            }
+        }
+        links.extend(
+            offers
+                .forward(&reader, key, None)?
+                .into_iter()
+                .filter(spell),
+        );
+    }
+    incoming.extend(offers.reverse(&reader, key)?.into_iter().filter(spell));
+    Ok(())
+}
+
 /// Show an exit only when direct entry exposes a different acquisition
 /// (including an unbound group of suppliers for this same step).
 pub(super) fn more_sources(
@@ -954,8 +1125,13 @@ pub(super) fn more_sources(
     member: &RecordKey,
     source: &ProgressionChoiceSourceView,
 ) -> AppServiceResult<bool> {
-    let offers = RecordOffers::load(reader, PoolQuery::Record(member))?;
     let current = source.choice.step.as_ref().ok_or_else(invalid)?;
+    // Broad list membership qualifies a scoped visit. It cannot create
+    // a stand-alone Finder destination for an otherwise unrelated spell.
+    if current.spell.is_some() && !reader.retrieval.record_has_progression(member)? {
+        return Ok(false);
+    }
+    let offers = RecordOffers::load(reader, PoolQuery::Record(member))?;
     Ok(record_sources(reader, member, &offers)?
         .iter()
         .any(|other| {
@@ -1029,6 +1205,10 @@ pub(super) struct RecordBinding {
 }
 
 impl RecordBinding {
+    pub(super) fn is_spell_source(&self) -> bool {
+        self.route.decision.mode == Terms::SpellSource && self.scope.choice == BuildChoice::Deity
+    }
+
     pub(super) fn resolve(
         reader: &ChoiceProjection<'_>,
         member: &RecordKey,
@@ -1058,4 +1238,5 @@ impl RecordBinding {
 }
 
 mod record;
+pub(super) mod spell_source;
 pub(super) use record::RecordChoices;

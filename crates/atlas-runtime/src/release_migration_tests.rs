@@ -411,6 +411,7 @@ fn publish_schema_42_reference_fixture(
             include_str!("../../atlas-index/src/progression_outcomes.sql"),
             include_str!("../../atlas-index/src/prepared_progression.sql"),
             include_str!("../../atlas-index/src/progression_contributors.sql"),
+            include_str!("../../atlas-index/src/spell_benefits.sql"),
         ] {
             write.connection().execute_batch(schema).unwrap();
         }
@@ -486,6 +487,7 @@ fn schema_54_upgrade_rebuilds_cast_actions_from_stored_forms() {
         include_str!("../../atlas-index/src/progression_outcomes.sql"),
         include_str!("../../atlas-index/src/prepared_progression.sql"),
         include_str!("../../atlas-index/src/progression_contributors.sql"),
+        include_str!("../../atlas-index/src/spell_benefits.sql"),
     ] {
         write.connection().execute_batch(schema).unwrap();
     }
@@ -1744,5 +1746,67 @@ fn schema_60_preserves_unbound_awards_and_saved_work_on_rollback_and_retry() {
             SELECT min(record_id) FROM records WHERE record_id NOT IN (source_record_id,target_record_id)
         ) WHERE kind='award'",[]).unwrap(),1);
     assert_eq!(sql_rows(db,"SELECT contributor_record_id FROM progression_edges WHERE kind='award' AND contributor_record_id IS NOT NULL").len(),1);
+    assert!(sql_rows(db, "PRAGMA foreign_key_check").is_empty());
+}
+
+#[test]
+fn schema_61_preserves_generated_rows_until_refresh_and_rolls_back_atomically() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = schema_42(&dir.path().join("workspace.sqlite"));
+    workspace
+        .migrate_history(release_history_through(60), |_| Ok(()))
+        .unwrap();
+    let write = workspace.write(60).unwrap();
+    let db = write.connection();
+    db.execute_batch("INSERT INTO progression_outcomes(owner_record_id,ordinal,field_path,target_subject,operation,subject,selection,duration,timing,grant_part,step_index,effect_index,member_index)
+        SELECT min(record_id),0,'/system/rules/0','darkvision','grant','darkvision','fixed','permanent','acquisition',1,0,0,-1 FROM records;
+        CREATE INDEX progression_spell_benefits ON records(name);").unwrap();
+    let saved = sql_rows(db, "SELECT * FROM saved_lists ORDER BY list_key");
+    let ids = sql_rows(db, "SELECT * FROM record_identity ORDER BY id");
+    let old = sql_rows(db, "SELECT * FROM progression_outcomes");
+    write.commit().unwrap();
+    let failure = initialize_workspace(workspace.path()).err().unwrap();
+    assert!(
+        failure.to_string().contains("progression_spell_benefits"),
+        "{failure}"
+    );
+    let write = workspace.write(60).unwrap();
+    let db = write.connection();
+    assert_eq!(sql_rows(db, "SELECT * FROM progression_outcomes"), old);
+    assert!(
+        db.prepare("SELECT spell_benefit FROM progression_outcomes")
+            .is_err()
+    );
+    db.execute_batch("DROP INDEX progression_spell_benefits")
+        .unwrap();
+    write.commit().unwrap();
+    initialize_workspace(workspace.path()).unwrap();
+    assert!(archive_path(&workspace).is_file());
+    assert!(workspace.read(60).is_err());
+    let write = workspace.write(WORKSPACE_SCHEMA_VERSION).unwrap();
+    let db = write.connection();
+    assert_eq!(
+        sql_rows(db, "SELECT * FROM saved_lists ORDER BY list_key"),
+        saved
+    );
+    assert_eq!(
+        sql_rows(db, "SELECT * FROM record_identity ORDER BY id"),
+        ids
+    );
+    assert_eq!(sql_rows(db,"SELECT ordinal FROM progression_outcomes WHERE spell_benefit IS NULL AND subject='darkvision'").len(),1);
+    assert!(
+        db.execute(
+            "UPDATE progression_outcomes SET operation='spell_receipt'",
+            []
+        )
+        .is_err()
+    );
+    assert!(
+        db.execute(
+            "UPDATE progression_outcomes SET spell_benefit='unreviewed'",
+            []
+        )
+        .is_err()
+    );
     assert!(sql_rows(db, "PRAGMA foreign_key_check").is_empty());
 }

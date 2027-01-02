@@ -2,8 +2,8 @@
 //! particular decision. A broken archetype prompt leaves the class roster intact.
 use super::super::single;
 use super::{
-    CATALOG, ContributionMember, FLAG, Input, ItemSourceView, Member, POOL, Pool, PsiRoster,
-    Psychic, RuleInputs, SourceNodeView, SourcePresence, access, foundry_slug,
+    ContributionMember, FLAG, Input, ItemSourceView, Member, POOL, Pool, PsiRoster, Psychic,
+    RuleInputs, SourceNodeView, SourcePresence, access, foundry_slug,
 };
 use crate::source_record::class_choices;
 use atlas_foundry_model::{
@@ -34,7 +34,7 @@ pub(super) fn checked_input(rules: &RuleInputs<'_>, review: &'static Psychic) ->
     let (category, level, digest) = match review {
         Psychic::Dedication { description } => (Category::Class, 2, description),
         Psychic::Development { description, .. }
-        | Psychic::ParallelBreakthrough { description } => (Category::Class, 6, description),
+        | Psychic::ParallelBreakthrough { description, .. } => (Category::Class, 6, description),
         Psychic::Mind { description, .. } | Psychic::ConsciousMind { description } => {
             (Category::Classfeature, 1, description)
         }
@@ -59,12 +59,12 @@ pub(super) fn checked_input(rules: &RuleInputs<'_>, review: &'static Psychic) ->
                 description: text.into(),
             })
         }
-        Psychic::ParallelBreakthrough { .. } => {
+        Psychic::ParallelBreakthrough { selector, .. } => {
             if !traits.iter().any(|t| t == "psychic") {
                 return None;
             }
             Some(Input::ParallelBreakthrough {
-                selector: parallel_selector(rules)?,
+                selector: parallel_selector(rules, selector)?,
             })
         }
         Psychic::Dedication { .. } => {
@@ -86,50 +86,120 @@ pub(super) fn checked_input(rules: &RuleInputs<'_>, review: &'static Psychic) ->
                 selector: cantrip_selector(rules, false)?,
             })
         }
-        Psychic::Mind { roster, .. } => {
+        Psychic::Mind { identities, .. } => {
             let (tags, classes) = access::native_option(record)?;
             if !tags.iter().any(|t| t == "psychic-conscious-mind")
                 || !classes.iter().any(|t| t == "psychic")
             {
                 return None;
             }
-            if !printed_roster(text, roster) {
-                return None;
-            }
+            let roster = printed_roster(&rules.declaration_text()?.1)?;
             let dedication = cantrip_selector(rules, true).and_then(|prompt| {
                 Some(Pool {
                     prompt,
-                    entries: pool_members(rules, prompt, roster)?,
+                    entries: pool_members(rules, prompt, &roster)?,
                 })
             });
             Some(Input::Mind {
                 name: feat.name.as_value()?.clone(),
-                roster,
+                roster: Box::new(roster),
+                identities,
                 dedication,
             })
         }
     }
 }
 
-fn printed_roster(text: &str, roster: &PsiRoster) -> bool {
+pub(super) fn digest(source: &str) -> String {
+    format!("{:x}", Sha256::digest(source))
+}
+
+/// Only a standalone spell in the named section is an entry. Amplification
+/// and example paragraphs can mention other spells in the same section.
+pub(super) fn printed_roster(html: &scraper::Html) -> Option<PsiRoster> {
+    fn spell(text: &str) -> Option<String> {
+        let name = text
+            .strip_prefix("@UUID[Compendium.pf2e.spells-srd.Item.")?
+            .strip_suffix(']')?;
+        (!name.is_empty() && name.trim() == name && !name.contains(['[', ']']))
+            .then(|| name.to_owned())
+    }
+    let blocks = html
+        .root_element()
+        .child_elements()
+        .filter(|e| e.value().name() != "hr")
+        .collect::<Vec<_>>();
+    let heading = |title: &str| {
+        let mut matches = blocks.iter().enumerate().filter(|(_, p)| {
+            p.value().name() == "p"
+                && p.child_elements()
+                    .next()
+                    .is_some_and(|e| e.value().name() == "strong" && e.text().eq([title]))
+        });
+        let (index, _) = matches.next()?;
+        matches.next().is_none().then_some(index)
+    };
+    let granted = heading("Granted Spells")?;
+    let standard = heading("Standard Psi Cantrips")?;
+    let unique = heading("Unique Psi Cantrips")?;
+    let list = blocks.get(granted + 1)?;
+    if standard != granted + 2 || unique <= standard || list.value().name() != "ul" {
+        return None;
+    }
     let ranks = [
         "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th",
     ];
-    ranks
+    let repertoire = list
+        .child_elements()
+        .enumerate()
+        .map(|(i, line)| {
+            if line.value().name() != "li" {
+                return None;
+            }
+            let text = line.text().collect::<String>();
+            spell(
+                text.strip_prefix(ranks.get(i).copied()?)?
+                    .strip_prefix(": ")?,
+            )
+        })
+        .collect::<Option<Vec<_>>>()?
+        .try_into()
+        .ok()?;
+    let standard = blocks
+        .get(standard + 1..unique)?
         .iter()
-        .zip(&roster.repertoire)
-        .all(|(rank, s)| text.contains(&format!("<li>{rank}: @UUID[{}]</li>", s.uuid())))
-        && roster
-            .standard
-            .iter()
-            .all(|s| text.contains(&format!("<p>@UUID[{}]</p>", s.uuid())))
-        && [
-            ("surface", &roster.surface),
-            ("deeper", &roster.deeper),
-            ("deepest", &roster.deepest),
-        ]
+        .filter(|p| p.value().name() == "p")
+        .filter_map(|p| spell(&p.text().collect::<String>()))
+        .collect::<Vec<_>>()
+        .try_into()
+        .ok()?;
+    let mut special = blocks[unique + 1..]
         .iter()
-        .all(|(role, s)| text.contains(&format!("<p>{role}: @UUID[{}]</p>", s.uuid())))
+        .filter(|p| p.value().name() == "p")
+        .map(|p| p.text().collect::<String>())
+        .filter(|text| {
+            text.starts_with("surface: ")
+                || text.starts_with("deeper: ")
+                || text.starts_with("deepest: ")
+        });
+    let surface = spell(special.next()?.strip_prefix("surface: ")?)?;
+    let deeper = spell(special.next()?.strip_prefix("deeper: ")?)?;
+    let deepest = spell(special.next()?.strip_prefix("deepest: ")?)?;
+    let roster = PsiRoster {
+        repertoire,
+        standard,
+        surface,
+        deeper,
+        deepest,
+    };
+    let mut seen = BTreeSet::new();
+    let distinct = roster
+        .standard
+        .iter()
+        .chain([&roster.surface, &roster.deeper, &roster.deepest])
+        .chain(&roster.repertoire)
+        .all(|s| seen.insert(s));
+    (special.next().is_none() && distinct).then_some(roster)
 }
 
 fn mind_choice(rules: &RuleInputs<'_>, archetype: bool) -> Option<()> {
@@ -247,7 +317,7 @@ fn tag_alteration(alteration: &ItemAlterationRule) -> Option<bool> {
 
 /// Foundry's broad trait branch includes deeper and deepest spells. Verify
 /// its exact inputs here, then admit only the written standard/surface roles.
-fn parallel_selector(rules: &RuleInputs<'_>) -> Option<usize> {
+fn parallel_selector(rules: &RuleInputs<'_>, selector: &str) -> Option<usize> {
     let (index, choice) = rules.pending("spell")?;
     let Choices::ChoiceSetPackQuery(query) = choice.choices.as_value()? else {
         return None;
@@ -265,21 +335,17 @@ fn parallel_selector(rules: &RuleInputs<'_>) -> Option<usize> {
     {
         return None;
     }
-    let mut expected = BTreeSet::from(["item:trait:psychic".to_owned()]);
-    for review in CATALOG.as_ref().ok()?.values() {
-        if let Some(Psychic::Mind { roster, .. }) = &review.psychic {
-            expected.extend(
-                roster
-                    .standard
-                    .iter()
-                    .map(|s| format!("item:slug:{}", foundry_slug(&s.name))),
-            );
-        }
-    }
+    let mut branches = BTreeSet::new();
     for branch in group.or.as_value()? {
-        if !matches!(branch, Statement::String(s) if expected.remove(s)) {
+        let Statement::String(term) = branch else {
+            return None;
+        };
+        if !branches.insert(term.as_str()) {
             return None;
         }
+    }
+    if digest(&branches.into_iter().collect::<Vec<_>>().join("\n")) != selector {
+        return None;
     }
     let mut consumers = rules.indexed().filter_map(|(i, rule)| match rule {
         RuleSource::ItemAlteration(a) if a.property.as_value()? == &Property::OtherTags => {
@@ -296,8 +362,7 @@ fn parallel_selector(rules: &RuleInputs<'_>) -> Option<usize> {
     else {
         return None;
     };
-    (expected.is_empty()
-        && i > index
+    (i > index
         && consumers.next().is_none()
         && tag_alteration(alteration)?
         && owners.additional_fields.fields().is_empty()
@@ -308,11 +373,7 @@ fn parallel_selector(rules: &RuleInputs<'_>) -> Option<usize> {
     .then_some(index)
 }
 
-fn pool_members(
-    rules: &RuleInputs<'_>,
-    prompt: usize,
-    roster: &'static PsiRoster,
-) -> Option<Vec<Member>> {
+fn pool_members(rules: &RuleInputs<'_>, prompt: usize, roster: &PsiRoster) -> Option<Vec<Member>> {
     let (index, writer) = rules.indexed().find_map(|(i, rule)| match rule {
         RuleSource::ActiveEffectLike(a) if a.path.as_value()? == POOL => Some((i, a)),
         _ => None,
@@ -365,22 +426,18 @@ fn pool_members(
             {
                 (
                     ContributionMember::Standard,
-                    roster
-                        .standard
-                        .iter()
-                        .find(|s| foundry_slug(&s.name) == *slug)?,
+                    roster.standard.iter().find(|s| foundry_slug(s) == *slug)?,
                 )
             }
             [SourceValue::String(feat)]
-                if feat == "feat:psi-development"
-                    && foundry_slug(&roster.surface.name) == *slug =>
+                if feat == "feat:psi-development" && foundry_slug(&roster.surface) == *slug =>
             {
                 (ContributionMember::Surface, &roster.surface)
             }
             _ => return None,
         };
         members.push(Member {
-            source,
+            source: source.clone(),
             field: format!("/system/rules/{index}/value/{i}/value"),
             kind,
         });

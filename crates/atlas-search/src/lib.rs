@@ -26,11 +26,12 @@ mod progression;
 #[cfg(any(test, feature = "read-metrics"))]
 mod read_metrics;
 pub use atlas_index::{
-    BuildCatalog, BuildOptions, BuildRoute, ClassFeatSelection, CompanionAnchor,
-    FeatLevelSelection, IndexedFeatAccess, NativeAncestryFeat, OutcomePath, PoolCatalog, PoolKey,
-    PoolMembers, PoolOffer, PoolQuery, PoolSource, PoolSpell, PrerequisiteBranches,
-    PrerequisiteDependent, ProgressionAccessKind, ProgressionAward, ProgressionPage,
-    ProgressionPathNeighbor, ProgressionPathRoute, SelectionDomain, facts,
+    AncestryInnateSpells, BuildCatalog, BuildOptions, BuildRoute, ClassFeatSelection,
+    CompanionAnchor, FeatLevelSelection, IndexedFeatAccess, NativeAncestryFeat, OutcomePath,
+    PoolCatalog, PoolKey, PoolMembers, PoolOffer, PoolQuery, PoolSource, PoolSpell,
+    PrerequisiteBranches, PrerequisiteDependent, ProgressionAccessKind, ProgressionAward,
+    ProgressionPage, ProgressionPathNeighbor, ProgressionPathRoute, SelectionDomain, facts,
+    validate_query,
 };
 mod records;
 #[cfg(feature = "search-recovery")]

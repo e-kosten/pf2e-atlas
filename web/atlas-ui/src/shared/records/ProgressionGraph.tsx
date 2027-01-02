@@ -1,4 +1,6 @@
 export { prepareProgressionGraph } from "./progressionGraphSession";
+import { SpellBrowse } from "./SpellProgression";
+import { GraphSpellFacts } from "./GraphSpellFacts";
 import type { ProgressionGraphRoot } from "./progressionBranchScan";
 import type { ListTarget } from "./ProgressionListLayout";
 import type { GraphJump, JumpBookmark } from "./progressionGraphTransition";
@@ -1052,12 +1054,13 @@ function GraphWorkspace({
     paths,
     through,
     countsDiffer,
-
+    activeProvider,
     optionRules,
     qualifications,
     optionSource,
     groups,
   } = inspectorFor(frame);
+  const rank = activeProvider?.choice.step?.spell?.graph;
   const navigation = item.navigation;
   const alreadyReading =
     readerSelection && navigation && sameSelection(navigation, readerSelection);
@@ -1306,7 +1309,12 @@ function GraphWorkspace({
         )}
         {!relationship && !graph.preview && <GraphSteps />}
         <div className="progression-graph__identity-actions">
-          {!explanation && <SpellListBrowse action={item.spellSearch} />}
+          {!explanation &&
+            (activeProvider?.choice.step?.spell ? (
+              <SpellBrowse link={activeProvider.choice} generation={generation} />
+            ) : (
+              <SpellListBrowse action={item.spellSearch} />
+            ))}
           {item.decision && (
             <Button
               type="link"
@@ -1409,6 +1417,7 @@ function GraphWorkspace({
               </div>
             ) : null}
             {optionSource ||
+            rank ||
             qualifications.size > 0 ||
             optionRules?.length ||
             downstream?.related?.length ? (
@@ -1427,10 +1436,16 @@ function GraphWorkspace({
                     )}
                   </div>
                 )}
+                {rank && !graph.ambiguous && (
+                  <>
+                    <div className="progression-graph__meta">{rank.timing}</div>
+                    <Qualifications notes={rank.details} />
+                  </>
+                )}
                 <Qualifications notes={[...qualifications]} />
                 {!graph.ambiguous && (
                   <>
-                    <Qualifications notes={optionRules} />
+                    {!rank && <Qualifications notes={optionRules} />}
                     <ListLinks links={downstream?.related} />
                   </>
                 )}
@@ -1451,6 +1466,13 @@ function GraphWorkspace({
                 reloadLabel={reloadLabel}
               />
             )}
+            <GraphSpellFacts
+              key={selected}
+              pages={downstream?.outcomePages}
+              label={item.label}
+              complete={!!downstream && !downstream.pending && !downstream.error}
+              onReference={readReference}
+            />
             <SourceFacts sections={groups.down} />
             <GraphSources item={item} />
             {(["up", "down"] as const).map((direction) => {

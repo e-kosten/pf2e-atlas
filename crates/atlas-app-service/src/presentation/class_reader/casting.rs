@@ -2,7 +2,8 @@
 use super::{invalid, journal};
 use crate::{AppServiceResult, projection::localized_summary_view};
 use atlas_app_model::{
-    ClassCastingNoteView, ClassCastingView, ClassJournalView, ProgressionGrantCellView as Cell,
+    CastingAdditionView, CastingLevelView, CastingTrack, CastingTrackView, ClassCastingNoteView,
+    ClassCastingView, ClassJournalView, ProgressionGrantCellView as Cell,
     ProgressionGrantRowView as Row, ProgressionGrantTableView as Table, RecordTitleLinkView,
 };
 use atlas_domain::{CastingMode, RecordKey};
@@ -65,15 +66,31 @@ pub(super) fn project(
         .rules
         .iter()
         .map(|(kind, key)| {
+            let from_level = match kind {
+                CastingRule::MindCantrips | CastingRule::DivineFont => 1,
+                CastingRule::RankTen | CastingRule::Apparition => 19,
+                CastingRule::SecondSlot => 20,
+            };
             Ok(ClassCastingNoteView {
+                from_level,
+                addition: (*kind == CastingRule::RankTen
+                    && casting.mode == CastingMode::Repertoire)
+                    .then_some(CastingAdditionView {
+                        level: from_level,
+                        count: 2,
+                        rank: 10,
+                        track: CastingTrack::Primary,
+                    }),
                 rule: link(key)?,
                 text: note(*kind, casting)?,
             })
         })
         .collect::<AppServiceResult<Vec<_>>>()?;
+    let (tables, tracks) = tables(casting)?;
     Ok(Some(Box::new(ClassCastingView {
         feature: link(&casting.feature)?,
-        tables: tables(casting)?,
+        tables,
+        tracks,
         notes,
         source,
     })))
@@ -110,7 +127,7 @@ fn note(rule: CastingRule, casting: &ClassCasting) -> AppServiceResult<String> {
     Ok(text.into())
 }
 
-fn tables(casting: &ClassCasting) -> AppServiceResult<Vec<Table>> {
+fn tables(casting: &ClassCasting) -> AppServiceResult<(Vec<Table>, Vec<CastingTrackView>)> {
     let split = casting.levels[0].cantrips.apparition.is_some();
     let label = match casting.mode {
         CastingMode::Prepared if split => "Prepared animist spells",
@@ -123,6 +140,7 @@ fn tables(casting: &ClassCasting) -> AppServiceResult<Vec<Table>> {
         .chain((1..=ranks).map(|n| format!("Rank {n}")))
         .collect::<Vec<_>>();
     let mut result = vec![];
+    let mut tracks = vec![];
     for (track, apparition) in [
         Some((label, false)),
         split.then_some(("Spontaneous apparition spells", true)),
@@ -130,17 +148,25 @@ fn tables(casting: &ClassCasting) -> AppServiceResult<Vec<Table>> {
     .into_iter()
     .flatten()
     {
+        let mut levels = Vec::new();
+        let mut previous = vec![0; ranks + 1];
+        let count = |total: &DailyTotal| {
+            if split != total.apparition.is_some() {
+                return Err(invalid());
+            }
+            if apparition {
+                total.apparition.ok_or_else(invalid)
+            } else {
+                Ok(total.count)
+            }
+        };
         let rows = casting
             .levels
             .iter()
             .map(|row| {
                 let level = row.level;
                 let cell = |total: &DailyTotal, column: &str| -> AppServiceResult<Cell> {
-                    let number = if apparition {
-                        total.apparition.ok_or_else(invalid)?
-                    } else {
-                        total.count
-                    };
+                    let number = count(total)?;
                     let marks = if split && !apparition {
                         ""
                     } else {
@@ -169,20 +195,91 @@ fn tables(casting: &ClassCasting) -> AppServiceResult<Vec<Table>> {
                     },
                     cell(&row.cantrips, "Cantrips")?,
                 ];
-                if row.slots.len() != ranks {
+                if row.slots.len() != ranks || usize::from(level) != levels.len() + 1 {
                     return Err(invalid());
                 }
-                for (value, column) in row.slots.iter().zip(&columns[2..]) {
+                let mut change = |index: usize, total: &DailyTotal| -> AppServiceResult<i16> {
+                    let next = i16::from(count(total)?);
+                    Ok(next - std::mem::replace(&mut previous[index], next))
+                };
+                let cantrip_change = change(0, &row.cantrips)?;
+                let mut slot_changes = Vec::with_capacity(ranks);
+                for (index, (value, column)) in row.slots.iter().zip(&columns[2..]).enumerate() {
+                    slot_changes.push(change(index + 1, value)?);
                     cells.push(cell(value, column)?);
                 }
+                levels.push(CastingLevelView {
+                    level,
+                    cantrip_change,
+                    slot_changes,
+                });
                 Ok(Row { cells })
             })
             .collect::<AppServiceResult<Vec<_>>>()?;
+        tracks.push(CastingTrackView {
+            track: if apparition {
+                CastingTrack::Apparition
+            } else {
+                CastingTrack::Primary
+            },
+            ranks: (1..=u8::try_from(ranks).map_err(|_| invalid())?).collect(),
+            levels,
+        });
         result.push(Table {
             label: track.into(),
             columns: columns.clone(),
             rows,
         });
     }
-    Ok(result)
+    Ok((result, tracks))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use atlas_record::progression::class_sources::DailyCasting;
+
+    #[test]
+    fn tracks_follow_their_own_columns_without_parsing_marks() {
+        let total = |count, apparition| DailyTotal {
+            count,
+            apparition: Some(apparition),
+            marks: String::new(),
+            printed: None,
+        };
+        let mut casting = ClassCasting {
+            feature: RecordKey::parse("classfeatures:h825m7hd9qDO3369").unwrap(),
+            mode: CastingMode::Prepared,
+            levels: std::array::from_fn(|i| DailyCasting {
+                level: i as u8 + 1,
+                cantrips: total(5, 2),
+                slots: vec![total(2, 1), total(0, 0)],
+            }),
+            rules: vec![],
+            written_notes: String::new(),
+        };
+        casting.levels[1].slots[0] = total(1, 2);
+        casting.levels[1].slots[1] = total(1, 0);
+        casting.levels[1].cantrips.marks = "*".into();
+        let (views, tracks) = tables(&casting).unwrap();
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[1].track, CastingTrack::Apparition);
+        assert_eq!(views[1].rows[1].cells[1].text, "2*");
+        assert_eq!(tracks[1].levels[1].cantrip_change, 0);
+        assert_eq!(tracks[1].levels[1].slot_changes, [1, 0]);
+        assert_eq!(tracks[0].levels[1].slot_changes, [-1, 1]);
+        assert_eq!(tracks[0].levels[0].slot_changes, [2, 0]);
+        let wire = serde_json::to_value(&tracks).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Vec<CastingTrackView>>(wire).unwrap(),
+            tracks
+        );
+        casting.levels[1].level = 1;
+        assert!(tables(&casting).is_err());
+        casting.levels[1].level = 2;
+        casting.levels[1].slots[1].apparition = None;
+        assert!(tables(&casting).is_err());
+        casting.levels[1].slots.pop();
+        assert!(tables(&casting).is_err());
+    }
 }

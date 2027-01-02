@@ -5,22 +5,13 @@ owner = "classfeatures:rvpTsj9epRuNH3uB"
 kind = "mind"
 description = "7a032c0c21aa9eda01bc7f5876cf004e431f24e5695cb6b71e1b9d07a000f1eb"
 
-[psychic.roster]
+# Pin the resolved identities of the printed name references.
+[psychic.identities]
+granted = "d5ad8f6e7cd57d51d23b778eb35c95c1759ed5b395f41a1038419b0d065a766e"
 standard = [
-    { name = "Detect Magic", target = "spells-srd:gpzpAAAJ1Lza2JVl" },
-    { name = "Guidance", target = "spells-srd:izcxFQFwf3woCnFs" },
+    "e28a4935430ee54fa491f294d501a6846b7143f909a03778f06d13d8ccd1bb9c",
+    "d3a54ecf9c6aab6475f65e6673ca0ec686ff4bd017b5af6277258fe1d63ae859",
 ]
-surface = { name = "Glimpse Weakness", target = "spells-srd:cNnHV97gPqxJ3Rrr" }
-deeper = { name = "Omnidirectional Scan", target = "spells-srd:l4bHFR9UW2XiY3kH" }
-deepest = { name = "Foresee the Path", target = "spells-srd:s4HTepjhQWV1yfBs" }
-repertoire = [
-    { name = "Sure Strike", target = "spells-srd:Gb7SeieEvd0pL2Eh" },
-    { name = "Augury", target = "spells-srd:41TZEjhO6D1nWw2X" },
-    { name = "Locate", target = "spells-srd:LQzlKbYjZSMFQawP" },
-    { name = "Clairvoyance", target = "spells-srd:zvKWclOZ7A53DObE" },
-    { name = "Scouting Eye", target = "spells-srd:Ek5XI0aEdZhBgm21" },
-    { name = "Truesight", target = "spells-srd:uqlxMQQeSGWEVjki" },
-    { name = "True Target", target = "spells-srd:AlbpWWN87yGegoAF" },
-    { name = "Unrelenting Observation", target = "spells-srd:y2cQYLr5mljDSu1G" },
-    { name = "Foresight", target = "spells-srd:qsNeG9KZpODSACMq" },
-]
+surface = "58bda09843cad57e08fb889a32bcf0f16942eee1c07d96a0e0f227e51ca87a70"
+deeper = "d54b1e6dfc7d1a5f1311879444c7d0a159cbfe8f20bbf2990b135841f1348f63"
+deepest = "1aff946e621c251f38a74beaa0a08755dcea676835982827055ecfc9a26057b3"

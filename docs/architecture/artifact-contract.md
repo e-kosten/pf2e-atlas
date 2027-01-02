@@ -195,7 +195,7 @@ The [runtime migration ledger](../../crates/atlas-runtime/src/release_history.rs
 orders subsequent scope-specific SQL.
 The [local-state release schema](../../crates/atlas-local-state/src/release/schema.sql)
 and its three saved-owner table definitions own saved-domain DDL. The production
-paths are direct creation at schema 60 and authenticated upgrades from schema 42 through 59
+paths are direct creation at schema 61 and authenticated upgrades from schema 42 through 60
 described in [ADR0051](./decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Migrations 1–41 are retained in Git history. Their descriptions here record
 the provenance of retained formats. FTS5, sqlite-vec, dynamic eligibility relations and validation
@@ -456,7 +456,43 @@ to refresh the reference, including previously prepared archetype offers.
 This change preserves the workspace schema, saved data and stable record
 identities. A binary expecting the previous recipe rejects the new reference.
 
-Migration retains populated legacy header sections and compatible record
+Schema 61 and `record-progression/v32` require a reference refresh. Run
+`atlas setup --check` and then `atlas setup` with the matching executable.
+Setup archives saved work and retains compatible embeddings. A downgrade
+requires a consistent pre-upgrade workspace backup. Use the frontend built
+against the same generated contract as the backend.
+
+The reference refresh includes named spell rosters, conditions on earlier
+selections and archetype spell schedules. An existing schema 61 database
+prepared with v31 also needs this refresh. Version 32 stores the
+operation, recipient and duration of spell benefits on the original grant.
+It keeps the schema 61 outcome indexes and query catalog 29. Setup can
+commit a schema migration before reference preparation finishes. If
+interrupted, rerun setup and verify readiness with `atlas setup --check`
+before opening the workspace.
+
+Query catalog 29 exposes `record.key` for exact identity, inequality and
+set membership on root records. It reuses the unique key index. A copied
+predicate refers to those keys even after a reference refresh.
+
+Query catalog 28 adds `progression_effects[].spell_benefit`. A missing
+value means that the address has no searchable spell consequence. Finite
+positive spell receipts have both an award edge and an outcome at the same
+address. Read them once via the award. The outcome supplies Search evidence.
+The operation keys `spellbook_cantrips`, `repertoire_cantrips` and
+`innate_cantrip` retain their Search meaning. The index derives them from
+the cantrip rank and destination on a spell rule. A `prepare_cantrips`
+effect separately carries a count and an eligible pool. Reading the
+acquisition count as a preparation allowance would double the number of
+cantrips a Wizard Dedication character can prepare.
+
+Open choices use the grant's source, rank and acquisition restrictions to
+qualify a catalog visit. Filtering a visit changes its visible members
+independently of the pick budget. The reference fingerprint covers the
+reviewed spell sources and the English locale input. The class chapter
+supplies the base schedule. See [spell rulings](../development/progression-rulings.md#wizard-and-bard-spell-sources).
+
+Migration of the earlier grant layout retains populated legacy header sections and compatible record
 edges until preparation. An empty array becomes an absent section. Old
 outcome ordinals cannot identify a new effect, so migration discards all
 of them. Preparation replaces the previous generation before interpreting

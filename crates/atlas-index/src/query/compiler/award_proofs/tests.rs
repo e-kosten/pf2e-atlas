@@ -3,6 +3,7 @@ use crate::query::{
     parse_where,
     tests::{database, result, root},
 };
+use atlas_domain::query::ContributionRole;
 use rusqlite::params;
 
 fn fixture() -> rusqlite::Connection {
@@ -164,11 +165,9 @@ fn evidence_respects_boolean_guards_and_exact_reverse_members() {
         "progression_with('test:0000000000000003','offers') || (false && progression_with('test:0000000000000004','offers'))",
     );
     assert_eq!(proof.len(), 2);
-    assert!(
-        proof
-            .iter()
-            .all(|p| p.provider == keys[0] && p.contributor == keys[2] && p.target == keys[4])
-    );
+    assert!(proof.iter().all(|p| p.provider == keys[0]
+        && p.contributor.as_ref() == Some(&keys[2])
+        && p.target == keys[4]));
     assert_ne!(proof[0].decision, proof[1].decision);
     assert!(actions("!progression_with('test:0000000000000003','offers') || true").is_empty());
     assert!(actions("progression_effects.exists(e, e.selection=='named')").is_empty());
@@ -218,7 +217,7 @@ fn pages_distinct_paths_per_result_after_checking_every_branch() {
         (
             keys[provider - 1].clone(),
             format!("/system/rules/{ordinal}"),
-            keys[contributor - 1].clone(),
+            Some(keys[contributor - 1].clone()),
             keys[target - 1].clone(),
         )
     };
@@ -249,7 +248,12 @@ fn generated_progression_proof_ids_respect_supplied_ids() {
     assert_eq!(proofs.len(), 3);
     let mut clauses = proofs
         .iter()
-        .map(|proof| (proof.contributor.to_string(), proof.clause_id.as_str()))
+        .map(|proof| {
+            (
+                proof.contributor.as_ref().unwrap().to_string(),
+                proof.clause_id.as_str(),
+            )
+        })
         .collect::<Vec<_>>();
     clauses.sort_unstable();
     assert_eq!(
@@ -259,5 +263,44 @@ fn generated_progression_proof_ids_respect_supplied_ids() {
             ("test:0000000000000003".into(), "progression-1"),
             ("test:0000000000000004".into(), "progression-0"),
         ]
+    );
+}
+
+#[test]
+fn finite_spell_matches_preserve_effect_identity_while_merging_repeated_clauses() {
+    let db = fixture();
+    db.execute_batch("UPDATE progression_edges SET contributor_record_id=NULL,role='grants',field_path='/system/description/value',lane='fixed' WHERE owner_record_id=1 AND target_record_id=5;
+        UPDATE progression_outcomes SET operation='spell_receipt',field_path='/system/description/value',selection='fixed',spell_benefit=CASE ordinal WHEN 0 THEN 'list' ELSE 'repertoire' END WHERE owner_record_id=1 AND ordinal IN (0,2);").unwrap();
+    let provider = RecordKey::parse("test:0000000000000001").unwrap();
+    let run = |expression: &str, offset| {
+        read_proofs(
+            &db,
+            None,
+            &parse_where(expression).unwrap(),
+            std::slice::from_ref(&provider),
+            offset,
+            1,
+        )
+        .unwrap()
+    };
+    let target = "progression_effects.exists(e, e.target=='test:0000000000000005')";
+    let list = "progression_effects.exists(e, e.spell_benefit=='list')";
+    let repeated = format!("{target} || {list}");
+    let first = run(&repeated, 0);
+    let second = run(&repeated, 1);
+    assert_eq!(first[0].total, 2);
+    assert_ne!(first[0].address, second[0].address);
+    assert!(first[0].contributor.is_none());
+    assert_eq!(first[0].role, ProgressionLinkType::Grants);
+    assert_eq!(run(list, 0)[0].total, 1);
+    assert!(run("progression_effects.exists(e, e.spell_benefit=='list' && e.target=='test:0000000000000006')",0).is_empty());
+    assert!(run(&format!("!{list} || true"), 0).is_empty());
+    assert!(run(&format!("({list} && false) || true"), 0).is_empty());
+    assert!(
+        run(
+            "progression_effects.exists(e, e.availability['spell_benefit']=='missing')",
+            0
+        )
+        .is_empty()
     );
 }

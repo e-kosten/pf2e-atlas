@@ -319,6 +319,26 @@ fn sorting_saved_lists_is_temporary_and_retains_unavailable_tails_and_explicit_e
             .collect::<Vec<_>>(),
         [keys[0], keys[2], keys[4], keys[5]]
     );
+    // An exact selection of one edition must not bring its counterpart
+    // into the list view, even when both are present in saved order.
+    let legacy = f
+        .worker
+        .filter_saved_list(
+            "ordered",
+            FilterSavedListRequest {
+                sort: None,
+                query: None,
+                filter: Some(
+                    serde_json::from_value(json!({
+                        "kind":"in","field":"record.key","values":[keys[4]]
+                    }))
+                    .unwrap(),
+                ),
+            },
+        )
+        .unwrap();
+    assert_eq!(legacy.items.len(), 1);
+    assert_eq!(legacy.items[0].record_key, keys[4]);
     assert_eq!(
         f.worker
             .filter_saved_list(

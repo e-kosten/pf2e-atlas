@@ -14,9 +14,7 @@ use std::{
 };
 
 mod applicability;
-pub use applicability::{
-    HAG, ImplementRole, SPEAKER, SpellCondition, implement_role, spell_condition,
-};
+pub use applicability::{HAG, ImplementRole, SpellCondition, implement_role, spell_condition};
 
 pub const DECLARATIONS: &str = include_str!("decisions.json");
 const HERALD_JOURNAL: &str = "26011499690781d926537200ee29b2f849c9ca122b0222be9f4709f790da1757";
@@ -77,6 +75,7 @@ pub enum Terms {
     ExpandedTactics,
     HigherTactics,
     SchoolMembership,
+    SpellSource,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -195,6 +194,11 @@ pub struct Member {
     pub families: Vec<BuildChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub faith: Option<Faith>,
+    /// Structured evidence for dependent spell offers only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spell_domains: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternate_spell_domains: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sanctity: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -222,6 +226,40 @@ pub enum FaithKind {
     Covenant,
 }
 
+/// A fixed eidolon writes its tradition directly. The dragon writes a
+/// selection reference instead, resolved only when exploring a chosen path.
+fn eidolon_tradition(rules: &RuleInputs<'_>) -> Option<String> {
+    use atlas_foundry_model::{
+        SourcePresence,
+        generated::{JSONValue, SourceFromSchemaAELikeSchemaMode as Mode},
+    };
+    let mut assignments = rules.indexed().filter_map(|(_, rule)| match rule {
+        RuleSource::ActiveEffectLike(effect)
+            if effect.path.as_value()?.as_str() == "flags.system.eidolon.tradition" =>
+        {
+            Some(effect)
+        }
+        _ => None,
+    });
+    let effect = assignments.next()?;
+    if assignments.next().is_some()
+        || !super::subjects::supported_fields(effect)
+        || !super::subjects::supported_rank_change(effect, Mode::Override)
+        || !matches!(effect.predicate, SourcePresence::Missing)
+        || effect.merge.as_value() == Some(&true)
+    {
+        return None;
+    }
+    match effect.value.as_value()? {
+        JSONValue::String(value)
+            if matches!(value.as_str(), "arcane" | "divine" | "occult" | "primal") =>
+        {
+            Some(value.clone())
+        }
+        _ => None,
+    }
+}
+
 pub fn member(rules: &RuleInputs<'_>) -> Option<Member> {
     let mut data = Member::default();
     let SourceNodeView::Item(item) = SourceNodeView::from(rules.record().source()) else {
@@ -242,6 +280,22 @@ pub fn member(rules: &RuleInputs<'_>) -> Option<Member> {
                 .and_then(|s| s.what.as_value())
                 .map(Vec::as_slice)
                 .unwrap_or_default();
+            let domains = |values: Option<
+                &[atlas_foundry_model::generated::DeitySystemSourceDomainsAlternateEntry],
+            >| {
+                values
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|value| {
+                        serde_json::to_value(value)
+                            .ok()?
+                            .as_str()
+                            .map(str::to_owned)
+                    })
+                    .collect()
+            };
+            data.spell_domains = domains(item.deity_domains_primary().value());
+            data.alternate_spell_domains = domains(item.deity_domains_alternate().value());
             data.families.push(BuildChoice::Deity);
             data.faith = Some(Faith {
                 kind,
@@ -315,6 +369,14 @@ pub fn member(rules: &RuleInputs<'_>) -> Option<Member> {
                     data.families.push(c);
                 }
             }
+            if data.families.contains(&BuildChoice::Eidolon) {
+                data.tradition = eidolon_tradition(rules);
+            }
+            if data.families.contains(&BuildChoice::Mystery) {
+                data.spell_domains = super::spell_advancement::sources::families::domains(
+                    &rules.declaration_text()?.1,
+                )?;
+            }
             data.armor_modification = tags.iter().any(|s| s == "armor-innovation-modification");
             if data.families.is_empty() && !data.armor_modification {
                 return None;
@@ -323,11 +385,12 @@ pub fn member(rules: &RuleInputs<'_>) -> Option<Member> {
                 .iter()
                 .find(|s| matches!(s.as_str(), "holy" | "unholy"))
                 .cloned();
-            if data
-                .families
-                .iter()
-                .any(|c| matches!(c, BuildChoice::Bloodline | BuildChoice::Patron))
-            {
+            if data.families.contains(&BuildChoice::Bloodline) {
+                data.tradition = super::spell_advancement::sources::families::tradition(
+                    &rules.declaration_text()?.1,
+                )
+                .map(|t| t.as_str().to_owned());
+            } else if data.families.contains(&BuildChoice::Patron) {
                 let (_, body) = rules.declaration_text()?;
                 // Accept only the explicit spell-list field, never a tradition
                 // mentioned in narrative text or a variable tradition.

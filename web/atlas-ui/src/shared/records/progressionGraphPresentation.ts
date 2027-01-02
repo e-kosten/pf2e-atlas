@@ -1,7 +1,14 @@
-import { optionSummary } from "./ProgressionRelationship";
 import type { ProgressionRoute } from "./progressionRoute";
 import { routeLevel } from "./progressionAccessPresentation";
+import type { SpellGraphRankView } from "../../generated/atlas";
 import type { GraphRelation, GraphItem } from "./progressionGraphModel";
+
+export function spellOnwardSummary(rank: SpellGraphRankView) {
+  if (!rank.onward) return;
+  return (
+    rank.onward + (rank.onward === 1 ? " spell" : " spells") + " used in prerequisites"
+  );
+}
 
 export function cardContext(item: GraphItem) {
   return [
@@ -17,14 +24,8 @@ export function cardContext(item: GraphItem) {
     .join(" · ");
 }
 
-export function cardMetadata(item: GraphItem) {
-  return (
-    [cardContext(item), optionSummary(item.optionCount)].filter(Boolean).join(" · ") ||
-    undefined
-  );
-}
-
 function cardType(item: GraphItem) {
+  if (item.step?.spell?.graph) return item.step.spell.graph.timing;
   if (item.decision) return "With " + item.decision.input.label;
   if (item.rank != null) return `Rank ${item.rank}`;
   if (item.level != null) return `Level ${item.level}`;
@@ -71,6 +72,15 @@ export const connectionStyles = {
   multiple: { label: "Multiple types", dash: "4 2 1 2 1 3" },
 } satisfies Record<ConnectionTreatment, { label: string; dash: string | undefined }>;
 
+export function namedSpellAward(route: ProgressionRoute) {
+  if (
+    "mechanism" in route &&
+    route.award?.receipt.spell &&
+    !route.award.receipt.contributor
+  )
+    return route.award;
+}
+
 export function connectionRole(route: ProgressionRoute) {
   if (
     route.kind === "build_link" &&
@@ -88,6 +98,12 @@ export function connectionRole(route: ProgressionRoute) {
     route.mechanism.selection.kind === "adopted_ancestry_feat"
   )
     return "conditional_access";
+  const award = namedSpellAward(route);
+  if (award?.receipt.spell) {
+    const { role } = award.receipt;
+    if (role === "offer") return "offer";
+    if (role === "conditional") return "conditional_grant";
+  }
   const receipt =
     route.kind === "declared_grant"
       ? route.award?.receipt
@@ -132,6 +148,15 @@ export function accessLabel(route: ProgressionRoute) {
   const { label } = route;
   const kind = connectionRole(route);
   const level = routeLevel(route);
+  const award = namedSpellAward(route);
+  if (award) {
+    return level == null
+      ? label
+      : label +
+          " · " +
+          (award.spell_class ? award.spell_class + " level " : "Level ") +
+          level;
+  }
   const phrase = {
     conditional_access: label,
     conditional_grant: route.kind === "declared_grant" ? "Conditionally grants" : label,
@@ -167,6 +192,9 @@ export function describeAccess(
   route: ProgressionRoute,
   target: string,
 ) {
+  if (namedSpellAward(route)) {
+    return [source, accessLabel(route), target].join(" · ");
+  }
   if (
     (route.kind === "offer" && routeLevel(route) == null) ||
     (route.kind === "build_link" &&

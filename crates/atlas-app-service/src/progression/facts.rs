@@ -334,7 +334,7 @@ fn member_facts(
         if let Some(faith) = &data.faith {
             match target {
                 Target::Condition(BuildCondition::Divine(Divine::HasFont { .. }))
-                    if faith.heal && faith.harm =>
+                    if faith.chooses_font() =>
                 {
                     link.qualifications
                         .push("Choose one font with the Divine Font class feature.".into())

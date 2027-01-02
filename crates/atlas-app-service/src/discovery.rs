@@ -287,6 +287,7 @@ pub(crate) fn filter_editor_view(
                 || definition.id == PROGRESSION_EFFECT_TARGET
                 || definition.id == PROGRESSION_EFFECT_CONTRIBUTOR
                 || definition.id == "deity.favored_weapons"
+                || definition.id == atlas_domain::query::RECORD_KEY
                 || definition.id == CASTING_PREREQUISITE_SPELL)
                 .then_some(false),
             existing_only: definition.scope.is_none()
@@ -352,7 +353,7 @@ pub(crate) fn filter_editor_view(
     })
 }
 fn product_group(d: &QueryFieldDefinition) -> ProductGroup {
-    if COMMON.contains(&d.id.as_str()) {
+    if d.id == atlas_domain::query::RECORD_KEY || COMMON.contains(&d.id.as_str()) {
         return ProductGroup::Common;
     }
     let path = d.scope.as_deref().unwrap_or(&d.path);
@@ -419,6 +420,8 @@ pub(crate) fn field_choice_label(path: &str, value: &str) -> Option<String> {
         ("operation", "slot_capacity") => "Changes spell slot capacity",
         ("operation", "innate_cantrip") => "Grants an innate cantrip",
         ("operation", "signature_spell") => "Adds a signature spell",
+        ("operation", "spell_rule") => "Changes spellcasting",
+        ("operation", "spell_receipt") => "Names a spell benefit",
         ("operation", "deferred_grant") => "Grants after an earlier choice",
         ("timing", "acquisition") => "When acquired",
         ("timing", "level") => "At a later level",

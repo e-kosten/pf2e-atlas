@@ -76,7 +76,13 @@ fn pinned_written_spells_require_the_reviewed_owner_and_each_exact_target() {
     }
     let mut grants = check_grants(choices);
     assert_eq!(grants.len(), 1);
-    let mut partial: Vec<_> = (0..3).map(|i| grants[0].award(i, 0).unwrap()).collect();
+    let mut partial: Vec<_> = (0..3)
+        .map(|i| {
+            grants[0]
+                .award(atlas_domain::EffectAddress(0, i, 0))
+                .unwrap()
+        })
+        .collect();
     partial.pop();
     let mut incomplete = vec![];
     attach_receipts(&mut incomplete, partial, &[], &[]).unwrap();
@@ -101,15 +107,6 @@ fn pinned_written_spells_require_the_reviewed_owner_and_each_exact_target() {
             },
         ),
         (
-            "skill/level-1/arcane-sense",
-            3,
-            SpellBenefit::ArcaneInnateAtWill {
-                rank: 1,
-                master_arcana: 3,
-                legendary_arcana: 4,
-            },
-        ),
-        (
             "archetype/harrower/harrower-dedication",
             4,
             SpellBenefit::Ritual,
@@ -127,6 +124,68 @@ fn pinned_written_spells_require_the_reviewed_owner_and_each_exact_target() {
             assert_eq!(award.proof.supporting, [access::description()]);
         }
         check_grants(awards);
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_named_rituals_preserve_restrictions_and_require_every_target() {
+    let targets = ["call-spirit", "commune"]
+        .map(|name| record("spells-srd", fixture(&format!("spells/rituals/{name}"))));
+    let owner = record(
+        "feats-srd",
+        fixture("feats/archetype/cultivator/ghost-path-epiphany"),
+    );
+    assert!(prepare(&owner, &targets[..1]).is_empty());
+    let awards = prepare(&owner, &targets);
+    assert_eq!(awards.len(), 2);
+    for (award, target) in awards.iter().zip(&targets) {
+        assert_eq!(&award.receipt.target, target.key());
+        assert_eq!(award.receipt.spell, Some(SpellBenefit::Ritual));
+        assert_eq!(award.receipt.role, ReceiptRole::Automatic);
+        assert_eq!(award.timing.earliest_level, Some(10));
+        assert_eq!(award.receipt.field, access::description());
+        assert!(
+            matches!(&award.condition, Some(ActivationCondition::Test(GuardTest::Capability {
+            test: atlas_domain::CapabilityGuard::Restriction {text},
+        })) if text.contains("undead or entities from the Void or the Netherworld"))
+        );
+    }
+    let mut grants = check_grants(awards);
+    grants[0].grant.steps[0].condition = None;
+    assert!(!grants[0].valid());
+
+    let chooser = record(
+        "feats-srd",
+        fixture("feats/archetype/harrower/harrow-ritualist"),
+    );
+    assert!(prepare(&chooser, &targets).is_empty());
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn pinned_ritual_literals_need_both_the_reviewed_clause_and_verified_rule() {
+    let targets = [record("spells-srd", fixture("spells/rituals/commune"))];
+    let source = fixture("feats/archetype/geomancer/read-the-land");
+    let awards = prepare(&record("feats-srd", source.clone()), &targets);
+    let [award] = awards.as_slice() else {
+        panic!("expected exactly one Commune")
+    };
+    assert_eq!(award.receipt.spell, Some(SpellBenefit::Ritual));
+    assert_eq!(award.receipt.field, "/system/rules/0/uuid");
+    assert_eq!(award.receipt.role, ReceiptRole::Automatic);
+    assert!(award.condition.is_some());
+    assert_eq!(award.proof.supporting, [access::description()]);
+    check_grants(awards);
+    let mut changed = source.clone();
+    changed["system"]["description"]["value"] = json!("You know how to commune with the land.");
+    let mut temporary = source;
+    temporary["system"]["rules"][0]["inMemoryOnly"] = json!(true);
+    for invalid in [changed, temporary] {
+        let awards = prepare(&record("feats-srd", invalid), &targets);
+        assert_eq!(awards.len(), 1);
+        assert_eq!(awards[0].receipt.role, ReceiptRole::DisplayOnly);
+        assert_eq!(awards[0].receipt.spell, None);
     }
 }
 
@@ -206,38 +265,45 @@ fn pinned_deity_lists_are_independent_of_base_rank_and_not_picks() {
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_cantrip_expansion_is_one_class_scoped_pool() {
-    let mut item = fixture("feats/class/shared-class-feats/level-2/cantrip-expansion");
-    let prep = SpellAdvancementPreparation::default();
-    let (grants, _) = prep.grants(&record("feats-srd", item.clone()));
-    assert_eq!(grants.len(), 1);
-    let [step] = grants[0].steps.as_slice() else {
-        panic!("expected one repertoire step")
-    };
-    assert_eq!(
-        step.condition,
-        Some(ActivationCondition::Test(GuardTest::Option {
-            family: GrantOption::Class,
-            value: "psychic".into(),
-            producer: None,
-            label_token: None,
-        }))
+    let provider = record(
+        "feats-srd",
+        fixture("feats/class/shared-class-feats/level-2/cantrip-expansion"),
     );
+    let prep = crate::progression::spell_advancement::pinned();
+    let mut grants = Vec::new();
+    prep.benefits(&provider, None, &mut grants, &mut vec![]);
+    let mut psychic = grants
+        .iter()
+        .flat_map(|g| &g.steps)
+        .filter(|s| s.condition == Some(super::psychic_class()));
+    let step = psychic.next().unwrap();
+    assert!(psychic.next().is_none());
     let [Effect::Advancement(a)] = step.effects.as_slice() else {
         panic!()
     };
     let Advancement::Spell(spell) = a.as_ref() else {
         panic!()
     };
-    assert_eq!(spell.tradition, SpellTradition::Occult);
+    assert_eq!(spell.tradition, Some(SpellTradition::Occult));
+    let SpellAdvancementEffect::Contribution { rule } = spell.effect else {
+        panic!()
+    };
+    assert_eq!(rule.operation.picks(), Some(2));
     assert_eq!(
-        spell.effect,
-        SpellAdvancementEffect::RepertoireCantrips { count: 2 }
+        rule.pick().unwrap().learned_rank,
+        atlas_domain::SpellRank::Cantrip
     );
-    item["system"]["traits"]["value"]
-        .as_array_mut()
-        .unwrap()
-        .retain(|t| t != "psychic");
-    assert!(prep.grants(&record("feats-srd", item)).0.is_empty());
+    // The reviewed fingerprint binds the class list to this source.
+    let mut changed = SpellAdvancementPreparation::default();
+    changed.observe(
+        &crate::progression::RuleInputs::read(&provider),
+        "changed",
+        &Default::default(),
+    );
+    assert_eq!(
+        changed.finish(),
+        Err(format!("Spell source changed for {}", provider.key()))
+    );
 }
 
 #[test]
@@ -245,8 +311,44 @@ fn pinned_cantrip_expansion_is_one_class_scoped_pool() {
 fn pinned_spell_targets_require_compatible_facts_and_structured_evidence() {
     let arcane = record("feats-srd", fixture("feats/skill/level-1/arcane-sense"));
     let mut detect = fixture("spells/spells/cantrip/detect-magic");
+    let prep = crate::progression::spell_advancement::pinned();
+    let reviewed = prep.source(arcane.key()).unwrap();
+    let check = |doc| {
+        let record = record("spells-srd", doc);
+        let target = SpellTarget::read(&record).unwrap();
+        let link = ProficiencyLink {
+            field: "/system/description/value".into(),
+            occurrence: Some("0".into()),
+            authored: record.key().to_string(),
+            target: Some(record.key().clone()),
+        };
+        prep.named(
+            &arcane,
+            &reviewed.source_hash,
+            &[link],
+            |key, benefit, _| key == record.key() && target.permits(benefit),
+        )
+    };
+    let awards = check(detect.clone()).unwrap();
+    assert_eq!(awards.len(), 1);
+    let Some(SpellBenefit::Innate {
+        uses: atlas_domain::InnateUses::AtWill,
+        cast_rank,
+        ..
+    }) = awards[0].receipt.spell
+    else {
+        panic!("missing innate spell")
+    };
+    assert_eq!(
+        cast_rank,
+        atlas_domain::SpellRank::Arcana {
+            base: 1,
+            master: 3,
+            legendary: 4
+        }
+    );
     detect["system"]["level"]["value"] = json!(2);
-    assert!(prepare(&arcane, &[record("spells-srd", detect)]).is_empty());
+    assert!(check(detect).is_err());
 
     let mut owner = fixture("feats/archetype/harrower/harrower-dedication");
     let mut ritual = fixture("spells/rituals/harrowing");

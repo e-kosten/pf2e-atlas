@@ -7,6 +7,113 @@ use atlas_domain::{
     ProficiencySubject, RecordKey, SkillGroup,
 };
 
+pub(super) fn bound_spell_note(
+    owner: &RecordKey,
+    input: &atlas_app_model::ProgressionSpellInputView,
+    effect: &atlas_domain::Effect,
+    records: &std::collections::BTreeMap<RecordKey, atlas_domain::SourceRecordSummary>,
+) -> Option<String> {
+    use atlas_app_model::ProgressionSpellInputView::*;
+    use atlas_domain::{Advancement, Effect, SpellAdvancementEffect, SpellChange};
+    let Effect::Advancement(stage) = effect else {
+        return None;
+    };
+    let Advancement::Spell(s) = stage.as_ref() else {
+        return None;
+    };
+
+    let title = |key: &RecordKey| records.get(key).map(super::record_title);
+    match input {
+        PreparationSource { source, .. } => {
+            let SpellAdvancementEffect::Contribution { rule } = s.effect else {
+                return None;
+            };
+            let name = title(source)?;
+            Some(match rule.operation.change() {
+                SpellChange::Capacity => format!(
+                    "One additional slot at each archetype rank except its two highest. Prepare only spells from {name} in these slots."
+                ),
+                SpellChange::Preparation
+                    if matches!(
+                        rule.operation,
+                        atlas_domain::SpellOperation::Preparation {
+                            slot_rank: atlas_domain::SpellRank::Cantrip,
+                            ..
+                        }
+                    ) =>
+                {
+                    format!("You can also prepare the cantrip from {name}.")
+                }
+                SpellChange::Preparation => format!(
+                    "You can also prepare spells from {name} as divine spells in archetype slots of the appropriate rank."
+                ),
+                _ => return None,
+            })
+        }
+        OtherTradition {
+            source,
+            spell,
+            from,
+            cast_as,
+            ..
+        } => {
+            use atlas_domain::AdaptedSpell::*;
+            let SpellAdvancementEffect::Adaptation { effect } = s.effect else {
+                return None;
+            };
+            let name = title(spell)?;
+            let cast_as = cast_as.as_str();
+            Some(match effect {
+                ChooseCantripOrFirstFromPrior => {
+                    format!(
+                        "Choose a cantrip or rank-1 spell from the {} list used for {name}. Cast it as {cast_as}. You can’t prepare or learn the rank-1 spell heightened or make it a signature spell.",
+                        from.as_str()
+                    )
+                }
+                ChooseOtherCantrip => format!(
+                    "Choose {name} from the {} list and cast it using the {cast_as} tradition. You can change traditions when swapping or retraining.",
+                    from.as_str()
+                ),
+                ReplaceSameRank if source == owner => {
+                    format!("Replace one cantrip in your repertoire with {name}.")
+                }
+                PrepareAsClass if source == owner => {
+                    format!("You can prepare {name} using the {cast_as} tradition.")
+                }
+                _ => return None,
+            })
+        }
+        AncestryInnate {
+            spell,
+            source,
+            receipt,
+            ..
+        } => {
+            let spell = title(spell)?;
+            let source = title(source)?;
+            if let Some(award) = receipt {
+                if matches!(
+                    award.spell,
+                    Some(atlas_domain::SpellBenefit::Innate {
+                        uses: atlas_domain::InnateUses::SharedDaily,
+                        ..
+                    })
+                ) {
+                    return Some(format!(
+                        "{source} lets you choose {spell} when casting. Confirm whether this counts as gaining the spell before adding it to your repertoire."
+                    ));
+                }
+                if award.role == atlas_domain::ReceiptRole::Offer {
+                    return Some(format!(
+                        "If you gained {spell} through {source}, add it to your repertoire."
+                    ));
+                }
+            }
+            Some(format!("Add {spell} from {source} to your repertoire."))
+        }
+    }
+}
+
 fn lifetime_note(p: &ProficiencyOutcome) -> Option<String> {
     use atlas_domain::{Expiration, GrantLifetime, OutcomeTrigger, ScopedPermission};
     let GrantLifetime::Temporary {
@@ -62,7 +169,7 @@ fn lifetime_note(p: &ProficiencyOutcome) -> Option<String> {
     (!note.trim().is_empty()).then(|| note.trim().to_owned())
 }
 
-fn class_name(guard: &Condition) -> Option<String> {
+pub(super) fn class_name(guard: &Condition) -> Option<String> {
     match guard {
         Condition::Test(GuardTest::Option {
             family: atlas_domain::GrantOption::Class,
@@ -835,7 +942,7 @@ pub(super) fn deferred_notes(earlier: &Contributor, producer: Option<&str>) -> V
     }]
 }
 
-fn tradition_source(source: atlas_domain::ClassTraditionSource) -> &'static str {
+pub(super) fn tradition_source(source: atlas_domain::ClassTraditionSource) -> &'static str {
     use atlas_domain::ClassTraditionSource::*;
     match source {
         Bloodline => "bloodline",
@@ -854,6 +961,39 @@ pub(super) fn list_instruction(source: atlas_domain::ClassTraditionSource) -> St
     )
 }
 
+fn spell_change_label(rule: atlas_domain::SpellContribution) -> &'static str {
+    use atlas_domain::{FocusRefill, PointRecovery, SpellDuration as Duration, SpellOperation::*};
+    match rule.operation {
+        TemporaryPoints { .. } => "Temporary Focus Point",
+        RefillPool {
+            method: FocusRefill::RefocusWithBond,
+        } => "Refocus with your bonded item",
+        RefillPool {
+            method: FocusRefill::Refocus,
+        } => "Refocus to refill your pool",
+        RefillPool {
+            method: FocusRefill::DailyRefill,
+        } => "Refill during daily preparations",
+        RefillPool { .. } => "Refill your focus pool",
+        RecoverPoints {
+            method: PointRecovery::RefocusAfterSpending,
+            ..
+        } => "Recover spent Focus Points when you Refocus",
+        Refocus => "Refocus",
+        PermitRecovery | RecoverPoints { .. } => "Focus Point recovery",
+        PoolBySpells { .. } => "Focus pool maximum",
+        PoolByApparitions { .. } => "Focus pool",
+        StartPool { .. } | StartWithRefocus { .. } => "Start a focus pool",
+        IncreasePool { .. } => "Increase your focus pool",
+        op if op.change() == atlas_domain::SpellChange::Casting => match rule.duration {
+            Duration::UntilEndOfNextTurn => "Cast before your next turn ends",
+            Duration::UntilRestored => "Cast until restored",
+            _ => "Spellcasting benefit",
+        },
+        _ => "Spellcasting benefit",
+    }
+}
+
 pub(super) fn change_notes(
     effect: &Advancement,
     condition: Option<&atlas_domain::ActivationCondition>,
@@ -867,34 +1007,65 @@ pub(super) fn change_notes(
             })) = condition
             {
                 notes.push(match g {
-                    Guard::PriorVision { ancestry_low_light, prior_low_light, repeat, otherwise, exclude_darkvision } => {
+                    Guard::PriorVision {
+                        ancestry_low_light,
+                        prior_low_light,
+                        repeat,
+                        otherwise,
+                        exclude_darkvision,
+                    } => {
                         let mut tests = vec![];
                         if *prior_low_light {
-                            tests.push(if *otherwise { "you don’t already have low-light vision" } else { "you already have low-light vision" });
+                            tests.push(if *otherwise {
+                                "you don’t already have low-light vision"
+                            } else {
+                                "you already have low-light vision"
+                            });
                         } else if *ancestry_low_light {
                             tests.push(if *otherwise { "your ancestry doesn’t give you low-light vision" } else { "your ancestry already gives you low-light vision" });
                         }
                         if *repeat {
-                            tests.push(if *otherwise { "this is your first selection" } else if *ancestry_low_light {
+                            tests.push(if *otherwise {
+                                "this is your first selection"
+                            } else if *ancestry_low_light {
                                 "you take this feat a second time because your ancestry grants neither low-light vision nor darkvision"
-                            } else { "you take this feat a second time" });
+                            } else {
+                                "you take this feat a second time"
+                            });
                         }
                         let exclusion = match exclude_darkvision {
                             Some(atlas_domain::DarkvisionExclusion::Ancestry) => " Your ancestry must not already grant darkvision.",
                             Some(atlas_domain::DarkvisionExclusion::Any) => " You must not already have darkvision.",
                             None => "",
                         };
-                        format!("If {}.{exclusion}", tests.join(if *otherwise { " and " } else { " or " }))
+                        format!(
+                            "If {}.{exclusion}",
+                            tests.join(if *otherwise { " and " } else { " or " })
+                        )
                     }
-                    Guard::ClassTradition { source, .. } if provider_view => list_instruction(*source),
+                    Guard::ClassTradition { source, .. } if provider_view => {
+                        list_instruction(*source)
+                    }
                     Guard::ClassTradition { source, tradition } => {
                         format!("If your {} gives you the {} tradition.", tradition_source(*source), tradition.as_str())
                     }
                     Guard::Restriction { text } => text.clone(),
-                    Guard::Heritage{name,or_repeat_for:Some(prior)}=>format!("If you’re a {name} or you take this feat a second time as a {prior}."),
-                    Guard::Heritage{name,or_repeat_for:None}=>format!("If you’re a {name}."),
-                    Guard::Feat{name,present:true}=>format!("If you have {name}."),
-                    Guard::Feat{name,present:false}=>format!("If you don’t have {name}."),
+                    Guard::Heritage {
+                        name,
+                        or_repeat_for: Some(prior),
+                    } => format!("If you’re a {name} or you take this feat a second time as a {prior}."),
+                    Guard::Heritage {
+                        name,
+                        or_repeat_for: None,
+                    } => format!("If you’re a {name}."),
+                    Guard::Feat {
+                        name,
+                        present: true,
+                    } => format!("If you have {name}."),
+                    Guard::Feat {
+                        name,
+                        present: false,
+                    } => format!("If you don’t have {name}."),
                 });
             }
             if let Some(feet) = c.imprecise_range_feet {
@@ -941,38 +1112,60 @@ pub(super) fn change_notes(
         }
         Advancement::Spell(s) => {
             let note = match s.effect {
-                Spell::SpellbookCantrips { count } => {
-                    format!("Add {count} common arcane cantrips of your choice to your spellbook.")
+                Spell::Contribution { .. }
+                | Spell::FontSlots { .. }
+                | Spell::PrepareCantrips { .. } => s.written.clone(),
+                Spell::SlotCapacity {
+                    increase: 1,
+                    except_highest_ranks: 2,
+                } if (s.mode == Some(atlas_domain::CastingMode::Repertoire)
+                    && s.archetype.is_some())
+                    || matches!(
+                        condition,
+                        Some(atlas_domain::Condition::Test(
+                            atlas_domain::GuardTest::Capability {
+                                test: atlas_domain::CapabilityGuard::ClassTradition {
+                                    source: atlas_domain::ClassTraditionSource::Patron,
+                                    ..
+                                }
+                            }
+                        ))
+                    ) =>
+                {
+                    "Gain one additional slot at each archetype rank except the two highest.".into()
                 }
-                Spell::PrepareCantrips { count } => {
-                    format!("Prepare {count} cantrips from your spellbook each day.")
-                }
-                Spell::RepertoireCantrips { .. }
+                Spell::HeightenCantrips
+                | Spell::PrepareKnown { .. }
+                | Spell::PrepareFromList
+                | Spell::LearnInto { .. }
+                | Spell::SwapOnLearning { .. }
+                | Spell::RetrainRepertoire { .. }
+                | Spell::LearnHeightenedUnlessSignature
+                | Spell::SignaturePerRank
+                | Spell::ReassignSignatureAtSameRank
+                | Spell::Adaptation { .. }
                 | Spell::SpellbookAdditions { .. }
                 | Spell::RepertoireAdditions { .. }
-                | Spell::InnateCantrip { .. }
+                | Spell::RankAdditions { .. }
                 | Spell::SlotCapacity { .. }
                 | Spell::UnresolvedSchedule => s.written.clone(),
                 Spell::SpellSlot { rank, count } => format!("{count} rank-{rank} spell slot."),
-                Spell::SignatureSpell { ordinal } => {
-                    format!("Choose signature spell {ordinal} from your repertoire.")
-                }
+                Spell::SignatureSpell { ordinal } => match ordinal {
+                    1 => "Choose your first signature spell from this repertoire.".into(),
+                    2 => "Choose your second signature spell from this repertoire.".into(),
+                    3 => "Choose your third signature spell from this repertoire.".into(),
+                    _ => s.written.clone(),
+                },
             };
-            if let Some(atlas_domain::Condition::Test(atlas_domain::GuardTest::Option {
-                family: atlas_domain::GrantOption::Class,
-                value,
-                ..
-            })) = condition
-                && value == "psychic"
-            {
-                notes.push("As a psychic, add two occult cantrips to your repertoire.".into());
-            } else {
-                notes.push(note);
-            }
+            notes.push(note);
             if let Some(source) = &s.journal {
                 notes.push(source.heading.clone());
             }
-            "Spellcasting benefit"
+            match s.effect {
+                Spell::Contribution { rule } => spell_change_label(rule),
+                Spell::FontSlots { .. } => "Restricted slots",
+                _ => "Spellcasting benefit",
+            }
         }
     };
     (verb, notes)
@@ -999,6 +1192,7 @@ pub(super) fn diagnostic(
 }
 
 mod presentation;
+pub(super) mod spells;
 pub(super) use presentation::{presentation, section};
 mod grants;
 pub(super) use grants::{RankBlock, grant_view};

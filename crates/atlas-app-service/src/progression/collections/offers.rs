@@ -52,12 +52,23 @@ pub(super) fn immediate_pick(offer: &PoolOffer) -> Option<ImmediatePick> {
     }
 }
 
-pub(in crate::progression) struct RecordOffers(PoolCatalog);
+pub(in crate::progression) struct RecordOffers {
+    catalog: PoolCatalog,
+    pub(in crate::progression) ranked: bool,
+}
 impl RecordOffers {
     pub(in crate::progression) fn load(
         reader: &ChoiceProjection<'_>,
         query: PoolQuery<'_>,
     ) -> AppServiceResult<Self> {
+        // Only a spell can arrive through someone else's spell selection.
+        // Keep the record's other memberships and all of its own offers.
+        let query = match query {
+            PoolQuery::Record(key) if key.pack().as_str() != "spells-srd" => {
+                PoolQuery::Overview(key)
+            }
+            _ => query,
+        };
         let pools = reader.progression_pools(&reader.catalog, query)?;
         let keys = pools
             .pools
@@ -67,10 +78,60 @@ impl RecordOffers {
             .pool_titles
             .borrow_mut()
             .extend(catalog::titles(reader, keys)?);
-        Ok(Self(pools))
+        Ok(Self {
+            catalog: pools,
+            ranked: false,
+        })
     }
-    pub(in crate::progression) fn covers(&self, route: &BuildRoute) -> bool {
-        self.0
+    // Only the general List read uses these references. A traced visit retains
+    // its exact occurrence, and the Graph can still explore alternatives.
+    pub(in crate::progression) fn take_spell_lists(
+        &mut self,
+        reader: &ChoiceProjection<'_>,
+        member: &RecordKey,
+    ) -> AppServiceResult<Vec<ProgressionLinkView>> {
+        let keys: Vec<_> = self
+            .catalog
+            .memberships(member)
+            .filter(|key| matches!(key, PoolKey::Spells(_)))
+            .cloned()
+            .collect();
+        // Off-list options still belong to their qualified offer only. A
+        // plain spell's List view links exclusively to its base traditions.
+        self.catalog
+            .pools
+            .retain(|key, _| !matches!(key, PoolKey::Spells(_)));
+        keys.into_iter()
+            .map(|key| {
+                Ok(ProgressionLinkView {
+                    role: ProgressionLinkRole::Reference,
+                    subject: subject(&key)?,
+                    title: catalog::title(reader, &key)?,
+                    witness: encode("list:", &(member, &key))?,
+                    proposition: None,
+                    step: None,
+                    offer_maximum: None,
+                    visit_scope: None,
+                    option_count: None,
+                    qualifications: vec![],
+                })
+            })
+            .collect()
+    }
+    pub(in crate::progression) fn covers(
+        &self,
+        catalog: &atlas_search::BuildCatalog,
+        route: &BuildRoute,
+    ) -> bool {
+        if route.decision.mode == Terms::Literal
+            && route.decision.choice.is_none()
+            && route.decision.via.is_none()
+            && catalog.spells.get(&route.provider).and_then(|s| s.literal)
+                == Some(route.decision.picks)
+        {
+            return true;
+        }
+        self.catalog
             .from_provider(&route.provider)
             .any(|(_, o)| matches!(&o.source,PoolSource::Decision(d) if d==&route.decision))
     }
@@ -82,14 +143,15 @@ impl RecordOffers {
     ) -> AppServiceResult<Vec<ProgressionLinkView>> {
         if let Some(b) = binding.filter(|b| b.ancestry_only()) {
             let (key, route) = ancestry_pool(reader, provider, &b.scope.encode()?)?;
-            let visit = Visit::bind(reader, &key, &self.0, route.scope(&key)?.as_deref())?;
+            let visit = Visit::bind(reader, &key, &self.catalog, route.scope(&key)?.as_deref())?;
             return Ok(vec![
                 visit.chosen_source(reader)?.ok_or_else(invalid)?.choice,
             ]);
         }
         let mut links = Vec::new();
+        let mut ranks = ranks::Ranks::default();
         let mut combined = false;
-        for (key, offer) in self.0.from_provider(provider) {
+        for (key, offer) in self.catalog.from_provider(provider) {
             match owner(offer) {
                 Owner::Named | Owner::Permission | Owner::Capability => continue,
                 Owner::Selector => {
@@ -104,7 +166,9 @@ impl RecordOffers {
             if offer.separate_slot && offer.members.is_empty() {
                 continue;
             }
-            let inputs = Inputs::from_offer(reader, offer, binding.map(|b| &b.scope))?;
+            let Some(inputs) = Inputs::from_offer(reader, offer, binding.map(|b| &b.scope))? else {
+                continue;
+            };
             let narrowed = inputs.members(reader, offer)?;
             let route = Route {
                 inputs,
@@ -119,10 +183,13 @@ impl RecordOffers {
                 narrowed.as_ref().unwrap_or(&offer.members),
                 catalog::notes(offer),
             )?;
-            if !links.iter().any(|l| l.witness == link.witness) {
+            if self.ranked && matches!(key, PoolKey::Spells(_)) {
+                ranks.add(key, offer, route, link)?;
+            } else if !links.iter().any(|l| l.witness == link.witness) {
                 links.push(link);
             }
         }
+        ranks.append(reader, &mut links)?;
         Ok(links)
     }
     pub(in crate::progression) fn reverse(
@@ -131,10 +198,13 @@ impl RecordOffers {
         member: &RecordKey,
     ) -> AppServiceResult<Vec<ProgressionLinkView>> {
         let mut links = Vec::new();
+        let mut ranks = ranks::Ranks::default();
         let mut combined = BTreeSet::new();
         let mut evidence = page::Selection::default();
-        for key in self.0.memberships(member) {
-            let collection = &self.0.pools[key];
+        // A qualified spell offer can admit members outside its tradition.
+        // Follow the actual offers while keeping canonical lists unchanged.
+        for (key, collection) in &self.catalog.pools {
+            let ranked = self.ranked && matches!(key, PoolKey::Spells(_));
             let mut groups = BTreeMap::<_, Vec<_>>::new();
             for offer in collection
                 .offers
@@ -154,7 +224,24 @@ impl RecordOffers {
                         }
                     }
                     Owner::Permission | Owner::Collection => {
-                        groups.entry(identity(key, offer)?).or_default().push(offer);
+                        // Graph must check the member and rank on each source before
+                        // grouping occasions. Equal domains alone are insufficient.
+                        if ranked {
+                            let mut route = Route::offer(offer)?;
+                            route.member = Some(member.clone());
+                            let link = visit_link(
+                                reader,
+                                key,
+                                &route,
+                                Some(offer),
+                                ProgressionLinkRole::Pool,
+                                &offer.members,
+                                spells::source_notes(offer, Some(member)),
+                            )?;
+                            ranks.add(key, offer, route, link)?;
+                        } else {
+                            groups.entry(identity(key, offer)?).or_default().push(offer);
+                        }
                     }
                 }
             }
@@ -179,7 +266,13 @@ impl RecordOffers {
                 };
                 if rest.is_empty() {
                     // A unique permission must preserve the intervening decision.
-                    let trace = Visit::bind(reader, key, &self.0, route.scope(key)?.as_deref())?;
+                    // A spell outside the base list must be bound to its
+                    // qualifying offer before validating membership.
+                    if !collection.members.contains(member) {
+                        route.source = Route::offer(first)?.source;
+                    }
+                    let trace =
+                        Visit::bind(reader, key, &self.catalog, route.scope(key)?.as_deref())?;
                     let mut link = trace.source(reader, first)?;
                     trace.bind_member(&mut link, first, member, &mut evidence)?;
                     if let Some(summary) = sources.get(&first.provider) {
@@ -208,6 +301,7 @@ impl RecordOffers {
             }
         }
         qualify_members(reader, &mut links, evidence)?;
+        ranks.append(reader, &mut links)?;
         Ok(links)
     }
 }
@@ -229,14 +323,7 @@ fn qualify_members(
 }
 
 fn identity(key: &PoolKey, offer: &PoolOffer) -> AppServiceResult<String> {
-    Ok(steps::collection(
-        key,
-        offer,
-        &Inputs::default(),
-        &offer.members,
-        levels::maximum(offer),
-    )?
-    .pool)
+    steps::collection_identity(key, offer, levels::maximum(offer))
 }
 
 pub(super) fn is_group(
@@ -272,7 +359,7 @@ fn unbind(step: &mut Option<Box<ProgressionStepView>>) {
 fn witness(key: &PoolKey, member: &RecordKey) -> AppServiceResult<String> {
     encode("member:", &(key, member))
 }
-const MEMBER: &str = "pool-member:";
+pub(super) const MEMBER: &str = "pool-member:";
 impl Visit<'_> {
     /// Keep provenance on the actual member edge. The provider of an
     /// unbound pool cannot stand in for a concrete class or journal.
@@ -283,7 +370,9 @@ impl Visit<'_> {
         member: &RecordKey,
         evidence: &mut page::Selection,
     ) -> AppServiceResult<()> {
-        link.witness = witness(self.key, member)?;
+        if self.route.graph_rank.is_none() {
+            link.witness = witness(self.key, member)?;
+        }
         if matches!(offer.source, PoolSource::Archetype | PoolSource::Native) {
             let step = link.step.as_mut().ok_or_else(invalid)?;
             step.member_routes = self.member_occurrences(offer, member, evidence)?;
@@ -295,15 +384,7 @@ impl Visit<'_> {
         let mut step = self
             .active
             .or(self.group)
-            .map(|o| {
-                steps::collection(
-                    self.key,
-                    o,
-                    &self.route.inputs,
-                    self.domain(),
-                    levels::maximum(o),
-                )
-            })
+            .map(|o| steps::collection(self.key, o, &self.route, self.domain(), levels::maximum(o)))
             .transpose()?;
         if self.group.is_some() {
             unbind(&mut step);

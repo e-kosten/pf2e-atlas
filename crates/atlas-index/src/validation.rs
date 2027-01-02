@@ -143,7 +143,18 @@ pub fn validate_reference(c: &Connection) -> Result<ArtifactValidationReport, In
                 record.key().pack().as_str(),
             ) {
                 let rules = outcomes.observe(&record, &row.get::<_, String>(5)?);
-                if crate::prepared_progression::Preparation::needs_links(&record)? {
+                if outcomes.needs_links(&record)? {
+                    for ((_, owners, field), mut refs) in
+                        crate::read_content::content_references_for_record(c, row.get(0)?)?
+                    {
+                        refs.sort_by_key(|r| r.ordinal);
+                        let locator = atlas_record::source_content::SourceContentLocator {
+                            record: record.key().clone(),
+                            owners: serde_json::from_str(&owners)?,
+                            field,
+                        };
+                        outcomes.observe_references(&record, &locator, &refs);
+                    }
                     let mut links = Vec::new();
                     let mut stmt = c.prepare_cached(&format!("{} WHERE o.record_id=? AND o.origin='structured' AND o.kind='DeclaredGrant' ORDER BY o.ordinal",crate::read_content::RELATIONSHIP_SELECT))?;
                     for link in stmt.query_map(

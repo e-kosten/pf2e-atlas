@@ -1,3 +1,5 @@
+import { SpellProgression } from "./SpellProgression";
+import { spellChanges } from "./SpellChanges";
 import { useConnectionRead } from "./useRecordProgressionPages";
 import { comparesOptions } from "./progressionRoute";
 import { ListLinks, Qualifications } from "./ProgressionListLinks";
@@ -65,11 +67,11 @@ export function ClassProgression({
       casting={
         value.advancement.casting && (
           <ProgressionCasting
+            identity={JSON.stringify([
+              context.generation,
+              value.advancement.casting.feature.record_key,
+            ])}
             schedule={value.advancement.casting}
-            schedules={{
-              isOpen: (id) => context.expandedBranches.includes(id),
-              setOpen: context.setBranchExpanded,
-            }}
             onReference={context.onReference}
           />
         )
@@ -160,6 +162,7 @@ export function useRecordConnections(
   context: ProgressionContext,
   classRecord: boolean,
   optionInstructions?: readonly string[],
+  spellOffers: readonly import("../../generated/atlas").ProgressionLinkView[] = [],
 ) {
   const streams = [
     useConnectionRead(reads.sources, selection, context),
@@ -177,7 +180,7 @@ export function useRecordConnections(
         (query.isPending || query.isFetching || query.hasNextPage || query.isError),
     ),
     parts: streams.flatMap((stream) =>
-      connectionParts(stream, context, classRecord, optionInstructions),
+      connectionParts(stream, context, classRecord, optionInstructions, spellOffers),
     ),
   };
 }
@@ -249,6 +252,7 @@ function connectionParts(
   context: ProgressionContext,
   classRecord: boolean,
   optionInstructions?: readonly string[],
+  spellOffers: readonly import("../../generated/atlas").ProgressionLinkView[] = [],
 ): ListPart[] {
   const initial =
     direction === "outgoing" &&
@@ -294,13 +298,39 @@ function connectionParts(
       ...(contributions.length
         ? [{ ...describeSection("contributes_to"), rows: contributions }]
         : []),
-      ...groupedSections(links, ({ route }) =>
-        accessSection(route, direction === "incoming"),
-      ),
+      ...groupedSections(links, ({ route, neighbor }) => {
+        const incoming = direction === "incoming";
+        const section = accessSection(route, incoming);
+        // A display-only declaration is a source reference. Keep its
+        // passage visible without suggesting a second award of the spell.
+        if (
+          route.kind === "declared_grant" &&
+          route.award?.receipt.role === "display_only" &&
+          (incoming ? context.parent : neighbor)?.identity?.spell_rank != null
+        ) {
+          return {
+            ...section,
+            key: section.key + "/references",
+            title: incoming ? "Referenced by" : "References",
+          };
+        }
+        return section;
+      }),
     ],
     pages ?? [],
     direction === "outgoing" ? optionInstructions : undefined,
   );
+  if (
+    direction === "outgoing" &&
+    scope === "outcomes" &&
+    spellOffers.length &&
+    !groups.some((g) => g.outcome === "spellcasting")
+  )
+    groups.push({
+      ...describeSection("outcomes", "Spellcasting"),
+      outcome: "spellcasting",
+      rows: [],
+    });
   if (!groups.length && !query.hasNextPage && !query.error) return [];
   if (!groups.length)
     groups.push({ key: sectionKey, title: heading, kind: sectionKey, rows: [] });
@@ -335,8 +365,22 @@ function connectionParts(
       group.kind === "granted_by" &&
       entries.length > 0 &&
       rows.every(({ route }) => route.kind === "declared_grant");
+    const spells =
+      direction === "outgoing" && group.outcome === "spellcasting" ? spellOffers : [];
+    const { changes, others, slotSchedule, preparedOnly } =
+      direction === "outgoing" && group.outcome === "spellcasting"
+        ? spellChanges(
+            entries,
+            spells,
+            context.parent?.label,
+            context.onReference,
+            !partial,
+          )
+        : { changes: null, others: entries };
     const populated = !!(
-      entries.length ||
+      spells.length ||
+      changes ||
+      others.length ||
       notes?.length ||
       grants?.length ||
       group.casting
@@ -347,6 +391,25 @@ function connectionParts(
         : direction === "incoming"
           ? "target"
           : "provider";
+    const status = index === sections.length - 1 && (
+      <ProgressionReadStatus
+        error={query.error}
+        retry={retry}
+        onReload={context.onReload}
+        reloadLabel={context.reloadLabel}
+        pending={query.hasNextPage && !query.isPlaceholderData}
+      />
+    );
+    if (!populated && group.outcome === "spellcasting") {
+      // A stream with only reference instructions can still fail on a later page.
+      return {
+        ...group,
+        key: group.key + "/status",
+        standalone: true,
+        navigable: false,
+        body: query.error || query.hasNextPage ? status : null,
+      };
+    }
     const count =
       origin === "target"
         ? new Set(entries.map(({ neighbor }) => JSON.stringify(neighbor.subject))).size
@@ -373,6 +436,17 @@ function connectionParts(
           {notes?.map((text) => (
             <p key={text}>{text}</p>
           ))}
+          {spells.length > 0 && (
+            <SpellProgression
+              changes={changes}
+              slotSchedule={slotSchedule}
+              preparedOnly={preparedOnly}
+              links={spells}
+              generation={context.generation}
+              schedule={group.casting}
+            />
+          )}
+          {!spells.length && changes}
           <ProgressionOutcomes
             starting={"starting" in group && group.starting === true}
             partial={partial}
@@ -393,7 +467,7 @@ function connectionParts(
               setOpen: context.setBranchExpanded,
             }}
             grants={grants ?? []}
-            links={entries}
+            links={others}
             renderRow={({ neighbor, route }) => {
               const caption = captionFor(neighbor);
               const siblings =
@@ -505,25 +579,17 @@ function connectionParts(
               );
             }}
           />
-          {group.casting && (
+          {!spells.length && group.casting && (
             <ProgressionCasting
+              identity={JSON.stringify([
+                context.generation,
+                group.casting.feature.record_key,
+              ])}
               schedule={group.casting}
-              schedules={{
-                isOpen: (id) => context.expandedBranches.includes(id),
-                setOpen: context.setBranchExpanded,
-              }}
               onReference={context.onReference}
             />
           )}
-          {index === sections.length - 1 && (
-            <ProgressionReadStatus
-              error={query.error}
-              retry={retry}
-              onReload={context.onReload}
-              reloadLabel={context.reloadLabel}
-              pending={query.hasNextPage && !query.isPlaceholderData}
-            />
-          )}
+          {status}
         </>
       ),
     };

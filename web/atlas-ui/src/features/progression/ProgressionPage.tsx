@@ -29,6 +29,7 @@ import {
 } from "../../shared/queries/referenceQueries";
 import {
   expiredInspection,
+  progressionPreferredMode,
   progressionVisitKey,
   progressionVisitQueryOptions,
   retainProgressionVisit,
@@ -52,7 +53,10 @@ import {
 } from "../../shared/records/ProgressionWorkspace";
 const defaultResults: ProgressionResults = { text: "", category: "skills" };
 const defaultBookmark: FinderBookmark = { scroll: 0 };
-type ResultsBookmark = { criteria: ProgressionResults; bookmark: FinderBookmark };
+type ResultsBookmark = {
+  criteria: ProgressionResults;
+  bookmark: FinderBookmark;
+};
 
 function sameResults(left: ProgressionResults, right: ProgressionResults) {
   return left.text === right.text && left.category === right.category;
@@ -80,6 +84,8 @@ export function ProgressionPage() {
     enabled: false,
   });
   const generation = readiness.data?.artifact_generation ?? undefined;
+  const finderMode = progressionPreferredMode(router);
+  const graph = finderMode === "graph";
   const finderKey = useFinderVisitKey(resultsVisit, generation);
   const rejected = useRejectedReferenceGeneration(generation);
   const restore =
@@ -222,6 +228,7 @@ export function ProgressionPage() {
       reload={reload}
       finder={{
         region: finderRegion,
+        mode: finderMode,
         open: finderOpen,
         cancel: () => {
           selectedResults.current = undefined;
@@ -300,7 +307,7 @@ export function ProgressionPage() {
                 ref={finderRegion}
               >
                 <ProgressionFinderReader
-                  key={finderKey}
+                  key={JSON.stringify([finderKey, graph])}
                   fallbackFocus={() =>
                     finderRegion.current?.querySelector<HTMLInputElement>("input")
                   }

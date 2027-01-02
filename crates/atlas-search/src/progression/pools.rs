@@ -1,8 +1,40 @@
 //! Collection reads share the caller's admitted snapshot.
 use super::*;
-use atlas_index::{BuildCatalog, PoolCatalog, PoolKey, PoolOffer, PoolQuery, SelectionDomain};
+use atlas_index::{
+    BuildCatalog, PoolCatalog, PoolKey, PoolOffer, PoolQuery, SelectionDomain, SpellFacets,
+};
 
 impl AtlasRetrievalService {
+    pub fn spell_selector(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Option<&atlas_record::progression::SpellSelector>, SearchError> {
+        Ok(self.index.spell_selector(key)?)
+    }
+    pub fn ancestry_innate_spells(
+        &self,
+    ) -> Result<BTreeMap<RecordKey, atlas_index::AncestryInnateSpells>, SearchError> {
+        Ok(self.index.ancestry_innate_spells()?)
+    }
+    pub fn tradition_cantrips(
+        &self,
+        tradition: atlas_domain::SpellTradition,
+    ) -> Result<BTreeSet<RecordKey>, SearchError> {
+        Ok(self.index.tradition_cantrips(tradition)?)
+    }
+    pub fn spell_facets(
+        &self,
+        keys: &BTreeSet<RecordKey>,
+    ) -> Result<BTreeMap<RecordKey, SpellFacets>, SearchError> {
+        Ok(self.index.spell_facets(keys)?)
+    }
+    pub fn spell_list_choice(
+        &self,
+        owner: &RecordKey,
+    ) -> Result<atlas_index::OutcomePath, SearchError> {
+        Ok(self.index.spell_list_choice(owner)?)
+    }
+
     pub fn selection_receipts(
         &self,
         owner: &RecordKey,

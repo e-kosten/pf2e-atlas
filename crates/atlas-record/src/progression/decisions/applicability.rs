@@ -2,15 +2,13 @@
 //! provider and candidate revision checks. These facts never grant a route.
 use super::*;
 
-pub const SPEAKER: &str = "feats-srd:Ekk2iEYMAXYT3EK2";
 pub const HAG: &str = "feats-srd:t6GBBIwX7hvvxYyV";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SpellCondition {
     Unrestricted,
-    Faithspeaker,
-    Greenspeaker,
-    Cuckoo,
+    CuckooOrBlood,
+    Storm,
     Iron,
     Sea,
     Sweet,
@@ -18,14 +16,6 @@ pub enum SpellCondition {
 
 use SpellCondition::*;
 
-const SOURCE: &[(&str, SpellCondition)] = &[
-    ("spells-srd:E3zIZ4pjlOuWeGRz", Faithspeaker),
-    ("spells-srd:aSDfGcUOUVGU5m1g", Faithspeaker),
-    ("spells-srd:dKbv80rlAWVpz83C", Faithspeaker),
-    ("spells-srd:dR53f0p15EW7D0xC", Faithspeaker),
-    ("spells-srd:1K6AYGisvo9gqdhs", Greenspeaker),
-    ("spells-srd:zCcfPS4y5SrZzU2x", Greenspeaker),
-];
 const HAG_MAGIC: &[(&str, SpellCondition)] = &[
     ("spells-srd:41TZEjhO6D1nWw2X", Unrestricted),
     ("spells-srd:vLA0q0WOK2YPuJs6", Unrestricted),
@@ -33,7 +23,10 @@ const HAG_MAGIC: &[(&str, SpellCondition)] = &[
     ("spells-srd:zvKWclOZ7A53DObE", Unrestricted),
     ("spells-srd:yM3KTTSAIHhyuP14", Unrestricted),
     ("spells-srd:i35dpZFI7jZcRoBo", Unrestricted),
-    ("spells-srd:Uqj344bezBq3ESdq", Cuckoo),
+    // Dream May and Veil May both match Nightmare. Virga May matches
+    // Hydraulic Torrent in both the spell choice and Storm Hag's Coven.
+    ("spells-srd:Uqj344bezBq3ESdq", CuckooOrBlood),
+    ("spells-srd:Y3G6Y6EDgCY0s3fq", Storm),
     ("spells-srd:gPvtmKMRpg9I9D7H", Iron),
     ("spells-srd:2qGqa33E4GPUCbMV", Sea),
     ("spells-srd:Seaah9amXg70RKw2", Sea),
@@ -42,7 +35,7 @@ const HAG_MAGIC: &[(&str, SpellCondition)] = &[
 ];
 
 type Conditions = &'static [(&'static str, SpellCondition)];
-const SPELLS: [(&str, Conditions); 2] = [(SPEAKER, SOURCE), (HAG, HAG_MAGIC)];
+const SPELLS: [(&str, Conditions); 1] = [(HAG, HAG_MAGIC)];
 
 pub(super) fn validate(catalog: &Catalog) -> Result<(), String> {
     for (provider, actual) in SPELLS {
@@ -129,8 +122,19 @@ mod tests {
             .map(|k| spell_condition(hag, route, k).unwrap())
             .collect();
         assert_eq!(rules.iter().filter(|&&r| r == Unrestricted).count(), 6);
-        assert_eq!(rules.len(), 12);
-        let other = catalog[SPEAKER].targets.keys().next().unwrap();
+        assert_eq!(rules.len(), 13);
+        assert_eq!(rules.iter().filter(|&&r| r == CuckooOrBlood).count(), 1);
+        assert_eq!(rules.iter().filter(|&&r| r == Storm).count(), 1);
+        // The published Winter Hag and the legacy spell filter disagree.
+        for id in ["piMJO6aYeDJbrhEo", "8Umt1AzYfFbC4fui", "z2mfh3oPnfYqXflY"] {
+            let spell = RecordKey::parse(&format!("spells-srd:{id}")).unwrap();
+            assert!(spell_condition(hag, route, &spell).is_none());
+        }
+        let other = catalog["feats-srd:Ekk2iEYMAXYT3EK2"]
+            .targets
+            .keys()
+            .next()
+            .unwrap();
         assert!(spell_condition(hag, route, other).is_none());
         let mut changed = route.clone();
         changed.positions = vec![1];

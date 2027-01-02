@@ -1,3 +1,4 @@
+import type { ProgressionLinkView } from "../../generated/atlas";
 import type { GraphAddition } from "./progressionGraphProposal";
 import type { QuickSource } from "./progressionGraphSession";
 import type { GraphChoice, GraphItem } from "./progressionGraphModel";
@@ -14,6 +15,13 @@ import {
 } from "./progressionGraphInspection";
 import { recordCaptions } from "./progressionRecordIdentity";
 import { optionSummary } from "./ProgressionRelationship";
+import {
+  namedSpellDetails,
+  rankKey,
+  spellPickerSections,
+  spellRankOffer,
+} from "./progressionQuickSpells";
+import { spellOnwardSummary } from "./progressionGraphPresentation";
 
 export const quickLevelLimit = 10;
 
@@ -27,20 +35,28 @@ export type QuickEntry = {
   navigation?: RowPresentation["navigation"];
   target?: RowPresentation["target"];
   addition: GraphAddition;
+  browse?: ProgressionLinkView;
 };
 
 export function canPreviewChoice(entry: QuickEntry) {
   return !!(entry.navigation || entry.target || quickConnection(entry.addition.row));
 }
 
+type SearchRank = Pick<QuickEntry, "key" | "title" | "details"> & {
+  browse: ProgressionLinkView;
+  leadsTo?: never;
+};
+
 export type QuickSection = {
+  sharedDetails?: string[];
   key: string;
   heading: string;
   label: string;
   section: InspectorSection;
   complete: boolean;
   drawn: number;
-  direct: QuickEntry[];
+  // Only entries with additions may participate in checking or bulk edits.
+  direct: (QuickEntry | SearchRank)[];
   entries: QuickEntry[];
   children: QuickSection[];
 };
@@ -114,15 +130,23 @@ export function quickSections(
   const subject = items.get(id) ?? (preview?.id === id ? preview.item : undefined);
   if (!subject || source.ambiguous) return result;
   for (const [direction, sections] of source.sections) {
-    for (const section of sections) {
-      const label = heading(section);
+    for (const { section, title, budgets, searches } of spellPickerSections(
+      sections,
+      subject,
+      direction,
+      source.rankOffers,
+    )) {
+      const label = title ?? heading(section);
       const scope = [id, subjectId(source.owner), direction, section.key];
-      const children = contributionSections(section);
+      if (title) scope.push(title);
+      const children = budgets ?? contributionSections(section);
       // A full first page can contain only one level. Keep its section key
       // and every row stable while later levels are still being read.
       const parts = children.length
         ? children
-        : levelSections(section, section.rows.length > quickLevelLimit);
+        : title
+          ? []
+          : levelSections(section, section.rows.length > quickLevelLimit);
       const complete = source.complete.has(section.key);
       const nested = parts.map((part) =>
         buildSection(
@@ -144,7 +168,42 @@ export function quickSections(
         parent.entries.push(...child.entries);
         parent.children.push(child);
       }
-      if (parent.entries.length) result.push(parent);
+      if (searches) {
+        for (const entry of parent.entries) {
+          const choice = entry.addition.row.choice;
+          if (choice.kind !== "access" || !choice.action) continue;
+          const key = rankKey(choice.action);
+          entry.browse = searches.get(key);
+          searches.delete(key);
+        }
+        const drawn = new Set(
+          section.rows.flatMap((row) =>
+            "choice" in row &&
+            (row.connector || row.via) &&
+            row.choice.kind === "access" &&
+            row.choice.action
+              ? [rankKey(row.choice.action)]
+              : [],
+          ),
+        );
+        for (const [key, browse] of searches) {
+          const rank = browse.step!.spell!.graph!;
+          parent.direct.push({
+            key,
+            title: rank.label,
+            details: [rank.timing, drawn.has(key) ? "On graph" : undefined]
+              .filter(Boolean)
+              .join(" · "),
+            browse,
+          });
+        }
+        parent.direct.sort(
+          (a, b) =>
+            (a.browse?.step?.spell?.graph?.rank ?? Infinity) -
+            (b.browse?.step?.spell?.graph?.rank ?? Infinity),
+        );
+      }
+      if (parent.direct.length || parent.entries.length) result.push(parent);
 
       function buildSection(
         group: InspectorSection,
@@ -188,22 +247,50 @@ export function quickSections(
           available.map((r) => r.presentation),
           subject,
         );
-        const direct = available.map(({ row, presentation }) => ({
-          key: JSON.stringify([path, choiceKey(row)]),
-          title: presentation.label,
-          navigation: presentation.navigation,
-          target: presentation.target,
-          leadsTo: optionSummary(presentation.optionCount),
-          details: entryDetails(
-            presentation,
-            row.choice,
-            recordCaption(presentation)?.text,
-          ),
-          addition: { direction, row },
-        }));
+        const namedRows = available.map(({ row }) =>
+          namedSpellDetails(row.choice, !!budgets && group !== section),
+        );
+        const sharedDetails =
+          complete && available.length > 1
+            ? namedRows[0]?.filter(
+                (term): term is string =>
+                  !!term && namedRows.every((details) => !!details?.includes(term)),
+              )
+            : undefined;
+        const direct = available.map(({ row, presentation }, index) => {
+          const rank = spellRankOffer(row.choice);
+          const caption = recordCaption(presentation)?.text;
+          const named = namedRows[index]?.filter(
+            (term) => !term || !sharedDetails?.includes(term),
+          );
+          return {
+            key: JSON.stringify([path, choiceKey(row)]),
+            title: rank
+              ? direction === "up"
+                ? rank.provider
+                : rank.label
+              : presentation.label,
+            navigation: presentation.navigation,
+            target: presentation.target,
+            leadsTo: rank
+              ? spellOnwardSummary(rank)
+              : optionSummary(presentation.optionCount),
+            details: rank
+              ? [direction === "up" && rank.label, rank.timing, row.choice.distinction]
+                  .filter(Boolean)
+                  .join(" · ")
+              : named
+                ? [caption, ...named, row.choice.distinction]
+                    .filter(Boolean)
+                    .join(" · ")
+                : entryDetails(presentation, row.choice, caption),
+            addition: { direction, row },
+          };
+        });
         return {
           key: JSON.stringify(path),
           heading: name,
+          sharedDetails,
           label: caption,
           section: group,
           complete,
@@ -220,14 +307,20 @@ export function quickSections(
 
 export function filterQuickSections(
   sections: readonly QuickSection[],
-  criteria: { filter?: string; leadsOnly?: boolean; checked?: ReadonlySet<string> },
+  criteria: {
+    additionsOnly?: boolean;
+    filter?: string;
+    leadsOnly?: boolean;
+    checked?: ReadonlySet<string>;
+  },
 ): QuickSection[] {
   const { filter, leadsOnly, checked } = criteria;
   const query = filter?.trim().toLocaleLowerCase();
-  if (!query && !checked && !leadsOnly) return [...sections];
+  if (!query && !checked && !leadsOnly && !criteria.additionsOnly) return [...sections];
   return sections.flatMap((section) => {
     const children = filterQuickSections(section.children, criteria);
     const direct = section.direct.filter((entry) => {
+      if (criteria.additionsOnly && !("addition" in entry)) return false;
       if (checked) return checked.has(entry.key);
       if (leadsOnly && !entry.leadsTo) return false;
       return (
@@ -238,8 +331,12 @@ export function filterQuickSections(
           .includes(query)
       );
     });
-    const entries = direct.concat(children.flatMap((child) => child.entries));
-    return entries.length ? [{ ...section, direct, entries, children }] : [];
+    const entries = direct
+      .filter((row) => "addition" in row)
+      .concat(children.flatMap((child) => child.entries));
+    return direct.length || entries.length
+      ? [{ ...section, direct, entries, children }]
+      : [];
   });
 }
 

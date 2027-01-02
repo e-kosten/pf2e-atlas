@@ -1,6 +1,7 @@
 use atlas_record::progression::{CastingEvidence, EntryConditionExt, EntryTest};
 mod access;
 pub(crate) mod choices;
+mod cli;
 mod collections;
 pub(crate) use collections::slots::scheduled_link;
 mod directions;
@@ -15,6 +16,7 @@ mod page_metrics;
 mod paths;
 mod prerequisite_branches;
 mod qualification;
+pub(crate) use qualification::{outcome_guard, spell_summary};
 #[cfg(test)]
 mod qualification_audit;
 mod requirement_facts;
@@ -263,6 +265,7 @@ impl<'a> ResolvedVisit<'a> {
         let binding = self.binding();
         graph::Options {
             choices: self.projection.as_ref().map(|reader| &reader.catalog),
+            spell_source: binding.filter(|b| b.is_spell_source()),
             contributions: self
                 .resolution
                 .as_ref()
@@ -277,12 +280,14 @@ impl<'a> ResolvedVisit<'a> {
             browse_selections: options.browse_selections,
             native_pools: options.native_pools,
             witnesses_only: options.witnesses_only,
+            skip_casting: options.skip_casting,
         }
     }
     fn choices<'b>(
         &'b self,
         key: &'b RecordKey,
         counts: bool,
+        ranked: bool,
     ) -> Option<choices::RecordChoices<'b>> {
         self.projection
             .as_ref()
@@ -291,6 +296,7 @@ impl<'a> ResolvedVisit<'a> {
                 key,
                 binding: self.binding(),
                 counts,
+                ranked,
             })
     }
 }
@@ -336,7 +342,14 @@ fn record_page(
             ..options.clone()
         },
     );
-    let choices = visit.choices(&key, options.include_option_counts);
+    let ranked = !options.list_page
+        && options.graph.browse_selections
+        && matches!(
+            read,
+            ProgressionRead::Graph { .. } | ProgressionRead::GraphRoot {}
+        );
+    access.graph.skip_casting = ranked;
+    let choices = visit.choices(&key, options.include_option_counts, ranked);
     let ancestry_only = access.graph.ancestry_only;
     let mut result = match read {
         ProgressionRead::DirectOptions { offset } => ProgressionResult::DirectOptions {
@@ -502,6 +515,11 @@ fn record_page(
     };
     if let Some(choices) = &choices {
         choices.annotate(&mut result, options.graph.browse_selections)?;
+    } else {
+        choices::attach_spell_offers(retrieval, &key, &mut result)?;
+    }
+    if options.list_page || ranked {
+        outcomes::spells::place(retrieval, &key, display_level(&record), &mut result, ranked)?;
     }
     let mut prerequisite_branches = options
         .include_prerequisite_branches
@@ -650,6 +668,7 @@ fn overview(
         .then(|| workspace_header(retrieval, record))
         .transpose()?;
     Ok(ProgressionOverviewView {
+        spell_lists: vec![],
         family: None,
         choices: Vec::new(),
         facts: Vec::new(),
@@ -719,6 +738,13 @@ fn path_page(
                     receipt,
                     ..
                 } => {
+                    if direction == ProgressionPathDirection::Outgoing
+                        && let (Some(filter), Some(award)) =
+                            (options.contributions, receipt.as_ref())
+                        && !filter.permits_receipt(&award.receipt)
+                    {
+                        continue;
+                    }
                     if hide_grants && kind.is_grant() {
                         continue;
                     }
@@ -774,7 +800,10 @@ fn path_page(
             }
         }
         // A granted neighbor can independently require this member.
-        if hide_grants && witnesses.is_empty() && access.is_empty() {
+        if direction == ProgressionPathDirection::Outgoing
+            && witnesses.is_empty()
+            && access.is_empty()
+        {
             continue;
         }
         members.push(EntryInput {
@@ -1059,7 +1088,9 @@ pub(crate) fn record_hint(
     } else {
         None
     };
+    let spell_advancement = retrieval.has_spell_advancement(source.key())?;
     Ok(Some(RecordProgressionHintView {
+        spell_advancement,
         inline_links,
         archetype_rules,
         has_prerequisite_dependents: retrieval.progression_prerequisite_dependents(source.key())?,
@@ -1367,6 +1398,19 @@ fn finder_requirement_labels(
         .collect())
 }
 
+fn flat_requirements(tree: &[ProgressionRequirementView]) -> Option<&[ProgressionRequirementView]> {
+    let [root] = tree else { return None };
+    let leaves = match &root.body {
+        ProgressionRequirementBody::AllOf { children } => children.as_slice(),
+        ProgressionRequirementBody::AnyOf { .. } => return None,
+        _ => tree,
+    };
+    leaves
+        .iter()
+        .all(|leaf| leaf.children().is_empty())
+        .then_some(leaves)
+}
+
 fn condensable_match(
     tree: &[ProgressionRequirementView],
     witnesses: &[ProgressionWitnessView],
@@ -1376,21 +1420,17 @@ fn condensable_match(
     if witness.alternative || witness.retain_requirement {
         return None;
     }
-    let [root] = tree else { return None };
-    let leaves = match &root.body {
-        ProgressionRequirementBody::AllOf { children } => children.as_slice(),
-        ProgressionRequirementBody::AnyOf { .. } => return None,
-        _ => tree,
-    };
-    (leaves.iter().all(|leaf| leaf.children().is_empty())
-        && leaves.iter().any(|leaf| {
+    let leaves = flat_requirements(tree)?;
+    leaves
+        .iter()
+        .any(|leaf| {
             leaf.path == witness.path
                 && match subject {
                     Some(key) => leaf.subject_key.as_deref() == Some(key),
                     None => leaf.navigation.is_some(),
                 }
-        }))
-    .then(|| witness.path.clone())
+        })
+        .then(|| witness.path.clone())
 }
 
 fn requirement_views(

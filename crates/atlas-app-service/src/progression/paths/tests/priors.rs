@@ -180,14 +180,25 @@ fn local_conditions_use_their_checked_prior_domain() {
             .is_err()
     );
 
-    let source = "feats-srd:Ekk2iEYMAXYT3EK2";
-    let green = selected(source, "centaur-speaker", Set, "greenspeaker");
-    assert_eq!(members(&atlas, source, &green).len(), 2);
     let hag = "feats-srd:t6GBBIwX7hvvxYyV";
     let sea = members(&atlas, hag, &selected(hag, "mother-hag", Set, "sea"));
     assert_eq!(sea.len(), 8);
     assert_eq!(sea["spells-srd:Seaah9amXg70RKw2"], ["Sea hag"]);
     assert!(!sea.contains_key("spells-srd:gPvtmKMRpg9I9D7H"));
+    let storm = members(&atlas, hag, &selected(hag, "mother-hag", Set, "storm"));
+    assert_eq!(storm.len(), 7);
+    assert_eq!(storm["spells-srd:Y3G6Y6EDgCY0s3fq"], ["Storm hag"]);
+    assert!(!storm.contains_key("spells-srd:Seaah9amXg70RKw2"));
+    assert!(!sea.contains_key("spells-srd:Y3G6Y6EDgCY0s3fq"));
+    for mother in ["cuckoo", "blood"] {
+        let options = members(&atlas, hag, &selected(hag, "mother-hag", Set, mother));
+        assert_eq!(options.len(), 7);
+        assert_eq!(
+            options["spells-srd:Uqj344bezBq3ESdq"],
+            ["Cuckoo or blood hag"]
+        );
+        assert!(!options.contains_key("spells-srd:piMJO6aYeDJbrhEo"));
+    }
     let iron = members(&atlas, hag, &selected(hag, "mother-hag", Set, "iron"));
     assert_eq!(iron.len(), 7);
     assert_eq!(iron["spells-srd:gPvtmKMRpg9I9D7H"], ["Iron hag"]);
@@ -319,5 +330,364 @@ fn named_choices_retain_the_same_member_actions_on_every_page() {
             offset = next;
         }
         assert_eq!(seen.len(), count);
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn earlier_speaker_narrows_named_awards_without_a_second_picker() {
+    let atlas = Atlas::open();
+    for (source, faith, green, choose) in [
+        (
+            "feats-srd:gVCP5lZEWviHMGdV",
+            &["spells-srd:XSujb7EsSwKl19Uu"][..],
+            &["spells-srd:aEM2cttJ2eYcLssW"][..],
+            false,
+        ),
+        (
+            "feats-srd:J7j6sSIdkwMwoZTx",
+            &["spells-srd:d7Lwx6KAs47MtF0q", "spells-srd:HTou8cG05yuSkesj"],
+            &["spells-srd:J6vNvrUT3b1hx2iA", "spells-srd:5esP2GVzvxWsMgaX"],
+            false,
+        ),
+        (
+            "feats-srd:Ekk2iEYMAXYT3EK2",
+            &[
+                "spells-srd:E3zIZ4pjlOuWeGRz",
+                "spells-srd:aSDfGcUOUVGU5m1g",
+                "spells-srd:dKbv80rlAWVpz83C",
+                "spells-srd:dR53f0p15EW7D0xC",
+            ],
+            &["spells-srd:1K6AYGisvo9gqdhs", "spells-srd:zCcfPS4y5SrZzU2x"],
+            true,
+        ),
+    ] {
+        assert!(
+            atlas
+                .context(source, None, Some(("centaur-speaker", Set, "primal")))
+                .is_err()
+        );
+        let all = [green, faith].concat();
+        for spell in &all {
+            let incoming = atlas.graph(spell, None, ProgressionPathDirection::Incoming);
+            let route = incoming
+                .record_routes
+                .iter()
+                .flat_map(|entry| &entry.routes)
+                .find(|route| {
+                    route.provider == source && route.target == *spell && route.award.is_some()
+                })
+                .unwrap_or_else(|| panic!("{source} -> {spell}"));
+            let expected = if green.contains(spell) {
+                "greenspeaker"
+            } else {
+                "faithspeaker"
+            };
+            assert!(
+                matches!(&route.award.as_ref().unwrap().condition, Some(atlas_domain::ActivationCondition::Test(atlas_domain::GuardTest::PriorSelection{providers,flag,value})) if providers == &["heritages:1FmcZqnmDm8H0DRB", "feats-srd:gVCP5lZEWviHMGdV"] && flag=="centaur-speaker" && value==expected)
+            );
+        }
+        let mut scope = None;
+        for (change, expected) in [
+            (None, all.as_slice()),
+            (Some(("centaur-speaker", Set, "greenspeaker")), green),
+            (Some(("centaur-speaker", Set, "faithspeaker")), faith),
+            (Some(("centaur-speaker", Clear, "")), all.as_slice()),
+        ] {
+            let context = atlas.context(source, scope.as_deref(), change).unwrap();
+            if choose {
+                assert_eq!(context.option_count, Some(expected.len()));
+            }
+            assert_eq!(
+                context
+                    .controls
+                    .iter()
+                    .filter(|v| v.key == "centaur-speaker")
+                    .count(),
+                1
+            );
+            scope = context.visit_scope;
+            let ProgressionResult::Overview(list) = atlas.record(
+                source,
+                scope.as_deref(),
+                ProgressionRead::Overview {
+                    include_entry_requirements: true,
+                    include_ancestry_evidence: true,
+                    include_first_pool: true,
+                    include_workspace_header: true,
+                },
+            ) else {
+                panic!()
+            };
+            assert!(list.direct_options.is_none());
+            let mut expected = expected.to_vec();
+            expected.sort();
+            let ProgressionResult::Pool(pool) = atlas.record(
+                source,
+                scope.as_deref(),
+                ProgressionRead::Pool {
+                    pool: ProgressionPoolId::Access {
+                        access_pool: ProgressionAccessPoolKind::FixedGrants,
+                    },
+                    offset: 0,
+                    include_entry_requirements: true,
+                },
+            ) else {
+                panic!()
+            };
+            assert!(pool.page.next_offset.is_none());
+            let mut members = Vec::new();
+            let mut budgets = std::collections::BTreeSet::new();
+            for route in pool.page.entries.iter().flat_map(|row| &row.routes) {
+                let spell = route.target.as_str();
+                members.push(spell);
+                let award = route.award.as_ref().unwrap();
+                if choose {
+                    budgets.insert(award.spell_budget.as_ref().unwrap());
+                    let title = award.spell_group.as_ref().unwrap();
+                    assert!(title.starts_with("Choose 1 ·"), "{title}");
+                } else {
+                    assert_eq!(award.receipt.role, atlas_domain::ReceiptRole::Automatic);
+                }
+                let tradition = if green.contains(&spell) {
+                    "Primal"
+                } else {
+                    "Divine"
+                };
+                assert!(
+                    route.notes.iter().any(|note| note == tradition),
+                    "{route:?}"
+                );
+            }
+            assert_eq!(budgets.len(), usize::from(choose));
+            members.sort();
+            assert_eq!(members, expected);
+            for page in [
+                list.outgoing.unwrap(),
+                atlas.graph(source, scope.as_deref(), Outgoing),
+            ] {
+                assert!(
+                    page.decisions
+                        .as_ref()
+                        .is_none_or(|d| d.direct_options.is_none())
+                );
+                let mut spells = page
+                    .record_routes
+                    .iter()
+                    .flat_map(|row| &row.routes)
+                    .filter_map(|r| r.award.as_ref().map(|_| r.target.as_str()))
+                    .collect::<Vec<_>>();
+                spells.sort();
+                assert_eq!(spells, expected);
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn focus_recovery_changes_never_raise_the_pool() {
+    use atlas_app_model::SpellPlacement;
+    use atlas_domain::{
+        Advancement, Effect, FocusRefill, SpellAdvancementEffect, SpellChange,
+        SpellOperation as Op, SpellTrigger,
+    };
+    let atlas = Atlas::open();
+    let pools = |provider: &str| {
+        atlas
+            .graph(provider, None, Outgoing)
+            .links
+            .into_iter()
+            .filter_map(|link| {
+                let ProgressionPathAccessView::Relation(route) = link.route else {
+                    return None;
+                };
+                let ProgressionPathAccessKind::Effect { outcome } = route.kind else {
+                    return None;
+                };
+                let Effect::Advancement(stage) = outcome.effect else {
+                    return None;
+                };
+                let Advancement::Spell(spell) = *stage else {
+                    return None;
+                };
+                let SpellAdvancementEffect::Contribution { rule } = spell.effect else {
+                    return None;
+                };
+                (rule.operation.change() == SpellChange::FocusPool).then_some((
+                    rule,
+                    outcome.presentation.spell_placement,
+                    route.notes,
+                ))
+            })
+            .collect::<Vec<_>>()
+    };
+    for id in [
+        "2aFtxqRPnC4OXUGC",
+        "47Vapyhg9icGV6ce",
+        "4l0ewDg4gMfkU2pi",
+        "FIsMdgvGji5Nci8l",
+        "QC2ecMZ57MRJlxco",
+        "RSUmrIiFBEchdM8B",
+        "SxRlPreuyiksnfrM",
+        "UIRcjHxuSedoDOj4",
+        "YTHsakqXumdMU0dn",
+        "fcFrxvqbIX6k71os",
+        "ikjPRBeBUWV6hYFF",
+        "p2tFR4yBauu8t3mC",
+        "vVhgYkOU9mPTGTxF",
+        "zSTPB1FFWMfA1JPi",
+    ] {
+        let rows = pools(&format!("feats-srd:{id}"));
+        let [(rule, placement, notes)] = rows.as_slice() else {
+            panic!("{id}: {rows:?}")
+        };
+        assert_eq!(rule.trigger, SpellTrigger::Recovery);
+        assert_eq!(placement.as_ref(), Some(&SpellPlacement::Change));
+        let bonded = id == "QC2ecMZ57MRJlxco";
+        assert_eq!(
+            rule.operation,
+            Op::RefillPool {
+                method: if bonded {
+                    FocusRefill::RefocusWithBond
+                } else {
+                    FocusRefill::Refocus
+                }
+            }
+        );
+        assert!(notes.iter().any(|s| s.contains("all your Focus Points")));
+        assert_eq!(
+            notes
+                .iter()
+                .any(|s| s.contains("bonded item in your possession")),
+            bonded
+        );
+    }
+    for id in ["Ckglzh4dXcGWPNS3", "NrCloSukzSUCprsM"] {
+        let rows = pools(&format!("feats-srd:{id}"));
+        let [(rule, placement, _)] = rows.as_slice() else {
+            panic!("{id}: {rows:?}")
+        };
+        assert!(matches!(rule.operation, Op::IncreasePool { count: 1, .. }));
+        assert_eq!(placement.as_ref(), Some(&SpellPlacement::Capacity));
+    }
+    for id in ["ewwhgHZbxHcpMdLn", "nRyfLEs9JfEX2CTc"] {
+        let rows = pools(&format!("feats-srd:{id}"));
+        assert!(
+            rows.iter()
+                .any(|(rule, _, _)| rule.trigger == SpellTrigger::FirstFocus
+                    && matches!(rule.operation, Op::StartPool { count: 1, .. }))
+        );
+        assert!(
+            !rows
+                .iter()
+                .any(|(rule, _, _)| rule.trigger == SpellTrigger::Acquisition
+                    && matches!(rule.operation, Op::IncreasePool { .. }))
+        );
+    }
+    assert!(
+        pools("feats-srd:eNeSl5UNaqDwyNkp").is_empty(),
+        "Eidolon's Wrath uses the existing pool"
+    );
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn named_item_permissions_retain_their_conditions_in_the_service() {
+    use atlas_domain::{SpellDuration, SpellItemUse::*};
+    let atlas = Atlas::open();
+    for (provider, count, condition, qualification) in [
+        (
+            "equipment-srd:1bippAJ938UHQQQV",
+            5,
+            WornOrBonded,
+            "wear the mask or have it as your bonded item",
+        ),
+        (
+            "equipment-srd:dP5OmTGy0NJl4a1D",
+            5,
+            Consultation,
+            "Consult the text",
+        ),
+        (
+            "equipment-srd:0HvjITehMdaFYUkb",
+            1,
+            Worn,
+            "wearing the item",
+        ),
+        (
+            "equipment-srd:47FmnpSOE96SJ8H4",
+            1,
+            Orbiting,
+            "invested stone orbits",
+        ),
+        (
+            "equipment-srd:B4R0LK8bgw0Vjtf0",
+            1,
+            Resonant,
+            "resonant power",
+        ),
+        (
+            "equipment-srd:DdqGs9aSwjSl0XyY",
+            1,
+            Held,
+            "holding the item",
+        ),
+        (
+            "equipment-srd:Tej7JTxvq1K0qGYn",
+            1,
+            Wielded,
+            "wielding the weapon",
+        ),
+        (
+            "equipment-srd:ZTlTXWcCV4FGgyOa",
+            6,
+            PlayingInstrument,
+            "playing the instrument",
+        ),
+        (
+            "equipment-srd:P6JCnxSAzGcUl8D4",
+            7,
+            Preparation,
+            "grimoire during daily preparations",
+        ),
+    ] {
+        let ProgressionResult::Graph { page, .. } = atlas.record(
+            provider,
+            None,
+            ProgressionRead::Graph {
+                direction: Outgoing,
+                offset: 0,
+                scope: Some(atlas_app_model::ProgressionConnectionScope::Records),
+            },
+        ) else {
+            panic!("missing provider {provider}")
+        };
+        assert!(page.next_offset.is_none());
+        let mut seen = 0;
+        for route in page
+            .record_routes
+            .into_iter()
+            .flat_map(|entry| entry.routes)
+        {
+            let Some(spell) = route.award.as_ref().and_then(|a| a.receipt.spell.as_ref()) else {
+                continue;
+            };
+            let duration = spell.duration();
+            seen += 1;
+            assert_eq!(duration, SpellDuration::Item { condition }, "{provider}");
+            assert!(
+                route.notes.iter().any(|note| note.contains(qualification)),
+                "{provider} {:?}",
+                route.notes
+            );
+            if condition == Consultation {
+                assert!(route.label.contains("without paying the cost"));
+            }
+            if condition == Wielded {
+                assert!(route.label.contains("Cast at will"));
+            }
+        }
+        assert_eq!(seen, count, "{provider}");
     }
 }

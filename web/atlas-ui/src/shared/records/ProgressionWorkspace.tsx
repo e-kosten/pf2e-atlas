@@ -6,7 +6,6 @@ import {
   unresolvedVisits,
 } from "./progressionGraphVisit";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
-import { SpellListBrowse } from "./ProgressionOutcomes";
 import { createPortal } from "react-dom";
 import { sameSelection } from "../filters/linkPredicates";
 import type { EmbeddedHost } from "./EmbeddedProgression";
@@ -67,7 +66,6 @@ import {
 import {
   isProgressionBackEntry,
   progressionOpener,
-  progressionPreferredMode,
   progressionVisitKey,
   rememberInspection,
   progressionVisitQueryOptions,
@@ -154,6 +152,7 @@ export function useProgressionRoot(
 }
 
 type Finder = {
+  mode?: ProgressionMode;
   region: React.RefObject<HTMLElement | null>;
   open: boolean;
   cancel: () => void;
@@ -949,8 +948,8 @@ export function ProgressionWorkspace({
             : undefined) ??
           active?.overview.node.label ??
           "Progression"),
-    spellSearch:
-      active?.kind === "requirement" ? active.overview.node.spell_search : undefined,
+    spellMatch: active?.spellMatch,
+    retired: active?.kind === "requirement" && active.overview.spellcasting_index,
     attribute: active?.kind === "requirement" ? active.overview.attribute : undefined,
     context:
       active?.kind === "requirement"
@@ -986,6 +985,7 @@ export function ProgressionWorkspace({
   const renderSubject: WorkspaceProgressionLayout = (viewControl, body) =>
     subjectHeader && (
       <ProgressionSubjectFrame
+        entry={entry}
         header={subjectHeader}
         viewControl={
           <GraphPathChooser
@@ -1061,6 +1061,7 @@ export function ProgressionWorkspace({
       )}
       {!rejected && subjectHeader && !active && (
         <ProgressionSubjectFrame
+          entry={entry}
           header={subjectHeader}
           viewControl={<ProgressionModeControl mode={currentMode ?? "list"} disabled />}
           content={content}
@@ -1102,7 +1103,7 @@ export function ProgressionWorkspace({
   return (
     <ProgressionActivation
       value={{
-        mode: finderOpen ? progressionPreferredMode(router) : currentMode,
+        mode: finderOpen ? finder?.mode : currentMode,
         readerSelection: embedded?.readerSelection,
         takeGraphOptions,
         requestGraphOptions: (nextVisit) => {
@@ -1215,12 +1216,14 @@ function RecordProgressionWorkspace({
 }
 
 function ProgressionSubjectFrame({
+  entry,
   header,
   viewControl,
   body,
   content,
   viewSwitch,
 }: {
+  entry: string;
   header: Omit<
     ComponentProps<typeof ProgressionSubjectHeader>,
     "viewControl" | "listControls"
@@ -1248,7 +1251,17 @@ function ProgressionSubjectFrame({
       data-mode={header.mode ?? "list"}
     >
       {slot === null ? null : slot ? createPortal(controls, slot) : controls}
-      <div className="progression-page__main" ref={content}>
+      {/* Keep the router from copying a previous subject's offset into
+          a filtered visit when both scroll panes occupy the same DOM slot. */}
+      <div
+        className="progression-page__main"
+        ref={content}
+        data-scroll-restoration-id={
+          header.embedded
+            ? undefined
+            : "progression-" + encodeURIComponent(entry) + "-" + (header.mode ?? "list")
+        }
+      >
         <ProgressionListControls value={listControls}>{body}</ProgressionListControls>
       </div>
     </div>
@@ -1316,7 +1329,8 @@ function ProgressionSubjectHeader({
   onBreadcrumb,
   resultsOrigin,
   name,
-  spellSearch,
+  retired,
+  spellMatch,
   attribute,
   context,
   general,
@@ -1337,7 +1351,8 @@ function ProgressionSubjectHeader({
   onBreadcrumb: () => void;
   resultsOrigin?: ProgressionResultsOrigin;
   name: string;
-  spellSearch?: RequirementOverview["node"]["spell_search"];
+  spellMatch?: import("../../generated/atlas").ProgressionSearchAction;
+  retired?: boolean;
   attribute?: RequirementOverview["attribute"];
   context?: string;
   general?: {
@@ -1443,13 +1458,23 @@ function ProgressionSubjectHeader({
         >
           {preparing ? <span className="sr-only">{name}</span> : name}
         </Heading>
+        {spellMatch?.spell && (
+          <div role="note">
+            <ProgressionSubjectLink
+              subject={{ kind: "record", record_key: spellMatch.target }}
+              label={spellMatch.target_label}
+            >
+              {spellMatch.target_label}
+            </ProgressionSubjectLink>
+            {" · "}
+            {spellMatch.spell.label}
+            {spellMatch.spell.notes.map((note) => (
+              <div key={note}>{note}</div>
+            ))}
+          </div>
+        )}
         {attribute && <ModifierSelector attribute={attribute} />}
         {context && <p>{context}</p>}
-        {mode !== "graph" && spellSearch && (
-          <p>
-            <SpellListBrowse action={spellSearch} />
-          </p>
-        )}
         {general && (
           <p>
             {general.missing && (
@@ -1471,20 +1496,22 @@ function ProgressionSubjectHeader({
         {viewControl}
         <div className="action-group" role="group" aria-label="Subject actions">
           {listControls}
-          <PaneIconButton
-            outlined
-            label={
-              "__TAURI__" in window
-                ? "Copy local progression URL"
-                : "Copy progression link"
-            }
-            icon={<Link size={16} aria-hidden="true" />}
-            disabled={preparing}
-            onClick={() => {
-              if (!withPath(copyLink)) void copyLink();
-            }}
-          />
-          {embedded && ambiguous && (
+          {!retired && (
+            <PaneIconButton
+              outlined
+              label={
+                "__TAURI__" in window
+                  ? "Copy local progression URL"
+                  : "Copy progression link"
+              }
+              icon={<Link size={16} aria-hidden="true" />}
+              disabled={preparing}
+              onClick={() => {
+                if (!withPath(copyLink)) void copyLink();
+              }}
+            />
+          )}
+          {!retired && embedded && ambiguous && (
             <PaneIconButton
               outlined
               data-progression-transfer=""
@@ -1498,7 +1525,7 @@ function ProgressionSubjectHeader({
               onClick={(event) => embedded.full(event.currentTarget)}
             />
           )}
-          {embedded && !ambiguous && (
+          {!retired && embedded && !ambiguous && (
             <PaneIconLink
               outlined
               href={destinationHref(

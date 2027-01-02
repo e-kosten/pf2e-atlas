@@ -102,6 +102,16 @@ pub struct ClassPreparation {
     options: BTreeMap<String, Vec<String>>,
 }
 impl ClassPreparation {
+    pub fn spell_table(&self, feature: &RecordKey) -> Option<&super::ClassCasting> {
+        let owner = casting_class(feature)?;
+        let class = super::CLASSES
+            .iter()
+            .find(|c| c.id == owner.id().as_str())?;
+        self.verified_casting(class, self.slots.get(&owner)?)?;
+        self.casting
+            .table(class.slug)
+            .filter(|t| &t.feature == feature)
+    }
     pub fn observe(&mut self, rules: &crate::progression::RuleInputs<'_>, hash: &str) {
         let record = rules.record;
         self.feat_rules.observe(record.key(), hash);
@@ -437,6 +447,13 @@ pub fn casting_class(feature: &RecordKey) -> Option<RecordKey> {
         .iter()
         .find(|class| class.slug == entry.class)?;
     RecordKey::parse(&format!("classes:{}", class.id)).ok()
+}
+
+pub(in crate::progression) fn casting_sources()
+-> impl Iterator<Item = (&'static str, &'static str, &'static str, SpellLists)> {
+    SPELLCASTING
+        .iter()
+        .map(|s| (s.feature, s.class, s.sha256, s.lists))
 }
 
 struct Spellcasting {

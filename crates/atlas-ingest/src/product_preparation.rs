@@ -174,6 +174,19 @@ pub(crate) fn prepare(
         options.manifest_path.as_deref(),
         Some(capture),
     )?;
+    if !capture
+        .paths(
+            &options
+                .source_root
+                .join("packs/pf2e/class-features/spell-repertoire.json"),
+        )
+        .is_empty()
+    {
+        atlas_record::progression::SpellAdvancementPreparation::verify_repertoire(|key| {
+            catalog.english_value(key)
+        })
+        .map_err(IngestError::SourceSelectionFailed)?;
+    }
     let fingerprint = capture.fingerprint.clone();
     let mut context = crate::build::build_context(inputs, &catalog)?;
     let mut reference_build =

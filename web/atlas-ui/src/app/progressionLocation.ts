@@ -1,13 +1,21 @@
 import type { ProgressionBrowseCategory, ProgressionSubject } from "../generated/atlas";
 import type { AtlasSearchParams } from "./urlState";
 
-export type ProgressionFocus = {
-  provider: string;
-  contributor: string;
-  decision: string;
-  role: "offers" | "conditional_grants";
-  target: string;
-};
+export type ProgressionFocus =
+  | {
+      provider: string;
+      contributor: string;
+      decision: string;
+      role: "offers" | "conditional_grants";
+      target: string;
+    }
+  | {
+      provider: string;
+      contributor?: undefined;
+      decision: string;
+      role: "offers" | "grants" | "conditional_grants";
+      target: string;
+    };
 
 export type ProgressionMode = "list" | "graph";
 
@@ -134,17 +142,30 @@ export function progressionLocation(search: AtlasSearchParams): ProgressionLocat
       key.length <= subjectByteLimit &&
       /^[^:/\s]+:[^:/\s]+$/.test(key);
     if (
-      !validKey(record) ||
-      !validKey(contributor) ||
-      !validKey(target) ||
-      new Set([record, contributor, target]).size !== 3 ||
-      typeof decision !== "string" ||
-      decision.length > subjectByteLimit ||
-      !/^\/[A-Za-z0-9_/-]+$/.test(decision) ||
-      (role !== "offers" && role !== "conditional_grants")
-    )
-      return { invalid: true };
-    focus = { provider: record, contributor, target, decision, role };
+      contributor === undefined &&
+      validKey(record) &&
+      validKey(target) &&
+      record !== target &&
+      typeof decision === "string" &&
+      decision.length <= subjectByteLimit &&
+      /^spell\/[a-zA-Z0-9_:.-]+\/\[\d+,\d+,\d+,-1\]$/.test(decision) &&
+      (role === "grants" || role === "offers" || role === "conditional_grants")
+    ) {
+      focus = { provider: record, decision, role, target };
+    } else {
+      if (
+        !validKey(record) ||
+        !validKey(contributor) ||
+        !validKey(target) ||
+        new Set([record, contributor, target]).size !== 3 ||
+        typeof decision !== "string" ||
+        decision.length > subjectByteLimit ||
+        !/^\/[A-Za-z0-9_/-]+$/.test(decision) ||
+        (role !== "offers" && role !== "conditional_grants")
+      )
+        return { invalid: true };
+      focus = { provider: record, contributor, target, decision, role };
+    }
   }
   if (view !== undefined && view !== "graph" && view !== "list")
     return { invalid: true };

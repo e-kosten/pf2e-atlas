@@ -133,6 +133,10 @@ const CAPTIONS: &[(&str, &str)] = &[
         "Trained in Medium Armor",
     ),
     (
+        "PF2E.SpecificRule.Automaton.EnhanceableFeats.CoreAttunement",
+        "Core Attunement",
+    ),
+    (
         "PF2E.SpecificRule.Automaton.EnhanceableFeats.ReinforcedChassis",
         "Reinforced Chassis",
     ),

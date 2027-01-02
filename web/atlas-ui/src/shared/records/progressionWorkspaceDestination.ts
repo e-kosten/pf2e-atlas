@@ -21,6 +21,7 @@ import { boundReferenceMeta } from "../queries/referenceQueries";
 import {
   progressionVisitKey,
   recordVisitSubject,
+  scheduleInspectionKey,
   type ContributionFocus,
 } from "./progressionVisit";
 import {
@@ -47,6 +48,7 @@ type FocusedGroup = {
 };
 
 export type WorkspaceRoot = {
+  spellMatch?: import("../../generated/atlas").ProgressionSearchAction;
   focus?: ProgressionFocus;
   group?: FocusedGroup;
   subject: ProgressionTarget;
@@ -219,6 +221,7 @@ export function workspaceRoot(
       }
       if (
         focus &&
+        focus.contributor !== undefined &&
         (focus.provider !== subject.record_key ||
           !focus.contributor ||
           !focus.target ||
@@ -253,7 +256,7 @@ export function workspaceRoot(
         // Observe both failures immediately. The admitted root determines which
         // error is surfaced when both the provider and the focused route fail.
         const contribution =
-          focus &&
+          focus?.contributor &&
           visitRead(
             client,
             progressionQuery(
@@ -279,6 +282,55 @@ export function workspaceRoot(
         const record = recordWorkspaceRoot(view, subject);
         if (!record)
           throw new AtlasApiError(404, "This record has no progression to explore.");
+        if (focus && focus.contributor === undefined) {
+          // Re-read the bounded direct award from the other endpoint. Never
+          // promote a caller-supplied target or stale generation to a match.
+          if (
+            focus.provider !== subject.record_key ||
+            !focus.decision.startsWith("spell/" + generation + "/")
+          )
+            throw new AtlasApiError(
+              400,
+              "This spell path belongs to another reference.",
+            );
+          for (let number = 1; ; number++) {
+            const result = await visitRead(
+              client,
+              progressionQuery(
+                focus.target,
+                generation,
+                {
+                  kind: "search_matches",
+                  number,
+                  filter: {
+                    kind: "progression_from",
+                    mode: "direct",
+                    record_key: focus.provider,
+                    link_types: [focus.role],
+                  },
+                },
+                false,
+              ),
+              owner,
+            );
+            const match = result.result.actions.find(
+              (a) =>
+                a.provider === focus.provider &&
+                a.target === focus.target &&
+                a.role === focus.role &&
+                a.spell &&
+                "spell/" + generation + "/" + a.spell.address === focus.decision,
+            );
+            if (match) {
+              record.focus = focus;
+              record.spellMatch = match;
+              break;
+            }
+            if (!result.result.page.has_more) break;
+          }
+          if (!record.spellMatch)
+            throw new AtlasApiError(404, "This spell path is unavailable.");
+        }
         if (focus && contribution) {
           const outcome = await contribution;
           owner.throwIfAborted();
@@ -451,6 +503,12 @@ export async function prepareWorkspaceDestination({
         progressionVisitKey(scopedVisit, generation, selection, "view"),
         remembered.view,
       );
+    // Carry only the inspected level. Resolve the offer and branch again
+    // from the newly qualified links, falling back if that level is absent.
+    if (remembered?.scheduleLevel != null)
+      client.setQueryData(scheduleInspectionKey(scopedVisit, generation, selection), {
+        level: remembered.scheduleLevel,
+      });
     if (remembered?.expanded)
       client.setQueryData(
         progressionVisitKey(scopedVisit, generation, selection, "expanded"),

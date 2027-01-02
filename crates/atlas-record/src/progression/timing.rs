@@ -263,8 +263,90 @@ fn unknown() -> OutcomeTiming {
     }
 }
 
+/// An event can have a lower bound without becoming a level-up award.
+pub(super) fn spell(
+    trigger: atlas_domain::SpellTrigger,
+    provider: Option<u8>,
+    stage: Option<u8>,
+) -> OutcomeTiming {
+    use atlas_domain::SpellTrigger::*;
+    match trigger {
+        DailyPreparations => opportunity(provider, stage, Trigger::DailyPreparations),
+        NewRank if stage.is_none() => opportunity(provider, None, Trigger::Event),
+        Retraining
+        | RetrainingDays { .. }
+        | AfterHarvestBlood { .. }
+        | AbsorbSpell
+        | ConcentrateAction
+        | DomainClaim { .. }
+        | PsychicDuelStart
+        | Substitution { .. }
+        | Cast
+        | Attunement
+        | Dispersal
+        | LearningSuccess
+        | FirstFocus
+        | Recovery
+        | LevelWithLearning => opportunity(provider, stage, Trigger::Event),
+        Acquisition | Level | NewRank | OrdinarySlot | PriorSlotCasting | WithoutSlotCasting => {
+            direct(provider, stage)
+        }
+    }
+}
+
 pub fn advancement(provider: Option<u8>, effect: &Advancement) -> OutcomeTiming {
+    use atlas_domain::SpellAdvancementEffect as Spell;
     match effect {
+        Advancement::Spell(s)
+            if matches!(
+                s.effect,
+                Spell::PrepareKnown { .. } | Spell::PrepareFromList
+            ) =>
+        {
+            opportunity(provider, s.level, Trigger::DailyPreparations)
+        }
+        Advancement::Spell(s)
+            if matches!(
+                s.effect,
+                Spell::SwapOnLearning { .. }
+                    | Spell::RetrainRepertoire { .. }
+                    | Spell::ReassignSignatureAtSameRank
+                    | Spell::LearnInto { .. }
+            ) =>
+        {
+            opportunity(provider, s.level, Trigger::Event)
+        }
+        Advancement::Spell(s)
+            if matches!(
+                s.effect,
+                Spell::HeightenCantrips
+                    | Spell::LearnHeightenedUnlessSignature
+                    | Spell::SignaturePerRank
+                    | Spell::FontSlots { .. }
+            ) =>
+        {
+            direct(provider, s.level)
+        }
+        Advancement::Spell(s)
+            if let atlas_domain::SpellAdvancementEffect::Contribution { rule } = s.effect =>
+        {
+            spell(rule.trigger, provider, s.level)
+        }
+        Advancement::Spell(s)
+            if let atlas_domain::SpellAdvancementEffect::Adaptation { effect } = s.effect =>
+        {
+            if effect == atlas_domain::AdaptedSpell::PrepareAsClass {
+                opportunity(provider, s.level, Trigger::DailyPreparations)
+            } else {
+                direct(provider, s.level)
+            }
+        }
+        Advancement::Spell(s) if let Some(pick) = s.effect.pick() => {
+            spell(pick.trigger, provider, s.level)
+        }
+        Advancement::Spell(s) if s.archetype.is_some() && provider.is_some() => {
+            direct(provider, s.level)
+        }
         Advancement::Spell(s) => OutcomeTiming {
             trigger: Trigger::Unknown,
             earliest_level: s.level,

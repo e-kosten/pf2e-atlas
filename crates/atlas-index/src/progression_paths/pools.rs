@@ -15,6 +15,7 @@ mod decisions;
 mod families;
 mod selectors;
 mod spells;
+pub use spells::AncestryInnateSpells;
 #[cfg(test)]
 mod tests;
 
@@ -53,6 +54,8 @@ pub enum PoolSource {
         part: usize,
         step: usize,
         effect: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        qualification: Option<RecordKey>,
     },
 }
 
@@ -69,6 +72,7 @@ impl PoolSource {
             Selector(&'a str, Option<Selection>),
             Archetype,
             Spell(usize, usize, usize),
+            QualifiedSpell(usize, usize, usize, &'a RecordKey),
         }
         match self {
             Self::Native => Identity::Native,
@@ -85,7 +89,15 @@ impl PoolSource {
                 Identity::Selector(&source.field, slot)
             }
             Self::Archetype => Identity::Archetype,
-            Self::Spell { part, step, effect } => Identity::Spell(*part, *step, *effect),
+            Self::Spell {
+                part,
+                step,
+                effect,
+                qualification,
+            } => match qualification {
+                Some(source) => Identity::QualifiedSpell(*part, *step, *effect, source),
+                None => Identity::Spell(*part, *step, *effect),
+            },
         }
     }
 }
@@ -95,6 +107,8 @@ pub enum PoolQuery<'a> {
     Pool(&'a PoolKey),
     /// All collections offered by a record, independent of its memberships.
     Provider(&'a RecordKey),
+    /// Include memberships, with base spell lists in place of reverse spell offers.
+    Overview(&'a RecordKey),
     Record(&'a RecordKey),
     All,
 }
@@ -115,6 +129,9 @@ pub(super) struct PoolProbe {
 pub struct PoolMembers {
     pub members: BTreeSet<RecordKey>,
     pub offers: Vec<PoolOffer>,
+    /// Probe-only candidates for individual offers that extend a list.
+    /// Excluded from category membership, ordering and totals.
+    off_list: BTreeSet<RecordKey>,
     /// Verified heritage supplying a native ancestry slug.
     pub native_evidence: Option<RecordKey>,
     order: BTreeMap<RecordKey, (Option<u8>, String)>,
@@ -133,18 +150,41 @@ pub struct PoolOffer {
     /// Journal routes are per member (including repeated offered levels).
     pub witnesses: BTreeMap<RecordKey, Vec<IndexedFeatAccess>>,
     pub spell: Option<PoolSpell>,
-    /// The spell must have been separately learned or discovered.
+    /// Members requiring separate access, learning or a specific earlier choice.
     pub conditional_members: BTreeSet<RecordKey>,
+}
+
+/// Display name, base rank, rarity and traits for a spell option.
+pub type SpellFacets = (String, u8, String, BTreeSet<String>);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepertoireGift {
+    pub spell_name: String,
+    pub printed_rank: u8,
+    pub provider: RecordKey,
+    pub title: String,
+    pub branch: Option<ActivationCondition>,
+    pub off_list: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PoolSpell {
+    /// Only printed-rank slices narrower than the whole offer. Compiled
+    /// in the same batch as the ordinary list and shared across levels.
+    pub rank_members: BTreeMap<u8, std::sync::Arc<BTreeSet<RecordKey>>>,
+    pub supplier: Option<(RecordKey, usize, usize, usize)>,
+    pub excluded_packs: Vec<String>,
+    /// Provider-qualified milestone of the pick or of its triggering slot.
+    pub scheduled_level: Option<u8>,
     pub condition: Option<ActivationCondition>,
     pub advancement: Advancement,
     /// Original lasting addition rule when an advanced feat supplies the slot.
     pub via: Option<RecordKey>,
     /// A specific, checked award of a new spell rank.
     pub trigger: Option<SpellAdvancement>,
+    /// Possible off-list or noncommon spells, keyed by the exact member and
+    /// granting class option. Additional branches stay attached to their witness.
+    pub gifts: BTreeMap<RecordKey, Vec<RepertoireGift>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -186,8 +226,21 @@ impl PoolOffer {
 }
 
 impl PoolMembers {
+    // An offer can admit spells from outside its base list. Order those
+    // candidates for a scoped visit without changing list membership.
+    fn order_keys(&self) -> impl Iterator<Item = &RecordKey> {
+        self.members.iter().chain(
+            self.offers
+                .iter()
+                .filter(|o| spells::extends_tradition(o))
+                .flat_map(|o| o.members.difference(&self.members)),
+        )
+    }
     pub fn ordered(&self, keys: &BTreeSet<RecordKey>) -> Vec<RecordKey> {
-        let mut ordered: Vec<_> = keys.intersection(&self.members).collect();
+        let mut ordered: Vec<_> = keys
+            .iter()
+            .filter(|k| self.order.contains_key(*k))
+            .collect();
         ordered.sort_by_key(|k| {
             let (level, name) = &self.order[*k];
             (level.is_none(), *level, name, *k)
@@ -207,7 +260,12 @@ impl PoolCatalog {
                 .from_provider(owner)
                 .map(|(key, _)| key.clone())
                 .collect(),
-            memberships: self.memberships(owner).cloned().collect(),
+            memberships: self
+                .pools
+                .iter()
+                .filter(|(_, pool)| pool.members.contains(owner) || pool.off_list.contains(owner))
+                .map(|(key, _)| key.clone())
+                .collect(),
         }
     }
 
@@ -235,6 +293,8 @@ impl PoolCatalog {
 struct Scope<'a> {
     pools: Option<&'a BTreeSet<PoolKey>>,
     records: Option<&'a BTreeSet<RecordKey>>,
+    gift_target: Option<&'a RecordKey>,
+    spell_provider: Option<&'a RecordKey>,
 }
 impl Scope<'_> {
     fn wants(&self, key: &PoolKey) -> bool {
@@ -308,7 +368,7 @@ impl<'a> Builder<'a> {
         b.facets(false)?;
         b.decisions()?;
         b.selectors()?;
-        if b.scope.has(|k| matches!(k, PoolKey::Spells(_))) {
+        if b.scope.gift_target.is_some() || b.scope.has(|k| matches!(k, PoolKey::Spells(_))) {
             b.spells()?;
         }
         if b.scope.records.is_none() {
@@ -322,7 +382,7 @@ impl<'a> Builder<'a> {
             .result
             .pools
             .values()
-            .flat_map(|p| p.members.iter())
+            .flat_map(PoolMembers::order_keys)
             .collect();
         if keys.is_empty() {
             return Ok(());
@@ -347,9 +407,10 @@ impl<'a> Builder<'a> {
             return Err(IndexError::Invalid("unavailable collection member".into()));
         }
         for pool in self.result.pools.values_mut() {
-            for key in &pool.members {
-                pool.order.insert(key.clone(), order[key].clone());
-            }
+            pool.order = pool
+                .order_keys()
+                .map(|key| (key.clone(), order[key].clone()))
+                .collect();
         }
         Ok(())
     }
@@ -375,6 +436,8 @@ impl SqliteIndexReader {
             &packs,
             Scope {
                 pools: Some(&keys),
+                gift_target: None,
+                spell_provider: None,
                 records: None,
             },
         );
@@ -456,6 +519,8 @@ impl SqliteIndexReader {
             Scope {
                 pools: None,
                 records: Some(records),
+                gift_target: None,
+                spell_provider: None,
             },
         )
     }
@@ -468,10 +533,16 @@ impl SqliteIndexReader {
         let Some(packs) = self.family_pack_policy()? else {
             return Ok(PoolCatalog::default());
         };
+        let gift_target = match query {
+            PoolQuery::Record(key) if key.pack().as_str() == "spells-srd" => Some(key),
+            _ => None,
+        };
         let wanted = match query {
             PoolQuery::All => None,
             PoolQuery::Pool(key) => Some(BTreeSet::from([key.clone()])),
-            PoolQuery::Record(record) | PoolQuery::Provider(record) => {
+            PoolQuery::Record(record)
+            | PoolQuery::Provider(record)
+            | PoolQuery::Overview(record) => {
                 let probe = match catalog.pool_probe.as_ref() {
                     Some(probe) if &probe.owner == record => probe.clone(),
                     _ => self
@@ -479,10 +550,14 @@ impl SqliteIndexReader {
                         .probe_for(record),
                 };
                 let mut wanted = probe.offered;
-                if matches!(query, PoolQuery::Record(_)) {
+                if !matches!(query, PoolQuery::Provider(_)) {
                     wanted.extend(probe.memberships);
                 }
-                if wanted.is_empty() {
+                // Focus spells and rituals normally have no list membership.
+                // Avoid reading the full catalog unless a gift could add one.
+                if wanted.is_empty()
+                    && (gift_target.is_none() || !self.may_have_repertoire_gift(record)?)
+                {
                     return Ok(PoolCatalog::default());
                 }
                 Some(wanted)
@@ -494,6 +569,11 @@ impl SqliteIndexReader {
             &packs,
             Scope {
                 pools: wanted.as_ref(),
+                gift_target,
+                spell_provider: match query {
+                    PoolQuery::Provider(key) | PoolQuery::Overview(key) => Some(key),
+                    _ => None,
+                },
                 records: None,
             },
         )

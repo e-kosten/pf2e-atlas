@@ -141,7 +141,8 @@ fn record_choices<'a>(
         field,
         PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
     );
-    let disambiguate = casting_spell || effect_target;
+    let identity = field == atlas_domain::query::RECORD_KEY;
+    let disambiguate = identity || casting_spell || effect_target;
     if field != "actions" && !disambiguate {
         return Ok(BTreeMap::new());
     }
@@ -157,19 +158,27 @@ fn record_choices<'a>(
                     "classfeatures" | "actionspf2e" | "spells-srd"
                 )
             }
-            CASTING_PREREQUISITE_SPELL => true,
+            atlas_domain::query::RECORD_KEY | CASTING_PREREQUISITE_SPELL => true,
             _ => key.pack().as_str() == "bestiary-ability-glossary-srd",
         })
         .collect();
     if keys.is_empty() {
         return Ok(BTreeMap::new());
     }
+    let collisions = if identity {
+        r.record_title_collisions(&keys)?
+    } else {
+        BTreeMap::new()
+    };
     let mut sources = BTreeMap::new();
     let mut choices: BTreeMap<_, _> = r
         .get_records(GetRecordsRequest { record_keys: &keys })?
         .records
         .into_iter()
         .filter(|record| {
+            if identity {
+                return true;
+            }
             let source_type = match field {
                 CASTING_PREREQUISITE_SPELL => "spell",
                 PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
@@ -191,14 +200,25 @@ fn record_choices<'a>(
                     .is_some_and(|value| value == source_type)
         })
         .filter_map(|record| {
-            let label = record.name.as_value()?.clone();
             let key = record.key.to_string();
+            let label = record
+                .name
+                .as_value()
+                .cloned()
+                .or_else(|| identity.then(|| format!("Untitled record [{key}]")))?;
             if disambiguate {
                 let source = record
                     .publication_title
                     .as_value()
                     .unwrap_or(&record.pack_label);
-                sources.insert(key.clone(), source.clone());
+                let source = match collisions.get(&key) {
+                    Some(true) => format!("{source} · {key}"),
+                    Some(false) if *source != record.pack_label => {
+                        format!("{} · {source}", record.pack_label)
+                    }
+                    _ => source.clone(),
+                };
+                sources.insert(key.clone(), source);
             }
             let navigation = crate::definitions::record_navigation(
                 record.key,
@@ -229,13 +249,15 @@ fn record_choices<'a>(
         }
         let mut labels = BTreeMap::new();
         for (key, choice) in &mut choices {
-            if titles[&choice.label.to_lowercase()] > 1 {
+            // A saved selection can be the only value on its page. Keep its
+            // source visible even when other editions are on different pages.
+            if identity || titles[&choice.label.to_lowercase()] > 1 {
                 choice.label = format!("{} ({})", choice.label, sources[key]);
             }
             *labels.entry(choice.label.to_lowercase()).or_insert(0_u32) += 1;
         }
         for (key, choice) in &mut choices {
-            if labels[&choice.label.to_lowercase()] > 1 {
+            if !identity && labels[&choice.label.to_lowercase()] > 1 {
                 choice.label = format!("{} [{key}]", choice.label);
             }
         }
@@ -245,7 +267,9 @@ fn record_choices<'a>(
                 .entry(key.clone())
                 .or_insert_with(|| FilterChoiceView {
                     value: QueryLiteral::String(key.clone()),
-                    label: if effect_target {
+                    label: if identity {
+                        format!("Record unavailable ({key})")
+                    } else if effect_target {
                         format!("Target unavailable ({key})")
                     } else {
                         format!("Spell unavailable ({key})")

@@ -5,6 +5,7 @@ use atlas_domain::{
     ActivationCondition, Condition, ContributionMember, Contributor, DeferredGrantScope as Scope,
     Effect, GuardTest, Receipt,
 };
+use atlas_record::progression::SpellDependency;
 pub(super) type Receipts = Vec<(Receipt, Option<ActivationCondition>)>;
 pub(super) const PRIOR: &str = "first-cantrip";
 
@@ -223,7 +224,14 @@ pub(super) fn questions(
 }
 
 #[derive(Default)]
-pub(in crate::progression) struct Contributions(Vec<Receipt>);
+pub(in crate::progression) struct Contributions {
+    excluded_receipts: Vec<Receipt>,
+    pub(super) tradition: Option<atlas_domain::SpellTradition>,
+    pub(super) spell_lists: Vec<(SpellDependency, Vec<atlas_domain::SpellTradition>)>,
+    pub(super) mode: Option<(SpellDependency, atlas_domain::CastingMode)>,
+    pub(super) spell_inputs: Vec<(SpellDependency, ProgressionSpellInputView, Option<String>)>,
+    pub(super) eidolon: Option<inputs::eidolon::Binding>,
+}
 impl Contributions {
     pub(super) fn filter(
         &mut self,
@@ -250,18 +258,111 @@ impl Contributions {
                     .is_some_and(|g| evaluate(g, &guard) == Some(false))
             {
                 excluded.insert(receipt.target.clone());
-                self.0.push(receipt);
+                self.excluded_receipts.push(receipt);
             } else {
                 surviving.insert(receipt.target);
             }
         }
         excluded.retain(|key| !surviving.contains(key));
     }
-    pub(in crate::progression) fn permits_receipt(&self, receipt: &Receipt) -> bool {
-        !self.0.contains(receipt)
+    /// A hidden alternative may share its destination with an independent
+    /// grant. Only remove the destination when its last witness disappears.
+    pub(super) fn filter_named(
+        &mut self,
+        grants: Vec<atlas_search::ProgressionAward>,
+        rejected: BTreeMap<RecordKey, Vec<&SpellDependency>>,
+        excluded: &mut BTreeSet<RecordKey>,
+    ) {
+        let mut surviving = BTreeSet::new();
+        for grant in grants {
+            let award = grant.award;
+            let Some(inputs) = rejected.get(&award.receipt.target) else {
+                continue;
+            };
+            if inputs.iter().any(|d| d.governs(&award)) {
+                self.excluded_receipts.push(award.receipt);
+            } else {
+                surviving.insert(award.receipt.target);
+            }
+        }
+        excluded.extend(rejected.into_keys().filter(|k| !surviving.contains(k)));
     }
+    pub(in crate::progression) fn permits_receipt(&self, receipt: &Receipt) -> bool {
+        !self.excluded_receipts.contains(receipt)
+    }
+    pub(in crate::progression) fn include_spell_input(&self, records: &mut BTreeSet<RecordKey>) {
+        for (_, input, _) in &self.spell_inputs {
+            match input {
+                ProgressionSpellInputView::PreparationSource { source, .. } => {
+                    records.insert(source.clone());
+                }
+                ProgressionSpellInputView::OtherTradition { spell, .. } => {
+                    records.insert(spell.clone());
+                }
+                ProgressionSpellInputView::AncestryInnate { spell, source, .. } => {
+                    records.extend([spell.clone(), source.clone()]);
+                }
+            }
+        }
+    }
+    pub(in crate::progression) fn spell_input(
+        &self,
+        effect: &Effect,
+    ) -> Option<(ProgressionSpellInputView, Option<String>)> {
+        let Effect::Advancement(stage) = effect else {
+            return None;
+        };
+        let atlas_domain::Advancement::Spell(spell) = stage.as_ref() else {
+            return None;
+        };
+        let mut applicable = self
+            .spell_inputs
+            .iter()
+            .filter(|(source, _, _)| source.applies_to(spell));
+        let (_, input, note) = applicable.next()?;
+        applicable
+            .next()
+            .is_none()
+            .then(|| (input.clone(), note.clone()))
+    }
+
     pub(in crate::progression) fn permits(&self, effect: &Effect) -> bool {
-        !matches!(effect,Effect::Receive(receipt) if self.0.contains(receipt.as_ref()))
+        match effect {
+            Effect::Receive(receipt) => self.permits_receipt(receipt),
+            Effect::Proficiency(entry) => match (&entry.decision, self.tradition) {
+                (
+                    Some(atlas_domain::ProficiencyDecision::OptionLabel {
+                        tradition: Some(tradition),
+                        ..
+                    }),
+                    Some(chosen),
+                ) => chosen.as_str() == tradition,
+                _ => true,
+            },
+            Effect::Advancement(change)
+                if self
+                    .eidolon
+                    .as_ref()
+                    .is_some_and(|choice| !choice.permits(change)) =>
+            {
+                false
+            }
+            Effect::Advancement(change) => match change.as_ref() {
+                atlas_domain::Advancement::Spell(spell) => {
+                    self.tradition
+                        .zip(spell.tradition)
+                        .is_none_or(|(a, b)| a == b)
+                        && self.spell_lists.iter().all(|(source, lists)| {
+                            !source.applies_to(spell)
+                                || spell.tradition.is_none_or(|t| lists.contains(&t))
+                        })
+                        && self.mode.as_ref().is_none_or(|(source, mode)| {
+                            !source.applies_to(spell) || spell.mode.is_none_or(|m| *mode == m)
+                        })
+                }
+                _ => true,
+            },
+        }
     }
 }
 

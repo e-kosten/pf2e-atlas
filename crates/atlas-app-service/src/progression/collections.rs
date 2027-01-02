@@ -3,8 +3,10 @@
 mod catalog;
 mod levels;
 mod offers;
+mod ranks;
 pub(crate) mod slots;
 pub(super) use offers::{RecordOffers, member_origin};
+pub(crate) mod spell_paths;
 pub(in crate::progression) mod spells;
 #[cfg(test)]
 pub(super) mod tests;
@@ -69,7 +71,12 @@ pub(super) fn key(text: &str) -> AppServiceResult<Option<PoolKey>> {
 /// Sources may be narrowed to the traced member, but the list remains browsable.
 #[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Route {
+pub(super) struct Route {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    spells: spells::Filters,
+    /// Rank browse is part of the checked source, separate from editable filters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    graph_rank: Option<u8>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     positive: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -79,7 +86,7 @@ struct Route {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     maximum: Option<u8>,
     #[serde(default, skip_serializing_if = "Inputs::empty")]
-    inputs: Inputs,
+    pub(super) inputs: Inputs,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source: Option<(RecordKey, String)>,
     /// A witness for the effective domain, without a selected provider.
@@ -141,7 +148,7 @@ fn visit_link(
     let mut link = ProgressionLinkView {
         proposition: None,
         step: offer
-            .map(|o| super::steps::collection(key, o, &route.inputs, domain, levels::maximum(o)))
+            .map(|o| super::steps::collection(key, o, route, domain, levels::maximum(o)))
             .transpose()?,
         offer_maximum: offer
             .filter(|_| levels::supported(key))
@@ -154,6 +161,31 @@ fn visit_link(
         option_count: (counted && count > 0).then_some(count),
         qualifications,
     };
+    if let Some(spell) = offer.and_then(|o| o.spell.as_ref())
+        && spell.is_selection()
+    {
+        if route.member.is_some()
+            && let Some(view) = link.step.as_mut().and_then(|s| s.spell.as_mut())
+        {
+            view.offer_scope = Route {
+                member: None,
+                ..route.clone()
+            }
+            .scope(key)?;
+        }
+        link.title = spell.scheduled_level.map_or_else(
+            || "Browse options".to_owned(),
+            |level| format!("Level {level} · Browse options"),
+        );
+        if let Some(clause) = link
+            .step
+            .as_ref()
+            .and_then(|s| s.spell.as_ref())
+            .and_then(|s| s.access_qualification.as_ref())
+        {
+            link.qualifications.push(clause.clone());
+        }
+    }
     if let Some(slot) = offer.filter(|o| o.separate_slot) {
         levels::label_slot(&mut link, slot);
     }
@@ -316,7 +348,11 @@ impl<'a> Visit<'a> {
             choice,
             return_choice,
         };
+        if let Some(rank) = visit.route.graph_rank {
+            visit.bind_rank(rank)?;
+        }
         visit.filter(maximum, exact)?;
+        visit.spell_filters(reader, None)?;
         if visit.route.general_only {
             if !matches!(key, PoolKey::General) || !visit.can_filter_options() {
                 return Err(invalid());
@@ -361,7 +397,7 @@ impl<'a> Visit<'a> {
                 .active
                 .or(self.group)
                 .is_some_and(|o| o.spell.as_ref().is_some_and(|s| s.is_selection()));
-        (!descriptive && n > 0).then_some(n)
+        (!descriptive && (n > 0 || !self.route.spells.is_empty())).then_some(n)
     }
     fn source(
         &self,
@@ -398,6 +434,13 @@ impl<'a> Visit<'a> {
                 )?;
             }
             link.visit_scope = self.address().scope(self.key)?;
+            if !self.route.spells.is_empty() {
+                link.option_count = Some(self.members().len());
+                link.qualifications.push(spells::filter_note(
+                    self.members().len(),
+                    self.domain().len(),
+                ));
+            }
             return Ok(link);
         }
         if offers::owner(offer) == offers::Owner::Selector {
@@ -451,14 +494,7 @@ impl<'a> Visit<'a> {
             link.witness = choices::membership_witness(decision, member)?;
             return Ok(link);
         }
-        let route = Route {
-            member: self.route.member.clone(),
-            ..if offers::owner(offer) == offers::Owner::Capability {
-                Route::default()
-            } else {
-                Route::offer(offer)?
-            }
-        };
+        let route = self.source_route(offer)?;
         visit_link(
             reader,
             self.key,
@@ -468,6 +504,19 @@ impl<'a> Visit<'a> {
             &offer.members,
             spells::source_notes(offer, self.route.member.as_ref()),
         )
+    }
+    fn source_route(&self, offer: &PoolOffer) -> AppServiceResult<Route> {
+        if self.active.is_some_and(|a| std::ptr::eq(a, offer)) {
+            return Ok(self.address());
+        }
+        Ok(Route {
+            member: self.route.member.clone(),
+            ..if offers::owner(offer) == offers::Owner::Capability {
+                Route::default()
+            } else {
+                Route::offer(offer)?
+            }
+        })
     }
     fn address(&self) -> Route {
         Route {
@@ -482,6 +531,9 @@ impl<'a> Visit<'a> {
         offset: usize,
         active_only: bool,
     ) -> AppServiceResult<ProgressionChoiceSourcesView> {
+        if let Some(rank) = self.route.graph_rank {
+            return self.rank_sources(reader, rank, offset, active_only);
+        }
         let entries = self
             .collection
             .offers
@@ -498,8 +550,14 @@ impl<'a> Visit<'a> {
         let slice = entries.iter().skip(offset).take(LIST_PAGE_SIZE);
         let summaries = record_summaries(reader, slice.clone().map(|o| &o.provider))?;
         for offer in slice {
-            let provider =
+            let mut provider =
                 graph::record_node(reader, summaries.get(&offer.provider).ok_or_else(invalid)?);
+            if self
+                .active
+                .is_some_and(|active| std::ptr::eq(active, *offer))
+            {
+                provider.visit_scope = self.route.inputs.spell_scope(reader, offer)?;
+            }
             let choice = self.source(reader, offer)?;
             let through = self.through(reader, offer)?;
             let member = if through.is_some() {
@@ -545,9 +603,18 @@ impl<'a> Visit<'a> {
         offset: usize,
         counts: bool,
     ) -> AppServiceResult<ProgressionAccessPageView> {
+        self.ordered_options(reader, self.ordered(), offset, counts)
+    }
+
+    fn ordered_options(
+        &self,
+        reader: &ChoiceProjection<'_>,
+        ordered: Vec<RecordKey>,
+        offset: usize,
+        counts: bool,
+    ) -> AppServiceResult<ProgressionAccessPageView> {
         let immediate = self.active.and_then(offers::immediate_pick);
-        let keys = self
-            .ordered()
+        let keys = ordered
             .into_iter()
             .skip(offset)
             .take(LIST_PAGE_SIZE)
@@ -608,7 +675,7 @@ impl<'a> Visit<'a> {
                     ));
                 }
                 if offer.spell.is_some() && offer.conditional_members.contains(key) {
-                    qualifications.push(spells::LEARNED.into());
+                    qualifications.push(spells::restriction(offer, key));
                 }
             }
             if immediate.is_some() && level == Some(1) {
@@ -635,6 +702,7 @@ impl<'a> Visit<'a> {
         }
         let end = offset + entries.len();
         let mut options = ProgressionAccessPageView {
+            shared_spell_notes: None,
             instructions: if offset == 0 && self.active.is_some_and(|o| o.separate_slot) {
                 shared_notes
             } else {
@@ -684,7 +752,45 @@ pub(super) fn read(
     let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
     let visit = Visit::bind(reader, &key, &pools, request.visit_scope.as_deref())?;
     Ok(match request.read {
-        ProgressionSubjectRead::ChoiceOverview {} => {
+        ProgressionSubjectRead::SpellPaths { offset, list_order }
+            if choices::valid_offset(offset) =>
+        {
+            let display = if list_order {
+                spell_paths::Display::List
+            } else {
+                spell_paths::Display::Graph
+            };
+            spell_paths::paths(reader, visit, offset, display)?
+        }
+        ProgressionSubjectRead::ChoiceOverview { paths_only: true }
+            if matches!(key, PoolKey::Spells(_)) =>
+        {
+            let active = visit.chosen_source(reader)?.ok_or_else(invalid)?;
+            let mut node = graph::capability_node(
+                &request.key,
+                &atlas_domain::Capability::SpellList {
+                    tradition: catalog::spell_tradition(&request.key).ok_or_else(invalid)?,
+                },
+            );
+            node.visit_scope.clone_from(&request.visit_scope);
+            node.spell_search = None;
+            // Limit the downstream spells, but retain the distinct upstream
+            // offers that Graph uses to compare providers of this collection.
+            let sources = visit.sources(reader, 0, false)?;
+            let Result::SpellPaths { options, total, .. } =
+                spell_paths::paths(reader, visit, 0, spell_paths::Display::Count)?
+            else {
+                return Err(invalid());
+            };
+            node.option_count = Some(total);
+            Result::ChoiceOverview {
+                node: Box::new(node),
+                active: Some(active),
+                sources,
+                options: Some(options),
+            }
+        }
+        ProgressionSubjectRead::ChoiceOverview { .. } => {
             let active = visit.chosen_source(reader)?;
             let mut qualifications = vec![];
             if let Some(member) = &visit.route.member {
@@ -695,6 +801,9 @@ pub(super) fn read(
                 ));
             }
             let n = visit.members().len();
+            if visit.search().is_some() {
+                qualifications.push(visit.spell_summary());
+            }
             if n == 0 {
                 qualifications.push(if visit.collection.members.is_empty() {
                     "This collection has no options in this reference.".into()
@@ -702,6 +811,8 @@ pub(super) fn read(
                     "No feats lead to options with these filters.".into()
                 } else if visit.route.general_only {
                     "No General feats match these filters.".into()
+                } else if !visit.route.spells.is_empty() {
+                    "No spells match these filters.".into()
                 } else if visit.filtered.is_some() {
                     "No options match this level.".into()
                 } else {
@@ -720,7 +831,7 @@ pub(super) fn read(
                     fact: None,
                     facts: vec![],
                     qualifications,
-                    spell_search: None,
+                    spell_search: visit.search(),
                     option_count: visit.count(),
                 }),
                 active,
@@ -783,11 +894,16 @@ pub(super) fn describe(
                         route.member = None;
                         route.scope(&key)?
                     } else {
-                        visit.edit_level(change)?
+                        if matches!(key, PoolKey::Spells(_)) {
+                            visit.edit_spell(change)?
+                        } else {
+                            visit.edit_level(change)?
+                        }
                     };
                 visit = Visit::bind(reader, &key, &pools, ctx.visit_scope.as_deref())?;
             }
             visit.describe_level(reader, ctx)?;
+            visit.spell_filters(reader, Some(ctx))?;
             if visit.can_filter_options() {
                 slots::filter_controls(
                     &mut ctx.controls,
@@ -796,8 +912,30 @@ pub(super) fn describe(
                     visit.route.positive,
                 );
             }
-            ctx.collection = true;
+            ctx.collection = !matches!(key, PoolKey::Spells(_))
+                || visit
+                    .active
+                    .is_some_and(|o| o.spell.as_ref().is_some_and(|s| s.is_selection()));
             ctx.option_count = visit.count();
+            if matches!(key, PoolKey::Spells(_))
+                && let Some(anchor) = &mut ctx.anchor
+                && let Some(offer) = visit.active.filter(|o| o.spell.is_some())
+            {
+                // The card names the destination, not the action that opened it.
+                // The step keeps the full source budget and structural domain.
+                if visit.route.graph_rank.is_some() {
+                    let source = visit.chosen_source(reader)?.ok_or_else(invalid)?.choice;
+                    anchor.step = source.step;
+                    anchor.qualifications = source.qualifications;
+                } else {
+                    anchor.qualifications.splice(
+                        0..0,
+                        spells::source_notes(offer, visit.route.member.as_ref()),
+                    );
+                }
+                anchor.title = catalog::title(reader, &key)?;
+                anchor.option_count = ctx.option_count;
+            }
             if let PoolKey::Class(owner) = &key
                 && visit.active.is_none()
                 && visit.group.is_none()
@@ -841,7 +979,7 @@ pub(super) fn describe(
                 sources.title = "View all sources".into();
                 ctx.exits.push(sources);
             }
-            if visit.has_other_restrictions() {
+            if visit.has_other_restrictions() && !matches!(key, PoolKey::Spells(_)) {
                 let mut all = visit_link(
                     reader,
                     &key,
@@ -851,11 +989,7 @@ pub(super) fn describe(
                     &visit.collection.members,
                     vec![],
                 )?;
-                all.title = if matches!(key, PoolKey::Spells(_)) {
-                    "View full spell list in Progression".into()
-                } else {
-                    format!("Browse all {}", all.title)
-                };
+                all.title = format!("Browse all {}", all.title);
                 ctx.exits.push(all);
             }
         }
@@ -904,7 +1038,18 @@ pub(super) fn spell_subject(
             ..
         } => {
             node.visit_scope.clone_from(&request.visit_scope);
-            node.option_count = visit.count();
+            if visit
+                .active
+                .is_some_and(|o| o.spell.as_ref().is_some_and(|s| s.is_selection()))
+            {
+                node.spell_search = None;
+                node.label = visit
+                    .chosen_source(reader)?
+                    .ok_or_else(invalid)?
+                    .provider
+                    .label;
+                node.option_count = None;
+            }
             **incoming = Default::default();
             **outgoing = Default::default();
         }

@@ -6,7 +6,7 @@ use crate::{
         ProficiencyLink, access,
         outcomes::{
             CATALOG,
-            admission::{Psychic, SpellRule, Spells},
+            admission::{SpellRule, Spells},
         },
     },
     source_content::ContentReferenceTarget,
@@ -32,9 +32,14 @@ pub(in crate::progression) struct SpellTarget {
     focus: bool,
     cantrip: bool,
     psychic: bool,
+    hex: bool,
+    common_familiar_target: bool,
 }
 
 impl SpellTarget {
+    pub(in crate::progression) fn printed_rank(&self) -> u8 {
+        if self.cantrip { 0 } else { self.rank }
+    }
     pub(in crate::progression) fn read(record: &SourceBackedRecord) -> Option<Self> {
         if record.key().pack().as_str() != "spells-srd" {
             return None;
@@ -65,7 +70,16 @@ impl SpellTarget {
             },
             focus: item.spell_focus().value()?,
             cantrip: item.spell_cantrip().value()?,
+            hex: item.traits().value()?.iter().any(|t| t == "hex"),
             psychic: item.traits().value()?.iter().any(|t| t == "psychic"),
+            common_familiar_target: matches!(
+                item.rarity().value(),
+                Some(atlas_foundry_model::generated::ItemTraitsItemTraitRarity::Common)
+            ) && item.spell_target().value().is_some_and(|target| {
+                target
+                    .split(|c: char| !c.is_alphabetic())
+                    .any(|s| s.eq_ignore_ascii_case("familiar"))
+            }),
             slug: match &system.slug {
                 SourcePresence::Value(slug) => slug.clone(),
                 SourcePresence::Missing | SourcePresence::Null => {
@@ -77,19 +91,94 @@ impl SpellTarget {
     }
 
     pub(in crate::progression) fn permits(&self, benefit: SpellBenefit) -> bool {
+        use atlas_domain::{
+            FocusSpell as F, InnateUses as I, ListAccess, SpellBenefit as B, SpellRank as Rank,
+        };
         if self.ritual {
-            return benefit == SpellBenefit::Ritual;
+            return benefit == B::Ritual
+                || matches!(benefit,B::RitualChoice{rank,..} if rank==self.rank);
         }
+        let printed = if self.cantrip {
+            Rank::Cantrip
+        } else {
+            Rank::Exact { rank: self.rank }
+        };
         match benefit {
-            SpellBenefit::Ritual => false,
-            SpellBenefit::Devotion { .. } => self.focus && !self.cantrip && self.rank == 1,
-            SpellBenefit::ArcaneInnateAtWill { rank, .. } => {
-                !self.focus && self.cantrip && self.rank == rank
+            B::FontPreparation { font } => {
+                !self.focus && !self.cantrip && self.rank == 1 && self.slug == font.as_str()
             }
-            // List and repertoire ranks can differ from the base spell rank.
-            SpellBenefit::ClericList { .. } | SpellBenefit::Repertoire { .. } => {
-                !self.focus && !self.cantrip
+            B::SacrificePreparation {
+                minimum_prepared_rank,
+                ..
+            } => !self.focus && !self.cantrip && self.rank <= minimum_prepared_rank,
+            B::Focus { role, rank, .. } => {
+                rank == printed
+                    && (role != F::Hex || self.hex)
+                    && (self.focus
+                        || self.cantrip
+                            && matches!(role, F::ProtectedCantrip | F::Hex | F::Grave | F::Link))
             }
+            B::Innate {
+                listed_rank,
+                cast_rank,
+                uses,
+                ..
+            } => {
+                listed_rank == printed
+                    && match uses {
+                        I::ConvertedFocus => self.focus && !self.cantrip,
+                        I::ConvertedFocusCantrip => self.focus && self.cantrip,
+                        I::PetSpell { hourly: true } => {
+                            !self.cantrip && self.focus && self.slug == "phase-familiar"
+                        }
+                        I::PetSpell { hourly: false } => {
+                            !self.cantrip
+                                && !self.focus
+                                && self.common_familiar_target
+                                && self.rank <= 2
+                        }
+                        _ => {
+                            !self.focus
+                                && match cast_rank {
+                                    Rank::Arcana { base, .. } => self.cantrip && self.rank == base,
+                                    _ => true,
+                                }
+                        }
+                    }
+            }
+            B::SpellList {
+                listed_rank,
+                access,
+                ..
+            } => listed_rank == printed && self.focus == (access == ListAccess::FocusAccess),
+            B::Study {
+                learned_rank: rank, ..
+            }
+            | B::Curriculum { rank, .. }
+            | B::Cast {
+                listed_rank: rank, ..
+            }
+            | B::Prepare {
+                listed_rank: rank, ..
+            }
+            | B::HeightenGrant {
+                listed_rank: rank, ..
+            }
+            | B::SignatureIfKnown {
+                listed_rank: rank, ..
+            }
+            | B::FreeLearning {
+                listed_rank: rank, ..
+            }
+            | B::Substitute {
+                listed_rank: rank, ..
+            }
+            | B::RepertoireEntry {
+                listed_rank: rank, ..
+            } => !self.focus && rank == printed,
+            B::Ritual | B::RitualChoice { .. } => false,
+            B::Devotion { .. } => self.focus && !self.cantrip && self.rank == 1,
+            B::ClericList { .. } | B::Repertoire { .. } => !self.focus && !self.cantrip,
             SpellBenefit::PsiCantrip { role } => {
                 use PsiCantripRole::*;
                 let rank = match role {
@@ -107,6 +196,10 @@ impl SpellTarget {
 pub(in crate::progression) struct SpellProof {
     pub owner: RecordKey,
     target: RecordKey,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    psychic: Option<SpellBenefit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prior_slug: Option<String>,
 }
 
 pub(in crate::progression) fn reviewed(record: &SourceBackedRecord) -> Option<&'static Spells> {
@@ -130,7 +223,7 @@ pub(in crate::progression) fn spell_award(
     owner: &RecordKey,
     target: &RecordKey,
     benefit: SpellBenefit,
-    level: u8,
+    level: Option<u8>,
 ) -> Award {
     let psychic = matches!(
         benefit,
@@ -144,24 +237,26 @@ pub(in crate::progression) fn spell_award(
             occurrence: None,
             lane: ReceiptLane::Fixed,
             role: ReceiptRole::Automatic,
-            spell: Some(benefit),
+            spell: Some(benefit.clone()),
             contributor: None,
             declaration: None,
             substitution: None,
         },
         timing: OutcomeTiming {
-            trigger: if psychic && level > 1 {
+            trigger: if psychic && level > Some(1) {
                 OutcomeTrigger::Level
             } else {
                 OutcomeTrigger::Acquisition
             },
-            earliest_level: Some(level),
+            earliest_level: level,
         },
         condition: psychic.then(psychic_class),
         proof: ReceiptEvidence {
             spell: Some(SpellProof {
                 owner: owner.clone(),
                 target: target.clone(),
+                psychic: psychic.then_some(benefit),
+                prior_slug: None,
             }),
             ..Default::default()
         },
@@ -173,13 +268,15 @@ fn benefit(review: &Spells, target: &RecordKey) -> Option<SpellBenefit> {
         SpellRule::Devotion | SpellRule::DevotionChoice => SpellBenefit::Devotion {
             requires_font: review.requires_font.get(target).copied(),
         },
-        SpellRule::ArcaneSense => SpellBenefit::ArcaneInnateAtWill {
-            rank: 1,
-            master_arcana: 3,
-            legendary_arcana: 4,
-        },
         SpellRule::LearnRitual => SpellBenefit::Ritual,
-        SpellRule::PsychicExpansion => return None,
+    })
+}
+
+fn restriction(review: &Spells) -> Option<ActivationCondition> {
+    review.restriction.as_ref().map(|text| {
+        ActivationCondition::Test(GuardTest::Capability {
+            test: atlas_domain::CapabilityGuard::Restriction { text: text.clone() },
+        })
     })
 }
 
@@ -204,12 +301,13 @@ pub(super) fn written(
         else {
             return;
         };
-        if !admitted(target, benefit) {
+        if !admitted(target, benefit.clone()) {
             return;
         }
-        let mut award = spell_award(record.key(), target, benefit, review.level);
+        let mut award = spell_award(record.key(), target, benefit, Some(review.level));
         award.receipt.occurrence.clone_from(&link.occurrence);
-        if review.kind == SpellRule::LearnRitual {
+        award.condition = restriction(review);
+        if let Some(index) = review.ritual_rule {
             // A literal and the checked clause teach one ritual. Preserve
             // the actual GrantItem, and both witnesses, on that occurrence.
             let mut literals = awards.iter_mut().filter(|a| a.receipt.target == *target);
@@ -217,21 +315,34 @@ pub(super) fn written(
                 return;
             };
             if literals.next().is_some()
-                || existing.receipt.field != "/system/rules/1/uuid"
-                || existing.receipt.role != ReceiptRole::Automatic
+                || existing.receipt.field != format!("/system/rules/{index}/uuid")
+                || existing.timing != award.timing
                 || existing.condition.is_some()
+                || !existing
+                    .receipt
+                    .declaration
+                    .as_ref()
+                    .is_some_and(|d| d.choices.is_empty())
                 || !existing
                     .proof
                     .declaration
                     .as_ref()
-                    .is_some_and(|p| p.verified)
+                    .is_some_and(|p| p.verified && p.rule_index == Some(index))
             {
                 return;
             }
-            existing.receipt.spell = Some(benefit);
+            existing.receipt.role = ReceiptRole::Automatic;
+            existing.receipt.lane = ReceiptLane::Fixed;
+            existing.receipt.spell = award.receipt.spell;
+            existing.condition = award.condition;
             existing.receipt.occurrence = award.receipt.occurrence;
             existing.proof.supporting.push(award.receipt.field);
             existing.proof.spell = award.proof.spell;
+            return;
+        }
+        if review.kind == SpellRule::LearnRitual
+            && awards.iter().any(|a| a.receipt.target == *target)
+        {
             return;
         }
         if review.kind == SpellRule::DevotionChoice {
@@ -277,11 +388,13 @@ impl DeityLists {
                 continue;
             };
             let benefit = SpellBenefit::ClericList { rank: *rank };
-            if !spells.get(&key).is_some_and(|spell| spell.permits(benefit)) {
+            if !spells
+                .get(&key)
+                .is_some_and(|spell| spell.permits(benefit.clone()))
+            {
                 continue;
             }
-            let mut entry = spell_award(owner, &key, benefit, 1);
-            entry.timing.earliest_level = None;
+            let mut entry = spell_award(owner, &key, benefit, None);
             entry.receipt.field = format!("/system/spells/{rank}");
             entry.receipt.role = ReceiptRole::Offer;
             entry.receipt.lane = ReceiptLane::Declared;
@@ -291,15 +404,99 @@ impl DeityLists {
 }
 
 impl SpellProof {
+    pub(in crate::progression) fn contributed(
+        mind: &RecordKey,
+        target: &RecordKey,
+        benefit: SpellBenefit,
+        slug: String,
+    ) -> Self {
+        Self {
+            owner: mind.clone(),
+            target: target.clone(),
+            psychic: Some(benefit),
+            prior_slug: Some(slug),
+        }
+    }
+    pub(in crate::progression) fn member_slug(
+        &self,
+        mind: &RecordKey,
+        target: &RecordKey,
+        benefit: SpellBenefit,
+    ) -> Option<&str> {
+        if self.owner != *mind
+            || self.target != *target
+            || self.psychic != Some(benefit)
+            || mind.pack().as_str() != "classfeatures"
+            || target.pack().as_str() != "spells-srd"
+        {
+            return None;
+        }
+        self.prior_slug.as_deref().filter(|slug| !slug.is_empty())
+    }
+
     /// Address, chooser and permission have to agree independently of the
     /// declaration proof. Deep index replay also checks the source and UUID.
     pub(super) fn valid(&self, r: &Receipt, grant: &Grant, step: &Step) -> bool {
         if self.target != r.target
+            || self.prior_slug.is_some()
+            || self.psychic.as_ref()
+                != r.spell.as_ref().filter(|s| {
+                    matches!(
+                        s,
+                        SpellBenefit::PsiCantrip { .. } | SpellBenefit::Repertoire { .. }
+                    )
+                })
             || r.target.pack().as_str() != "spells-srd"
             || r.contributor.is_some()
             || r.substitution.is_some()
         {
             return false;
+        }
+        if let Some(SpellBenefit::SacrificePreparation {
+            action,
+            minimum_remaining_slot,
+            minimum_prepared_rank,
+        }) = &r.spell
+        {
+            return action != &self.owner
+                && action.pack().as_str() == "feats-srd"
+                && (1..=10).contains(minimum_remaining_slot)
+                && (1..=10).contains(minimum_prepared_rank)
+                && step.timing.trigger == OutcomeTrigger::Event
+                && step.condition.is_some()
+                && grant.choice.is_none()
+                && step.slot.is_none()
+                && step.option.is_none()
+                && r.field == access::description()
+                && r.field == grant.key
+                && r.role == ReceiptRole::Automatic
+                && r.lane == ReceiptLane::Fixed;
+        }
+        if matches!(
+            r.spell,
+            Some(
+                SpellBenefit::RitualChoice { .. }
+                    | SpellBenefit::Study { .. }
+                    | SpellBenefit::SpellList { .. }
+                    | SpellBenefit::RepertoireEntry { .. }
+                    | SpellBenefit::Cast { .. }
+                    | SpellBenefit::Prepare { .. }
+                    | SpellBenefit::HeightenGrant { .. }
+                    | SpellBenefit::FreeLearning { .. }
+                    | SpellBenefit::SignatureIfKnown { .. }
+                    | SpellBenefit::Substitute { .. }
+                    | SpellBenefit::Focus { .. }
+                    | SpellBenefit::Innate { .. }
+                    | SpellBenefit::Curriculum { .. }
+                    | SpellBenefit::FontPreparation { .. }
+            )
+        ) {
+            return crate::progression::spell_advancement::sources::valid(
+                &self.owner,
+                r,
+                grant,
+                step,
+            );
         }
         let expected_trigger = match r.spell {
             Some(SpellBenefit::PsiCantrip { .. } | SpellBenefit::Repertoire { .. })
@@ -325,29 +522,22 @@ impl SpellProof {
                 && step.timing.earliest_level.is_none()
                 && unpicked;
         }
-        let Some(entry) = CATALOG.as_ref().ok().and_then(|c| c.get(&self.owner)) else {
-            return false;
-        };
-        if let Some(Psychic::Mind { roster, .. }) = &entry.psychic {
-            let (target, level) = match r.spell {
-                Some(SpellBenefit::PsiCantrip {
-                    role: PsiCantripRole::Standard,
-                }) => (roster.standard.iter().find(|s| s.target == r.target), 1),
-                Some(SpellBenefit::PsiCantrip {
-                    role: PsiCantripRole::Surface,
-                }) => (Some(&roster.surface), 1),
-                Some(SpellBenefit::PsiCantrip {
+        if let Some(benefit) = &self.psychic {
+            let level = match benefit {
+                SpellBenefit::PsiCantrip {
+                    role: PsiCantripRole::Standard | PsiCantripRole::Surface,
+                } => 1,
+                SpellBenefit::PsiCantrip {
                     role: PsiCantripRole::Deeper,
-                }) => (Some(&roster.deeper), 6),
-                Some(SpellBenefit::PsiCantrip {
+                } => 6,
+                SpellBenefit::PsiCantrip {
                     role: PsiCantripRole::Deepest,
-                }) => (Some(&roster.deepest), 10),
-                Some(SpellBenefit::Repertoire { rank: rank @ 1..=9 }) => {
-                    (roster.repertoire.get(usize::from(rank - 1)), rank * 2 - 1)
-                }
+                } => 10,
+                SpellBenefit::Repertoire { rank: rank @ 1..=9 } => rank * 2 - 1,
                 _ => return false,
             };
-            return target.is_some_and(|s| s.target == r.target)
+            return self.owner.pack().as_str() == "classfeatures"
+                && r.occurrence.is_none()
                 && unpicked
                 && step.timing.earliest_level == Some(level)
                 && step.condition == Some(psychic_class())
@@ -356,6 +546,9 @@ impl SpellProof {
                 && r.field == access::description()
                 && r.declaration.is_none();
         }
+        let Some(entry) = CATALOG.as_ref().ok().and_then(|c| c.get(&self.owner)) else {
+            return false;
+        };
         let Some(review) = &entry.spells else {
             return false;
         };
@@ -365,13 +558,13 @@ impl SpellProof {
         if r.spell != benefit(review, &r.target)
             || r.occurrence.is_none()
             || step.timing.earliest_level != Some(review.level)
-            || step.condition.is_some()
+            || step.condition != restriction(review)
         {
             return false;
         }
-        if review.kind == SpellRule::LearnRitual {
+        if let Some(index) = review.ritual_rule {
             return r.declaration.is_some()
-                && r.field == "/system/rules/1/uuid"
+                && r.field == format!("/system/rules/{index}/uuid")
                 && r.lane == ReceiptLane::Fixed
                 && r.role == ReceiptRole::Automatic
                 && unpicked;

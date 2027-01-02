@@ -105,6 +105,12 @@ fn checked_search_name(text: &str) -> Result<&str, SearchError> {
 }
 
 impl AtlasRetrievalService {
+    pub fn record_title_collisions(
+        &self,
+        keys: &[RecordKey],
+    ) -> Result<std::collections::BTreeMap<String, bool>, SearchError> {
+        Ok(self.index.record_title_collisions(keys)?)
+    }
     pub fn get_records(
         &self,
         request: GetRecordsRequest<'_>,

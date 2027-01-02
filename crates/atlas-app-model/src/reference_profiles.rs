@@ -111,11 +111,38 @@ pub struct ClassAdvancementView {
     pub unavailable_schedules: Vec<ClassUnavailableScheduleView>,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CastingTrack {
+    Primary,
+    Apparition,
+}
+
+/// Display changes refer to the matching cells, never to extra grants.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CastingLevelView {
+    pub level: u8,
+    pub cantrip_change: i16,
+    pub slot_changes: Vec<i16>,
+}
+
+/// Aligned with one journal table. Ranks exclude its level and cantrip columns.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CastingTrackView {
+    pub track: CastingTrack,
+    pub ranks: Vec<u8>,
+    pub levels: Vec<CastingLevelView>,
+}
+
 /// Daily totals from the class journal, shared by class and feature visits.
 /// They are not additive grants and have no drawable destinations.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClassCastingView {
+    pub tracks: Vec<CastingTrackView>,
     pub feature: crate::RecordTitleLinkView,
     pub source: RecordNavigationView,
     pub tables: Vec<crate::ProgressionGrantTableView>,
@@ -125,8 +152,23 @@ pub struct ClassCastingView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClassCastingNoteView {
+    /// First level whose daily totals use this note.
+    pub from_level: u8,
+    /// A named exception attached to a particular milestone, independent of ordinary picks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub addition: Option<CastingAdditionView>,
     pub text: String,
     pub rule: crate::RecordTitleLinkView,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CastingAdditionView {
+    pub level: u8,
+    pub count: u8,
+    pub rank: u8,
+    pub track: CastingTrack,
 }
 
 impl ClassAdvancementView {

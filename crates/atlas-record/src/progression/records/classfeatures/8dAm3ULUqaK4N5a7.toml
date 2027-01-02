@@ -5,22 +5,13 @@ owner = "classfeatures:8dAm3ULUqaK4N5a7"
 kind = "mind"
 description = "83b4c1dffcdd2db8e01aa8f104b2ad7bfc987a120a35508989efd47de5d3975a"
 
-[psychic.roster]
+# Pin the resolved identities of the printed name references.
+[psychic.identities]
+granted = "430b2b9858a1ef4dd7e4bec367cd43547ce9511655219bfab33bb3b241048c7b"
 standard = [
-    { name = "Figment", target = "spells-srd:0zU8CPejjQFnhZFI" },
-    { name = "Shield", target = "spells-srd:TVKNbcgTee19PXZR" },
+    "43b2127e0b23510fd1e828b78b0a0e2b2bb74430b365439a67dad9db05e747c6",
+    "c1e840e00d20840ea6f3220e2e3f91e71c78377de65f0ead61a443008edf78c6",
 ]
-surface = { name = "Imaginary Weapon", target = "spells-srd:sUr5KCpeE6AXfvPp" }
-deeper = { name = "Astral Rain", target = "spells-srd:nUSi2B7RhIKjaiXQ" }
-deepest = { name = "Hologram Cage", target = "spells-srd:wykbu2KW9tMBRySr" }
-repertoire = [
-    { name = "Dizzying Colors", target = "spells-srd:UKsIOWmMx4hSpafl" },
-    { name = "Invisibility", target = "spells-srd:XXqE1eY3w3z6xJCB" },
-    { name = "Sea of Thought", target = "spells-srd:tSosbMsftXcRaQgT" },
-    { name = "Containment", target = "spells-srd:qJQADktwD0x8kLAy" },
-    { name = "Etheric Shards", target = "spells-srd:gasOL6a0WhOhUsgL" },
-    { name = "Scintillating Safeguard", target = "spells-srd:9W2Qv0wXLg6tQg3y" },
-    { name = "Project Image", target = "spells-srd:0873MWM0qKDDv81O" },
-    { name = "Confusing Colors", target = "spells-srd:uEyfLoFQsRKBRIcB" },
-    { name = "Resplendent Mansion", target = "spells-srd:KPDHmmjJiw7PhTYF" },
-]
+surface = "96517aeb384ec13a0c7eea2796ce6704ad8d335d7d21ab89c61595e1960fb5a4"
+deeper = "5bd86c154e3886181aac25d1977c191c9e28ddcb2d5fa57b6e6b735eea912106"
+deepest = "1c05308e75a17d389d120819f2f32c65fa5581c04c8547e2c74ba7a8a5f121b9"

@@ -152,6 +152,7 @@ import {
 } from "./progressionBranchScan";
 
 export type QuickSource = {
+  rankOffers?: ProgressionLinkView[];
   owner: ProgressionTarget;
   sections: Map<GraphDirection, InspectorSection[]>;
   complete: Set<string>;
@@ -875,13 +876,28 @@ function startupIncomingPage(
   detail: ProgressionRecordRoot,
   incoming: Extract<GraphBranchPage, { kind: "graph" }>["page"] | undefined,
 ): GraphBranchPage | undefined {
-  if (!incoming?.record_routes?.length) return;
+  // Seed an unambiguous automatic grant like The Tangible Dream. A spell
+  // with competing sources or options starts from the connection picker.
+  const sources = incoming?.record_routes;
+  if (!sources?.length) return;
+  const single = sources.length === 1 && incoming?.next_offset == null;
+  const records = sources.flatMap((entry) => {
+    if (!entry.routes?.length) return [entry];
+    const automatic =
+      single &&
+      entry.routes.length === 1 &&
+      entry.routes[0].award?.receipt.role === "automatic";
+    if (automatic) return [entry];
+    const routes = entry.routes.filter(({ award }) => !award?.receipt.spell);
+    return routes.length ? [{ ...entry, routes }] : [];
+  });
+  if (!records.length) return;
   return {
     kind: "graph",
     subject: { kind: "record", record_key: detail.selected.record_key },
     direction: "incoming",
     offset: 0,
-    page: { record_routes: incoming.record_routes, links: [], dependents: [] },
+    page: { record_routes: records, links: [], dependents: [] },
   };
 }
 
@@ -961,7 +977,10 @@ function initialProgressionGraph(
         maximum: item.offerMaximum,
         label: provider.label,
         target: graphSubject(item)!,
-        count: context?.anchor?.option_count ?? choice.option_count,
+        count:
+          item.step.spell?.graph?.onward ??
+          context?.anchor?.option_count ??
+          choice.option_count,
       };
     }
     item.visitLabel = "Through " + root.overview.active.provider.label;
@@ -1232,6 +1251,7 @@ export function useProgressionGraph(
     const retries = new Map<GraphDirection, BranchRead[]>();
     const result = {
       branches,
+      searchable: new Set<string>(),
       reads,
       passive,
       inspection,
@@ -1302,6 +1322,10 @@ export function useProgressionGraph(
                 (!!initialPage && id === rootId))),
           inspect || source ? undefined : passive,
         );
+        if (scan.rankOffers.length) {
+          result.searchable.add(id);
+          if (source) source.rankOffers = scan.rankOffers;
+        }
         if (inspect && context.isPending) scan.pending = true;
         if (inspect && context.error) scan.error ??= context.error;
         const focused = new Set<string>();
@@ -2514,6 +2538,7 @@ export function useProgressionGraph(
         : undefined),
     retryRelationship,
     branches,
+    searchable: branchState.searchable,
     inspection,
     bookmark: saved.bookmark,
     rememberBookmark,

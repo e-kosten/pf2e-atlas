@@ -23,7 +23,8 @@ fn progression_from_walk_keeps_nearest_mode_and_only_named_edges() {
         include_str!("../progression_edges.sql"),
         include_str!("../progression_outcomes.sql"),
         include_str!("../prepared_progression.sql"),
-        include_str!("../progression_contributors.sql")
+        include_str!("../progression_contributors.sql"),
+        include_str!("../spell_benefits.sql")
     ))
     .unwrap();
     for id in 1..=12 {
@@ -906,8 +907,8 @@ fn pinned_input(
             source["system"]["description"]["value"] = json!("<p>Changed action.</p>");
         }
         let mut prepared = record(pack, kind, source);
-        // Class slots and casting features bind the original source bytes.
-        if pack == "classes" || (pack == "classfeatures" && !changed) {
+        // Source-bound declarations verify the original file, including whitespace.
+        if !changed {
             prepared.content_hash = crate::codec::sha256(&bytes);
         }
         prepared.preparation_context_hash.clone_from(&hash);
@@ -1131,7 +1132,15 @@ fn grants_page_atomically_and_reverse_prioritizes_named_sources() {
     assert!(page.has_more);
     let next = read(&named, 1);
     assert_eq!(next.entries.len(), 1);
-    assert!(!next.has_more);
+    assert!(next.has_more);
+    let spells = read(&named, 2);
+    assert!(!spells.has_more);
+    assert!(
+        matches!(&spells.entries[..], [entry] if matches!(&entry.outcome,
+        atlas_domain::Effect::Advancement(a) if matches!(a.as_ref(),atlas_domain::Advancement::Spell(s)
+            if matches!(s.effect, atlas_domain::SpellAdvancementEffect::Contribution { rule }
+                if matches!(rule.operation,atlas_domain::SpellOperation::ChooseInnate{filter:atlas_domain::SpellListFilter::IllusionOrMental,..}) && rule.operation.picks() == Some(2)))))
+    );
     let page = read(&broad, 0);
     assert_eq!(page.grants.values().next().unwrap().ranks().count(), 3);
     assert!(page.entries.is_empty() && !page.has_more);

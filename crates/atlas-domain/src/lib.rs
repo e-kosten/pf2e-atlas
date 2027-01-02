@@ -41,8 +41,20 @@ pub use progression::{
     ProficiencySubject, ProgressionRoutePrerequisitePolicy, SelectedClassOption, SkillGroup,
     TraditionSelector, TraditionSkillSource, UnarmedAttack, Werecreature,
 };
+mod spell_rule;
+pub use spell_rule::{
+    AdaptedSpell, BookStudy, CapacityTerms, CastingTerms, FocusRefill, FocusSpell, HeightenTerms,
+    LearnPermissionTerms, LearnedTerms, ListTerms, PointRecovery, PreparationTerms, PreparedSource,
+    ProtectedSpellOrigin, RankStudy, RecallTerms, RepertoireStudy, RepertoireTerms,
+    RestrictionTerms, SignatureTerms, SpellAdmission, SpellAmount, SpellChange, SpellContribution,
+    SpellDomain, SpellDuration, SpellItemUse, SpellListFilter, SpellOccurrence, SpellOperation,
+    SpellOrigin, SpellPick, SpellPool, SpellRank, SpellRecipient, SpellSelection, SpellTrigger,
+    SpellUse, StudySource, SubstitutionTerms, SwapTerms, WithdrawalTerms,
+};
 mod spell_advancement;
-pub use spell_advancement::{SpellAdvancement, SpellAdvancementEffect, SpellScheduleEvidence};
+pub use spell_advancement::{
+    FontPermission, SpellAdvancement, SpellAdvancementEffect, SpellScheduleEvidence,
+};
 mod casting;
 pub use casting::{
     CastingCriterion, CastingMode, InnateSpellOrigin, NamedSpellAccess, RankComparison, SpellGrant,
@@ -52,7 +64,8 @@ mod deferred;
 pub use deferred::{ContributionMember, Contributor, DeferredGrantScope, PriorPrompt};
 mod receipt;
 pub use receipt::{
-    AwardDeclaration, PsiCantripRole, Receipt, ReceiptLane, ReceiptRole, SpellBenefit,
+    AwardDeclaration, CastGrant, InnateUses, ListAccess, PreparationGrant, PsiCantripRole, Receipt,
+    ReceiptLane, ReceiptRole, RepertoireGrant, Replacement, SpellBenefit, StudyGrant,
 };
 mod grant;
 pub use grant::{

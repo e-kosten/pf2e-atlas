@@ -1,3 +1,4 @@
+import { cardContext } from "./progressionGraphPresentation";
 import type {
   Arrival,
   GraphChoice,
@@ -83,6 +84,34 @@ export function projectVisits({ items, relations }: GraphContents) {
     if (label) relations.set(edge.id, { ...edge, distinction: label });
     if (label && sources.get(edge.target)?.size === 1)
       items.set(edge.target, { ...items.get(edge.target)!, distinction: label });
+  }
+
+  // A drawn connector normally explains the source. When two cards still
+  // read alike, name their surviving providers, including shared paths.
+  const captions = new Map<string, string[]>();
+  for (const [id, item] of items) {
+    const key = JSON.stringify([item.label, cardContext(item)]);
+    const group = captions.get(key);
+    if (group) group.push(id);
+    else captions.set(key, [id]);
+  }
+  for (const group of captions.values()) {
+    if (group.length < 2) continue;
+    for (const id of group) {
+      const item = items.get(id)!;
+      if (
+        !item.arrivals?.length ||
+        item.distinction ||
+        (item.visitLabel && !item.omitSourceOnCard)
+      )
+        continue;
+      const providers = new Set(item.arrivals.map((a) => a.label));
+      items.set(id, {
+        ...item,
+        visitLabel: "Through " + [...providers].join(", "),
+        omitSourceOnCard: false,
+      });
+    }
   }
 }
 

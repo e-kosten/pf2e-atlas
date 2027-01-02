@@ -9,6 +9,19 @@ use atlas_domain::{
     TraditionSelector,
 };
 
+impl Faith {
+    pub fn offers_font(&self, font: DivineFont) -> bool {
+        match font {
+            DivineFont::Heal => self.heal,
+            DivineFont::Harm => self.harm,
+        }
+    }
+
+    pub fn chooses_font(&self) -> bool {
+        self.heal && self.harm
+    }
+}
+
 /// A restriction on an existing FollowsADeity occurrence, never a new subject.
 pub const INDIVIDUAL: &str = "individual-deity";
 
@@ -142,7 +155,10 @@ pub fn supports(
     let Some(choice) = route.choice else {
         return false;
     };
-    if !target.permits(choice) || target.member().is_some_and(|member| member != key) {
+    if route.mode == Terms::SpellSource
+        || !target.permits(choice)
+        || target.member().is_some_and(|member| member != key)
+    {
         return false;
     }
     let Some(data) = data.filter(|data| data.families.contains(&choice)) else {
@@ -184,23 +200,15 @@ fn faith_supports(target: &Target, provider: &RecordKey, route: &Decision, faith
         Target::Individual => faith.kind == FaithKind::Deity,
         Target::Condition(BuildCondition::Divine(d)) => match d {
             Divine::FollowsADeity | Divine::Worships { .. } | Divine::SelectedDeity { .. } => true,
-            Divine::DeityOffersFont {
-                font: DivineFont::Heal,
-            } => faith.heal,
-            Divine::DeityOffersFont {
-                font: DivineFont::Harm,
-            } => faith.harm,
-            Divine::DeityOffersBothFonts => faith.heal && faith.harm,
+            Divine::DeityOffersFont { font } => faith.offers_font(*font),
+            Divine::DeityOffersBothFonts => faith.chooses_font(),
             Divine::DeityListsSanctification => faith.holy || faith.unholy,
             Divine::HasFont { font } => {
                 // The full class needs a verified scheduled Divine Font grant.
                 // The index checks that handoff before admitting this route.
                 route.mode == Terms::Devotion
                     && provider.pack().as_str() == "classes"
-                    && match font {
-                        DivineFont::Heal => faith.heal,
-                        DivineFont::Harm => faith.harm,
-                    }
+                    && faith.offers_font(*font)
             }
             Divine::IsSanctified { sanctification } => {
                 (matches!(route.mode, Terms::Champion | Terms::Devotion)

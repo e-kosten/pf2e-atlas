@@ -129,7 +129,11 @@ export function ProgressionFinder({
     return () => window.clearTimeout(timer);
   }, [settledText, text]);
   const input: ProgressionFinderInput = text
-    ? { kind: "search", text: settledText }
+    ? {
+        kind: "search",
+        text: settledText,
+        omit_spellcasting_indexes: true,
+      }
     : { kind: "browse", category: draft.category };
   const pendingText = !!text && text !== settledText;
   const label =

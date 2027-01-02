@@ -9,11 +9,36 @@ import {
   progressionVisitQueryOptions,
   retainProgressionVisit,
   scopeProgressionVisit,
+  scheduleInspectionKey,
 } from "./progressionVisit";
+import { readListState } from "./progressionPathVisit";
 import { rootNavigation } from "./useReferenceReading";
 
 const families = ["view", "expanded", "graph"] as const;
 const selection = rootNavigation("feats:SpeakerDefense01");
+
+it("only carries the schedule level when rebinding the same subject", () => {
+  const client = new QueryClient();
+  const target = { kind: "record" as const, record_key: selection.record_key };
+  const inspected = { level: 5, branch: "Arcane", offer: "prior-offer" };
+  client.setQueryData(scheduleInspectionKey("current", "gen", selection), inspected);
+  const rebound = { ...target, visit_scope: "primal" };
+  const read = (visit: string, generation: string, record_key = target.record_key) =>
+    readListState(
+      client,
+      visit,
+      generation,
+      selection,
+      target,
+      { ...rebound, record_key },
+      "list",
+    );
+  expect(read("current", "gen")).toEqual({ scheduleLevel: 5 });
+  expect(read("other", "gen")?.scheduleLevel).toBeUndefined();
+  expect(read("current", "other")?.scheduleLevel).toBeUndefined();
+  expect(read("current", "gen", "classfeatures:other")).toBeUndefined();
+  client.clear();
+});
 
 function tab() {
   return createAtlasRouter(createMemoryHistory());

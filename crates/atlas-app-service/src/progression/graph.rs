@@ -128,6 +128,7 @@ fn has_other_rank(
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Options<'a> {
+    pub spell_source: Option<&'a super::choices::RecordBinding>,
     pub choices: Option<&'a atlas_search::BuildCatalog>,
     pub contributions: Option<&'a super::paths::Contributions>,
     pub selection: Option<&'a std::collections::BTreeSet<RecordKey>>,
@@ -137,6 +138,7 @@ pub(super) struct Options<'a> {
     pub browse_selections: bool,
     pub native_pools: bool,
     pub witnesses_only: bool,
+    pub skip_casting: bool,
 }
 
 pub(super) fn record_paths(
@@ -176,6 +178,9 @@ pub(super) fn record_paths(
         response.record_routes = paths.entries;
     }
     let source_direction = directions(direction);
+    let probe = options
+        .choices
+        .and_then(|catalog| catalog.direction_probe(key));
     let benefits = direction == ProgressionPathDirection::Incoming || !options.membership_only;
     if options.choices.is_none() && scope.is_none_or(|scope| scope == Scope::NativeAncestry) {
         let native = retrieval.native_ancestry_connections(key, source_direction, offset, limit)?;
@@ -231,7 +236,10 @@ pub(super) fn record_paths(
         }
         selection.summaries.extend(records);
     }
-    if benefits && scope.is_none_or(|scope| scope == Scope::DeclaredGrants) {
+    if benefits
+        && scope.is_none_or(|scope| scope == Scope::DeclaredGrants)
+        && probe.is_none_or(|p| p.declared)
+    {
         let declared = retrieval.read_declared_grant_paths(key, source_direction, offset, limit)?;
         if declared.has_more {
             response.next_offset = Some(offset + limit);
@@ -348,11 +356,15 @@ pub(super) fn record_paths(
     }
     // A reduced member supplies inputs to other providers even when the
     // ordinary benefits of that member do not apply on this path.
-    if (benefits || options.input.is_some()) && scope.is_none_or(|scope| scope == Scope::Outcomes) {
+    if (benefits || options.input.is_some())
+        && scope.is_none_or(|scope| scope == Scope::Outcomes)
+        && (outgoing || probe.is_none_or(|p| p.incoming_outcomes))
+    {
         let incoming = direction == ProgressionPathDirection::Incoming;
         // The scoped class List already receives its totals via ClassAdvancement.
-        // Unscoped Graph and CLI visits use this page, as do casting features.
-        if benefits && !incoming && offset == 0 && !options.witnesses_only {
+        // Graph inspectors show changes and paths without a full casting table.
+        if benefits && !incoming && offset == 0 && !options.witnesses_only && !options.skip_casting
+        {
             response.casting = crate::presentation::class_reader::casting::for_record(
                 retrieval,
                 key,
@@ -471,6 +483,9 @@ pub(super) fn record_paths(
                 keys.insert(g.target.clone());
             }
         }
+        if !incoming && let Some(filter) = options.contributions {
+            filter.include_spell_input(&mut keys);
+        }
         let records = record_summaries(retrieval, keys.iter())?;
         for block in blocks {
             response.grants.push(super::outcomes::grant_view(
@@ -546,12 +561,24 @@ pub(super) fn record_paths(
                     record_node(retrieval, record)
                 }
             };
-            response
-                .links
-                .push(outcome_link(neighbor, path, &records, retrieval, &covered)?);
+            response.links.push(outcome_link(
+                neighbor,
+                path,
+                &records,
+                retrieval,
+                &covered,
+                if incoming {
+                    None
+                } else {
+                    options.contributions
+                },
+            )?);
         }
     }
-    if benefits && scope.is_none_or(|s| s == Scope::CompanionAccess) {
+    if benefits
+        && scope.is_none_or(|s| s == Scope::CompanionAccess)
+        && probe.is_none_or(|p| p.companion_choices)
+    {
         let choices =
             retrieval.companion_choices(key, source_direction, offset, limit, options.choices)?;
         if choices.has_more {
@@ -591,6 +618,7 @@ pub(super) fn record_paths(
     if benefits
         && direction == ProgressionPathDirection::Outgoing
         && scope.is_none_or(|scope| scope == Scope::CompanionAccess)
+        && probe.is_none_or(|p| p.companion_provider)
     {
         companion_links(
             retrieval,
@@ -601,6 +629,14 @@ pub(super) fn record_paths(
             &mut response,
         )?;
     }
+    let offered = options
+        .spell_source
+        .filter(|_| outgoing)
+        .zip(options.choices)
+        .map(|(binding, catalog)| {
+            super::choices::spell_source::resolve(retrieval, catalog, binding, &selection)
+        })
+        .transpose()?;
     let checked = qualification::project(
         retrieval,
         response
@@ -612,6 +648,9 @@ pub(super) fn record_paths(
             }),
         selection,
     )?;
+    if let Some(offers) = offered {
+        offers.project(&mut response);
+    }
     for (owner, prompts) in checked.prompts {
         super::page::include_prompts(&mut response.prompts, owner, prompts);
     }
@@ -722,6 +761,7 @@ pub(super) fn subject_paths_limit(
                         &records,
                         retrieval,
                         &BTreeSet::new(),
+                        None,
                     )?);
                 }
             }
@@ -854,38 +894,42 @@ fn outcome_keys(paths: &[atlas_search::OutcomePath]) -> AppServiceResult<BTreeSe
     Ok(keys)
 }
 
+pub(super) fn prior_selection_keys(
+    guard: &atlas_domain::ActivationCondition,
+    keys: &mut BTreeSet<RecordKey>,
+) -> AppServiceResult<()> {
+    use atlas_domain::ActivationCondition as Condition;
+    match guard {
+        Condition::Test(GuardTest::PriorSelection { providers, .. }) => {
+            for key in providers {
+                keys.insert(RecordKey::parse(key).map_err(invalid_artifact)?);
+            }
+        }
+        Condition::All(terms) | Condition::Any(terms) => {
+            for term in terms {
+                prior_selection_keys(term, keys)?;
+            }
+        }
+        Condition::Not(child) => prior_selection_keys(child, keys)?,
+        _ => {}
+    }
+    Ok(())
+}
+
 fn effect_keys(
     p: &atlas_domain::ProficiencyOutcome,
     activation: &Option<atlas_domain::ActivationCondition>,
     availability: &Option<atlas_domain::ActivationCondition>,
     keys: &mut BTreeSet<RecordKey>,
 ) -> AppServiceResult<()> {
-    use atlas_domain::ActivationCondition as Condition;
     if let Some(pair) = &p.with_replacement {
         keys.insert(pair.replacement.clone());
-    }
-    fn collect(guard: &Condition, keys: &mut BTreeSet<RecordKey>) -> AppServiceResult<()> {
-        match guard {
-            Condition::Test(GuardTest::PriorSelection { providers, .. }) => {
-                for key in providers {
-                    keys.insert(RecordKey::parse(key).map_err(invalid_artifact)?);
-                }
-            }
-            Condition::All(terms) | Condition::Any(terms) => {
-                for term in terms {
-                    collect(term, keys)?;
-                }
-            }
-            Condition::Not(child) => collect(child, keys)?,
-            _ => {}
-        }
-        Ok(())
     }
     for guard in [&p.eligibility, activation, availability]
         .into_iter()
         .flatten()
     {
-        collect(guard, keys)?;
+        prior_selection_keys(guard, keys)?;
     }
     if let Some(feature) = p.stage.as_ref().and_then(|s| s.feature.as_ref()) {
         keys.insert(RecordKey::parse(feature).map_err(invalid_artifact)?);
@@ -899,6 +943,7 @@ fn outcome_link(
     records: &BTreeMap<RecordKey, SourceRecordSummary>,
     retrieval: &AtlasRetrievalService,
     covered: &BTreeSet<&str>,
+    filter: Option<&super::paths::Contributions>,
 ) -> AppServiceResult<ProgressionGraphLinkView> {
     let contribution = match &path.outcome {
         Effect::Receive(r) => {
@@ -906,7 +951,7 @@ fn outcome_link(
         }
         _ => None,
     };
-    let (label, level, field, notes, selection) = match (&path.outcome, &path.rank_context) {
+    let (label, level, field, mut notes, selection) = match (&path.outcome, &path.rank_context) {
         (Effect::Proficiency(p), Some(context)) => (
             "Grants proficiency",
             // The effect preserves the source threshold. Route labels refer
@@ -927,10 +972,7 @@ fn outcome_link(
             );
             (
                 verb,
-                match a.target() {
-                    Capability::SpellList { .. } => path.timing.earliest_level,
-                    _ => a.level(),
-                },
+                a.scheduled_level(path.timing),
                 a.field().to_owned(),
                 notes,
                 a.selection(path.condition.as_ref()),
@@ -969,7 +1011,24 @@ fn outcome_link(
     } else {
         None
     };
+    let (spell_input, prior_terms) = filter.and_then(|f| f.spell_input(&path.outcome)).unzip();
+    if let Some(input) = &spell_input
+        && let Some(note) =
+            super::outcomes::bound_spell_note(&path.record, input, &path.outcome, records)
+    {
+        notes = vec![note];
+        notes.extend(prior_terms.flatten());
+    }
+    let spell_address = if matches!(&path.outcome, Effect::Advancement(effect) if matches!(effect.as_ref(), atlas_domain::Advancement::Spell(_)))
+    {
+        let atlas_domain::EffectAddress(part, step, effect) = path.address;
+        Some(format!("{}/{part}/{step}/{effect}", path.record))
+    } else {
+        None
+    };
     let outcome = Box::new(atlas_app_model::ProgressionOutcomeView {
+        spell_input,
+        spell_address,
         spell_search: crate::presentation::class_reader::spell_search::cantrips(&path.outcome),
         inherited_from,
         grant_id: path
@@ -1208,8 +1267,13 @@ pub(super) fn section_headings(
             Mechanism::FixedGrant {} => route
                 .award
                 .as_ref()
-                .and_then(|award| award.spell_class.as_deref())
-                .map(|label| format!("{label} class spells"))
+                .filter(|award| award.receipt.spell.is_some())
+                .and_then(|_| {
+                    super::qualification::spell_heading(
+                        &record.key,
+                        retrieval.spell_selector(&record.key).ok().flatten(),
+                    )
+                })
                 .or_else(|| dedication.then(|| "Granted by the dedication".to_owned())),
             _ => None,
         };

@@ -113,3 +113,29 @@ it("bounds both opaque pool keys and answers in decoded UTF-8 bytes", () => {
     invalid: true,
   });
 });
+
+it.each(["offers", "grants", "conditional_grants"] as const)(
+  "retains a direct spell %s address without inventing a contributor",
+  (role) => {
+    const focus = {
+      provider: "classfeatures:E4GZDMn4DYk6qSEV",
+      target: "spells-srd:sxQZ6yqTn0czJxVd",
+      decision: "spell/reference:26/[9,1,0,-1]",
+      role,
+    };
+    const subject = { kind: "record", record_key: focus.provider } as const;
+    const search = progressionSearch(subject, "list", focus);
+    expect(progressionLocation(canonicalRouteSearch("progression", search))).toEqual({
+      subject,
+      mode: "list",
+      focus,
+    });
+    for (const decision of [
+      "spell/ref/[9,1,0]",
+      "/system/rules/1",
+      "spell/ref/[9,1,0,-1]extra",
+    ]) {
+      expect(progressionLocation({ ...search, decision })).toEqual({ invalid: true });
+    }
+  },
+);

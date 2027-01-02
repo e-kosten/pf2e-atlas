@@ -89,6 +89,12 @@ pub(super) struct CastingPreparation {
 }
 
 impl CastingPreparation {
+    pub(super) fn table(&self, slug: &str) -> Option<&ClassCasting> {
+        match self.chapters.get(slug)? {
+            ClassCastingEvidence::Table(table) => Some(table),
+            _ => None,
+        }
+    }
     pub(super) fn observe_rule(&mut self, key: &str, hash: &str) {
         for &(_, _, id, pin) in RULES {
             if key == id && hash == pin {
@@ -161,6 +167,16 @@ fn chapter(record: &SourceBackedRecord, class: &ClassSource) -> Option<ClassCast
         return None;
     }
     read_table(class.slug, field.text.value()?)
+}
+
+pub(in crate::progression) fn casting_mode(slug: &str) -> Option<CastingMode> {
+    Some(match slug {
+        "bard" | "oracle" | "psychic" | "sorcerer" | "summoner" => CastingMode::Repertoire,
+        "animist" | "cleric" | "druid" | "magus" | "necromancer" | "witch" | "wizard" => {
+            CastingMode::Prepared
+        }
+        _ => return None,
+    })
 }
 
 fn read_table(slug: &str, text: &str) -> Option<ClassCastingEvidence> {
@@ -249,13 +265,7 @@ fn read_table(slug: &str, text: &str) -> Option<ClassCastingEvidence> {
     if rows.next().is_some() {
         return None;
     }
-    let mode = match slug {
-        "bard" | "oracle" | "psychic" | "sorcerer" | "summoner" => CastingMode::Repertoire,
-        "animist" | "cleric" | "druid" | "magus" | "necromancer" | "witch" | "wizard" => {
-            CastingMode::Prepared
-        }
-        _ => return None,
-    };
+    let mode = casting_mode(slug)?;
     let rules = RULES
         .iter()
         .filter(|(class, ..)| *class == slug)

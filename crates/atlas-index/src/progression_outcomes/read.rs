@@ -17,6 +17,7 @@ pub(crate) struct Witness {
     ordinal: usize,
     pub target: String,
     operation: String,
+    spell_benefit: Option<String>,
     address: Address,
     field: String,
     producer: Option<usize>,
@@ -34,6 +35,7 @@ impl Witness {
             role: row.get(16)?,
             target: row.get(2)?,
             operation: row.get(3)?,
+            spell_benefit: row.get(17)?,
             broad_only: row.get(4)?,
             timing: read_timing(row, 5)?,
             address: Address::read(row, 7)?,
@@ -79,6 +81,7 @@ impl Witness {
                         || self.field != value.field()
                         || self.producer.is_some()
                         || self.option.is_some()
+                        || spell_role(value) != self.spell_benefit
                         || operation(value) != Some(&self.operation)
                         || progression::capability_key(value.target())? != self.target
                     {
@@ -95,13 +98,23 @@ impl Witness {
                         || self.field != receipt.field
                         || self.option.is_some()
                         || self.producer != receipt.contributor.as_ref().and_then(|b| b.selector)
-                        || self.operation != DEFERRED_GRANT
-                        || self.contributor.is_none()
+                        || receipt_role(receipt) != self.spell_benefit
+                        || self.operation
+                            != if self.contributor.is_some() {
+                                DEFERRED_GRANT
+                            } else {
+                                "spell_receipt"
+                            }
+                        || (self.contributor.is_none() && self.spell_benefit.is_none())
                         || self.contributor
                             != receipt.contributor.as_ref().map(|b| b.producer.to_string())
                         || receipt.role.as_str() != self.role.as_deref()
-                        || selection_name(receipt.role.contributed_selection().ok_or_else(stale)?)
-                            != self.selection
+                        || selection_name(
+                            receipt
+                                .role
+                                .contributed_selection()
+                                .unwrap_or(OutcomeSelection::Fixed),
+                        ) != self.selection
                         || receipt.target.to_string() != self.target
                     {
                         return Err(stale());
@@ -114,6 +127,7 @@ impl Witness {
                 }
             };
         Ok(OutcomePath {
+            address: self.address.effect,
             declaration_support: vec![],
             picks: step
                 .option
@@ -185,7 +199,7 @@ impl SqliteIndexReader {
             self.count_statement();
             let mut stmt = self.native()?.prepare_cached(
                 "SELECT ?1,o.ordinal,o.target_subject,o.operation,0,o.timing,o.earliest_level,o.grant_part,o.step_index,
-                     o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,c.key,a.role
+                     o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,c.key,a.role,o.spell_benefit
                  FROM progression_outcomes o
                  LEFT JOIN progression_edges a ON a.kind='award' AND a.owner_record_id=o.owner_record_id AND a.grant_part=o.grant_part
                     AND a.step_index=o.step_index AND a.effect_index=o.effect_index AND a.member_index=o.member_index
@@ -218,6 +232,26 @@ impl SqliteIndexReader {
         page.has_more = more;
         page.entries.extend(self.resolve_outcomes(hits)?);
         Ok(page)
+    }
+
+    /// Follow a decision that borrows another provider's list. There must be
+    /// exactly one open list allowance on this provider, independent of which
+    /// display units or contributing receipts happen to fit on a page.
+    pub fn spell_list_choice(&self, owner: &RecordKey) -> Result<OutcomePath, IndexError> {
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(
+            "SELECT r.key,o.ordinal,o.target_subject,o.operation,0,o.timing,o.earliest_level,
+               o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,NULL,NULL,o.spell_benefit
+             FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
+             WHERE r.key=?1 AND o.operation='spell_rule' AND o.spell_benefit='list'
+               AND o.selection='open' LIMIT 2")?;
+        let rows = stmt
+            .query_map([owner.to_string()], Witness::read)?
+            .collect::<Result<Vec<_>, _>>()?;
+        if rows.len() != 1 {
+            return Err(stale());
+        }
+        self.resolve_outcomes(rows)?.pop().ok_or_else(stale)
     }
 
     /// All dependent results for one provider, including separate occurrences
@@ -279,7 +313,7 @@ impl SqliteIndexReader {
         self.count_statement();
         let mut stmt = self.native()?.prepare_cached(&format!(
             "SELECT r.key,o.ordinal,o.target_subject,o.operation,0,o.timing,o.earliest_level,
-                o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,c.key,a.role
+                o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,c.key,a.role,o.spell_benefit
              FROM progression_outcomes o
              JOIN progression_edges a USING(owner_record_id,grant_part,step_index,effect_index,member_index)
              JOIN records r ON r.record_id=o.owner_record_id
@@ -324,7 +358,7 @@ impl SqliteIndexReader {
                 ORDER BY level IS NULL,level,name_lookup_key,key,grant_part LIMIT ?2 OFFSET ?3
              )
              SELECT a.key,o.ordinal,o.target_subject,o.operation,0,o.timing,o.earliest_level,
-                o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,?1,a.role
+                o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,?1,a.role,o.spell_benefit
              FROM groups g JOIN eligible a USING(owner_record_id,grant_part)
              JOIN progression_outcomes o USING(owner_record_id,grant_part,step_index,effect_index,member_index)
              WHERE a.target=o.target_subject
@@ -375,7 +409,7 @@ impl SqliteIndexReader {
                 let address = w.address.effect;
                 let mut path = w.resolve(&grant.grant)?;
                 if matches!(&path.outcome, Effect::Receive(r) if r.lane == atlas_domain::ReceiptLane::Declared) {
-                    path.declaration_support = grant.award(address.1, address.2).ok_or_else(stale)?.proof.supporting;
+                    path.declaration_support = grant.award(address).ok_or_else(stale)?.proof.supporting;
                 }
                 Ok(path)
             })
@@ -393,7 +427,7 @@ fn selected_member_must_still_match_its_pick_option_and_domain() {
         .unwrap()
         .prepare(
             "SELECT r.key,o.ordinal,o.target_subject,o.operation,1,o.timing,o.earliest_level,
-                o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,NULL,NULL,g.grant_json
+                o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,NULL,NULL,o.spell_benefit,g.grant_json
          FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
          JOIN record_progression g ON g.record_id=r.record_id AND g.part=o.grant_part
          WHERE r.key='classfeatures:oADE2kM43wpF7MT5' AND o.rank=4 AND o.member_index=0 ORDER BY o.ordinal LIMIT 1",
@@ -402,7 +436,7 @@ fn selected_member_must_still_match_its_pick_option_and_domain() {
     let mut rows = sql.query([]).unwrap();
     let row = rows.next().unwrap().unwrap();
     let witness = || Witness::read(row).unwrap();
-    let mut grant: Grant = serde_json::from_str(&row.get::<_, String>(17).unwrap()).unwrap();
+    let mut grant: Grant = serde_json::from_str(&row.get::<_, String>(18).unwrap()).unwrap();
     witness().resolve(&grant).unwrap();
     // Both picks can confer Legendary in the same skill at the same time.
     // A stale address must not silently select the other source occurrence.

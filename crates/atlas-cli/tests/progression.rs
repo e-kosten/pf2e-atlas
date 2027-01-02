@@ -491,7 +491,7 @@ fn progression_search_proofs_continue_in_the_original_workspace() {
     let search = |detail: &str| {
         let mut cmd = command();
         cmd.args([
-            "search", "--where", filter, "--index", &index, "--detail", detail,
+            "search", "--where", filter, "--index", &index, "--detail", detail, "--limit", "100",
         ]);
         cmd
     };
@@ -536,3 +536,80 @@ fn progression_search_proofs_continue_in_the_original_workspace() {
     assert!(text.contains("Psi Development with The Tangible Dream offers"));
     assert!(text.contains("--progression"));
 }
+
+#[test]
+#[ignore = "requires ATLAS_PROGRESSION_CORPUS"]
+fn spell_continuations_replay_each_prior_answer_and_the_scoped_grants() {
+    let index = std::env::var("ATLAS_PROGRESSION_CORPUS").unwrap();
+    let run = |args: &[String]| {
+        let out = command().args(args).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()["data"].take()
+    };
+    let open = |item: &Value| {
+        let args = serde_json::from_value::<Vec<String>>(item["open_args"].clone()).unwrap();
+        assert_eq!(args[0], "atlas");
+        assert!(args.contains(&format!("--index={index}")));
+        args[1..].to_vec()
+    };
+    let root = run(&[
+        "record".into(),
+        "progression".into(),
+        "classfeatures:iwAzV1IlQ2pMHQoB".into(),
+        format!("--index={index}"),
+        "--json".into(),
+    ]);
+    let mut page = run(&open(&root["result"]["choices"][0]));
+    let mut terminal = vec![];
+    for title in ["Flames", "Moloch"] {
+        let entry = page["result"]["options"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["title"] == title)
+            .unwrap();
+        terminal = open(entry);
+        page = run(&terminal);
+    }
+    let links = page["result"]["page"]["links"].as_array().unwrap();
+    assert_eq!(links.len(), 3);
+    for (link, (name, note)) in links.iter().zip([
+        ("Breathe Fire", "Already granted"),
+        ("Acid Storm", "level 11"),
+        ("Fiery Body", "level 13"),
+    ]) {
+        assert_eq!(link["neighbor"]["label"], name);
+        assert!(link["route"].to_string().contains(note));
+    }
+    let text = command()
+        .args(terminal.iter().filter(|arg| *arg != "--json"))
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let text = String::from_utf8(text.stdout).unwrap();
+    assert!(
+        text.contains("Fiery Body") && text.contains("level 13"),
+        "{text}"
+    );
+    for wrong in [
+        "#deities:g1VxllMjs2YRIJAm#deities:g1VxllMjs2YRIJAm",
+        "#classfeatures:iwAzV1IlQ2pMHQoB",
+        "#",
+    ] {
+        let malformed = terminal
+            .iter()
+            .map(|arg| arg.replace("#deities:g1VxllMjs2YRIJAm", wrong));
+        let output = command().args(malformed).output().unwrap();
+        assert!(!output.status.success());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()["error"]["code"],
+            "invalid_request"
+        );
+    }
+}
+
+#[path = "progression/spell_inputs.rs"]
+mod spell_inputs;
+
+#[path = "progression/spell_timing.rs"]
+mod spell_timing;

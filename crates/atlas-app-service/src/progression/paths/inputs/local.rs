@@ -5,13 +5,12 @@
 //! from an increased skill to the skill feat domain. Keep their printed
 //! conditions separate from the prior choices interpreted here.
 use super::*;
-use atlas_record::progression::decisions::{Decision, HAG, SPEAKER, spell_condition};
+use atlas_record::progression::decisions::{Decision, HAG, spell_condition};
 use atlas_search::BuildRoute;
-use choices::qualifications::spell_origin;
+use choices::qualifications::spell_origins;
 
 const ELEMENTS: &str = "kinetic-elements";
 const INSTINCT: &str = "dedication-instinct";
-const MY_SPEAKER: &str = "centaur-speaker";
 const MOTHER: &str = "mother-hag";
 pub(in crate::progression::paths) fn local_key(
     owner: &RecordKey,
@@ -24,7 +23,6 @@ pub(in crate::progression::paths) fn local_key(
         Terms::Kinetic => Some(ELEMENTS),
         Terms::InstinctAbility => Some(INSTINCT),
         Terms::Literal => match owner.to_string().as_str() {
-            SPEAKER => Some(MY_SPEAKER),
             HAG => Some(MOTHER),
             _ => None,
         },
@@ -32,17 +30,19 @@ pub(in crate::progression::paths) fn local_key(
     }
 }
 
+type SpellOrigins = &'static [(&'static str, &'static str)];
+
 pub(super) enum Restriction {
-    Spells(BTreeMap<RecordKey, Option<&'static str>>),
+    Spells(BTreeMap<RecordKey, SpellOrigins>),
     Requires(BTreeMap<RecordKey, BTreeSet<String>>),
     Only(String),
 }
 impl Restriction {
-    fn permits(&self, key: &RecordKey, values: &BTreeSet<String>) -> bool {
+    pub(super) fn permits(&self, key: &RecordKey, values: &BTreeSet<String>) -> bool {
         match self {
-            Self::Spells(spells) => spells
-                .get(key)
-                .is_some_and(|answer| answer.is_none_or(|k| values.contains(k))),
+            Self::Spells(spells) => spells.get(key).is_some_and(|origins| {
+                origins.is_empty() || origins.iter().any(|(answer, _)| values.contains(*answer))
+            }),
             Self::Requires(pairs) => pairs.get(key).is_none_or(|keys| !keys.is_disjoint(values)),
             Self::Only(value) => values.contains(value),
         }
@@ -52,7 +52,6 @@ impl Restriction {
 fn spell_rule(route: &BuildRoute, input: &mut Question) -> AppServiceResult<Restriction> {
     let provider = route.provider.to_string();
     input.label = match provider.as_str() {
-        SPEAKER => "Your speaker tradition",
         HAG => "Your mother’s hag type",
         _ => return Err(invalid()),
     }
@@ -60,13 +59,11 @@ fn spell_rule(route: &BuildRoute, input: &mut Question) -> AppServiceResult<Rest
     let mut spells = BTreeMap::new();
     for key in &route.candidates {
         let rule = spell_condition(&route.provider, &route.decision, key).ok_or_else(invalid)?;
-        let answer = spell_origin(rule).map(|origin| {
-            input
-                .values
-                .insert(origin.answer.into(), origin.title.into());
-            origin.answer
-        });
-        spells.insert(key.clone(), answer);
+        let origins = spell_origins(rule);
+        for &(answer, title) in origins {
+            input.values.insert(answer.into(), title.into());
+        }
+        spells.insert(key.clone(), origins);
     }
     Ok(Restriction::Spells(spells))
 }
@@ -84,7 +81,7 @@ pub(super) fn question(
     }
     let mut input = Question::new(key, "", 1);
     let restriction = match key {
-        MY_SPEAKER | MOTHER => spell_rule(route, &mut input)?,
+        MOTHER => spell_rule(route, &mut input)?,
         ELEMENTS => {
             // Through the Gate admits every non-impulse plus the impulses
             // of either dedication element. Its level 1–2 domain excludes
@@ -153,7 +150,7 @@ pub(super) fn restrict(
     route: &mut BuildRoute,
     questions: &[Question],
     answers: &Answers,
-    excluded: &mut BTreeSet<RecordKey>,
+    result: &mut Resolution,
 ) {
     let Some(name) = local_key(&route.provider, &route.decision) else {
         return;
@@ -172,7 +169,7 @@ pub(super) fn restrict(
         if rule.permits(candidate, values) {
             return true;
         }
-        excluded.insert(candidate.clone());
+        result.excluded.insert(candidate.clone());
         false
     });
 }

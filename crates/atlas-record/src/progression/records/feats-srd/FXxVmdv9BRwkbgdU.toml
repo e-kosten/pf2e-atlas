@@ -1,0 +1,8 @@
+# The Immortal Attains the Summit
+owner = "feats-srd:FXxVmdv9BRwkbgdU"
+
+[spells]
+kind = "learn_ritual"
+level = 16
+description = "eb62b9d923a2742d7e7abcb42fe9e1227e97603f73b801c7b092d3299adb3398"
+targets = ["spells-srd:XkDCzMIyc0YOjw05", "spells-srd:ZhJ8d9Uk4lwIx86b"]

@@ -12,7 +12,6 @@ import { GraphClearanceError } from "./progressionGraphSession";
 import { useGraphRemoval } from "./ProgressionGraphRemoval";
 import { useGraphEdits } from "./progressionGraphEditContext";
 import { ProgressionGrants } from "./ProgressionOutcomes";
-import { ProgressionCasting } from "./ProgressionCasting";
 import { grantHasOverview } from "./progressionSections";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { ReadRecord } from "./ProgressionRelationship";
@@ -67,13 +66,16 @@ export function GraphSources({ item }: { item: GraphItem }) {
         const { comparison, supplier } = choice;
         const operation = graph.choiceOperation(choice);
         const limit = supplier?.choice.offer_maximum;
-        const description = [
-          comparison.label,
-          limit != null && "Up to level " + limit,
-          comparison.optionCount != null && comparison.optionCount + " options",
-        ]
-          .filter(Boolean)
-          .join(" · ");
+        const rank = comparison.step?.spell?.graph;
+        const description = rank
+          ? [rank.timing, ...rank.details].filter(Boolean).join(" · ")
+          : [
+              comparison.label,
+              limit != null && "Up to level " + limit,
+              comparison.optionCount != null && comparison.optionCount + " options",
+            ]
+              .filter(Boolean)
+              .join(" · ");
         return (
           <div
             className="progression-graph__compare"
@@ -127,7 +129,7 @@ export function SourceFacts({ sections }: { sections: InspectorSection[] }) {
   return sections.map((group) => {
     const notes = group.kind !== "direct_options" ? group.notes : undefined;
     const grants = group.grants?.filter(grantHasOverview);
-    if (!notes?.length && !grants?.length && !group.casting) return null;
+    if (!notes?.length && !grants?.length) return null;
     return (
       <section
         aria-label={group.title}
@@ -141,9 +143,6 @@ export function SourceFacts({ sections }: { sections: InspectorSection[] }) {
         ))}
         {!!grants?.length && (
           <ProgressionGrants grants={grants} schedules={schedules} />
-        )}
-        {group.casting && (
-          <ProgressionCasting schedule={group.casting} schedules={schedules} />
         )}
       </section>
     );

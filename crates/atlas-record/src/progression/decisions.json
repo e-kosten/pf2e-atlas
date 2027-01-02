@@ -2586,7 +2586,8 @@
       "spells-srd:2qGqa33E4GPUCbMV": "f54fe67aef632736a8a7c6087c7e3e610b21db32296647e555531ae22e73d629",
       "spells-srd:Seaah9amXg70RKw2": "330c2798774c5851b815799e44ed8e6a859c16c634d5b12bf5ac4e581a17008e",
       "spells-srd:JyxTmqjYYn63V5LY": "f9afd782183c18ef6dd6ea529f90bbd831ed6e59f8d1c6199b2fb1c5a694ee96",
-      "spells-srd:KSAEhNfZyXMO7Z7V": "d9853fabb7983c84e0a996dc7d76806ce07f2ebc1ec7347deaafd76bac9fe06f"
+      "spells-srd:KSAEhNfZyXMO7Z7V": "d9853fabb7983c84e0a996dc7d76806ce07f2ebc1ec7347deaafd76bac9fe06f",
+      "spells-srd:Y3G6Y6EDgCY0s3fq": "a7389b9e7cd078a660e8cb48c999097a0277c4b7e011b8417491ad2d6d1513e7"
     }
   },
   "feats-srd:esKk5XrnlqRayDPG": {
@@ -2733,6 +2734,52 @@
       "spells-srd:zA0jNIBRgLsyTpbm": "fe6c5f77e60017c3442bed1af5a903075dd0af270118b3fb1b2dd85857e2e671",
       "spells-srd:1Yoipc5jNcMehtEW": "fc88eb697983811174f4058a06c0345ad7bca796cbbc64d8c41b17ec13f755cf",
       "spells-srd:eSL5hVT9gXrnRLtd": "f9f2096edb8a8530d84c6484504200fe85534f2e044cfce1d6ddba8098607a20"
+    }
+  },
+  "classfeatures:iwAzV1IlQ2pMHQoB": {
+    "title": "Divine Access",
+    "digest": "d288729db6e2f1ad33306546559f6af6be3918b03a63e9500a7a2a73b82d4d73",
+    "routes": [
+      {
+        "choice": "oracle-mystery",
+        "mode": "spell_source",
+        "positions": [],
+        "picks": 1
+      },
+      {
+        "choice": "deity",
+        "mode": "spell_source",
+        "positions": [],
+        "picks": 1
+      }
+    ]
+  },
+  "classfeatures:AHMjKkIx21AoMc9W": {
+    "title": "Apparition Attunement",
+    "digest": "6995d05f235a5aa0ccd9aece96071a922dc3787ae859564baafa4d8ab6a3d388",
+    "routes": [
+      {
+        "choice": null,
+        "mode": "literal",
+        "positions": [],
+        "picks": 2
+      }
+    ],
+    "targets": {
+      "classfeatures:csrF8UOWPl1rr6st": "6aa532cab34b68511122fe29dbfccdc2b51e0e9375e07384d97ada25223025b5",
+      "classfeatures:EyRHVD4h2eZYIsk5": "3a10a8a14bbb82305231c55e7bbac755071466ce55ed26989d2807861195fb92",
+      "classfeatures:UbOFa3BBHO8HwLJR": "de426c6dc7229b6bb7ea3cadd14c97e1386e8e32f74ec611bbac9e8044edd063",
+      "classfeatures:Gss5cYmRySgi1UxP": "926d60a1601131b7ba25304b750a7d30e4b7e1d987e5ef36993c4a4f6229cae1",
+      "classfeatures:NNVkvA9fmyFy68ag": "389566c662200ca6722136fb82a31d77898e74e0ae1ba96cec1bc6d8856a6c77",
+      "classfeatures:95maDg6AsCTLPAmS": "a707176189de6941c9c2379b8137d58c623cdb77f1eaa9093866d0614bd9c685",
+      "classfeatures:9PYHXFMmbHyp4aTL": "87977b1c0b31dea6a81d0c6503547efde1d144c77ca2b07b1ad95b253e802291",
+      "classfeatures:ImJ09rEZW5WtS26L": "ebe1008b549e5ab428d11229214e65f75aabb26e61fc55d922fa2385660aba0e",
+      "classfeatures:ILGq8LQBnwsAz2jK": "4b354a2e5d070b9311e5fcf9c9334672e0aa55103c6f1f2fbebb8854ce0eeb39",
+      "classfeatures:M3q0KIyuMvSgUZH7": "e4d9d8119b1228fe7f35947898518fd60c50d5777bba97754169186b469ca78a",
+      "classfeatures:k9P2mXRjyy5X24rH": "9e252d7b9df3ff966d314e9f4a46444a212bc9e8971a31f77beec63184e8b036",
+      "classfeatures:QWkvHt0godCcBAxG": "d87d7fd723b658fe62e96fc1f8fb2020723e9c42c94ae97f9ccc3e7828207000",
+      "classfeatures:aFVxfp7uQ0ac87GN": "da81503161ef3c055b3a2291422245e82803db0efb04c9167f99f601326063a1",
+      "classfeatures:2XlUg9JXtwnSbWOY": "43e8ad1dd2372660784da4cdc14c77a8fc9501f1f29924d0e1edb38dfab2f561"
     }
   }
 }

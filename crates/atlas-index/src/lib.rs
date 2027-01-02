@@ -93,10 +93,11 @@ pub use prepared_progression::ProgressionCreation;
 pub use progression_grants::ProgressionAward;
 mod progression_outcomes;
 mod progression_paths;
-pub use progression_paths::{BuildCatalog, BuildOptions, BuildRoute, facts};
 pub use progression_paths::{
-    PoolCatalog, PoolKey, PoolMembers, PoolOffer, PoolQuery, PoolSource, PoolSpell, SelectionDomain,
+    AncestryInnateSpells, PoolCatalog, PoolKey, PoolMembers, PoolOffer, PoolQuery, PoolSource,
+    PoolSpell, SelectionDomain, SpellFacets,
 };
+pub use progression_paths::{BuildCatalog, BuildOptions, BuildRoute, facts};
 mod progression_subjects;
 pub use progression_paths::{
     ClassFeatProviders, ClassFeatSelection, ProgressionAccessKind, ProgressionPathNeighbor,

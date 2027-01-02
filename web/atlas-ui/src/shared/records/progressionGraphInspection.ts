@@ -42,6 +42,7 @@ import {
 } from "./progressionGraphModel";
 import {
   accessLabel,
+  namedSpellAward,
   connectionRole,
   connectionStyles,
   connectionTreatment,
@@ -231,10 +232,7 @@ export function inspectorRowPresentation(
     choice?.kind === "access" &&
     choice.action?.step?.member_routes?.length;
   const comparison =
-    accessRoute &&
-    "mechanism" in accessRoute &&
-    accessRoute.award?.receipt.spell &&
-    !accessRoute.award.receipt.contributor
+    accessRoute && namedSpellAward(accessRoute)
       ? providerComparison(routes, subject.level)
       : undefined;
   if (
@@ -246,6 +244,8 @@ export function inspectorRowPresentation(
     if (condition) comparison.notes.push(...condition.notes);
   }
   const summaries = routes.map((route) => {
+    // The named award comparison already carries the role, timing and notes.
+    if (comparison && routes.length === 1) return [];
     if (choice?.kind === "access" && choice.contribution) {
       // The decision already states when this route becomes available.
       return item.level != null && item.level !== routeLevel(route)
@@ -677,6 +677,15 @@ export function orderProviderRows(rows: readonly InspectorRow[]) {
   return [...standard.map((v) => v.row), ...other];
 }
 
+export function spellcastingSection(incoming: boolean) {
+  return {
+    kind: "outcomes",
+    outcome: "spellcasting",
+    key: "outcomes/spellcasting",
+    title: incoming ? "Spell sources" : "Spellcasting",
+  } as const;
+}
+
 export function inspectorGroups(
   selected: string,
   direction: GraphDirection,
@@ -818,6 +827,7 @@ export function inspectorGroups(
         !selectedItem?.decision
       )
         return section("contributes_to");
+      if (choice.action?.step?.spell) return spellcastingSection(incoming);
       if (!incoming && choice.scheduleGroup)
         return {
           ...section("choices", choice.scheduleGroup),
@@ -991,6 +1001,10 @@ export function sectionOptions(
 
 function optionKey(choice: Offer, direction: GraphDirection) {
   const { route } = choice;
+  // The same provider can supply the same spell under more than one
+  // restriction or learned rank. Keep independently drawable occurrences.
+  if (choice.action?.step?.spell?.graph || namedSpellAward(route))
+    return JSON.stringify(["spell", choice.id]);
   if (
     direction === "up" &&
     !choice.supplier &&
@@ -1005,6 +1019,25 @@ function optionKey(choice: Offer, direction: GraphDirection) {
       route.path?.answer,
       choice.alternate ? choice.id : undefined,
     ]);
+  // One incoming spellcasting provider can have an entire schedule.
+  // sectionOptions retains every occurrence for the edge and its details.
+  if (
+    direction === "up" &&
+    !choice.contribution &&
+    !choice.supplier &&
+    !choice.alternate &&
+    route.kind === "effect" &&
+    route.outcome.effect.kind === "advancement" &&
+    route.outcome.effect.value.kind === "spell"
+  ) {
+    return JSON.stringify([
+      "spell-provider",
+      choice.source,
+      choice.target,
+      choice.item.target,
+      choice.item.qualifications,
+    ]);
+  }
   const mechanism = "mechanism" in route ? route.mechanism : undefined;
   return JSON.stringify([
     direction === "up" ? choice.source : choice.target,

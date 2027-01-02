@@ -64,7 +64,10 @@ impl AtlasAppService {
                     };
                     (matches, None)
                 }
-                ProgressionFinderInput::Search { text } => find(retrieval, &text, request.offset)?,
+                ProgressionFinderInput::Search {
+                    text,
+                    omit_spellcasting_indexes,
+                } => find(retrieval, &text, request.offset, omit_spellcasting_indexes)?,
             };
             Ok(ProgressionFinderView {
                 artifact_generation: generation,
@@ -85,6 +88,17 @@ impl AtlasAppService {
         }
         self.with_retrieval(execution, move |retrieval| {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
+            if let ProgressionSubjectRead::TraditionSpellPaths { offset } = request.read {
+                let result =
+                    super::collections::spell_paths::tradition(retrieval, &request, offset)?;
+                return Ok(ProgressionSubjectResponse {
+                    visit_scope: None,
+                    artifact_generation: generation,
+                    canonical_key: None,
+                    key: request.key,
+                    result,
+                });
+            }
             if let Some(result) = super::paths::context(retrieval, &request)? {
                 return Ok(ProgressionSubjectResponse {
                     visit_scope: request.visit_scope,
@@ -101,7 +115,8 @@ impl AtlasAppService {
                 .map(|key| std::mem::replace(&mut request.key, key.clone()));
             let choice = matches!(
                 request.read,
-                ProgressionSubjectRead::ChoiceOverview {}
+                ProgressionSubjectRead::ChoiceOverview { .. }
+                    | ProgressionSubjectRead::SpellPaths { .. }
                     | ProgressionSubjectRead::ChoiceMembers { .. }
                     | ProgressionSubjectRead::ChoiceSources { .. }
                     | ProgressionSubjectRead::ChoiceOptions { .. }
@@ -177,6 +192,7 @@ pub(super) fn subject_overview(
     let titles = super::record_summaries(retrieval, &candidate.context_owner)?;
     let context = candidate.context(&titles);
     Ok(ProgressionSubjectResult::Overview {
+        spellcasting_index: is_spellcasting_index(visit.key),
         attribute: attribute_context(retrieval, visit.key)?.map(Box::new),
         general_companion: general_companion(candidate.node.fact.as_ref())?,
         node: Box::new(candidate.into_node(retrieval)),
@@ -214,6 +230,16 @@ pub(super) fn subject_result(
         _ => return Err(AppServiceError::invalid_request("Expected a requirement.")),
     };
     Ok(result)
+}
+
+fn is_spellcasting_index(key: &str) -> bool {
+    matches!(
+        atlas_record::progression::capability(key),
+        Some(
+            atlas_domain::Capability::Spellcasting { .. }
+                | atlas_domain::Capability::SpellcastingRule
+        )
+    )
 }
 
 pub(super) fn check_generation(
@@ -259,6 +285,7 @@ fn find(
     retrieval: &mut AtlasRetrievalService,
     text: &str,
     offset: usize,
+    omit_spellcasting_indexes: bool,
 ) -> AppServiceResult<(Vec<ProgressionMatchView>, Option<usize>)> {
     let text = text.trim();
     if text.is_empty() || text.chars().count() > 180 {
@@ -277,6 +304,9 @@ fn find(
         let ProgressionSubject::Requirement { key } = &candidate.node.subject else {
             continue;
         };
+        if omit_spellcasting_indexes && is_spellcasting_index(key) {
+            continue;
+        }
         if let Some((skill, _)) = skill_rank(key) {
             let name = skill_name(&skill);
             if let Some(tier) = name_match(&normalized, &normalize_record_name(name)) {
@@ -759,24 +789,31 @@ mod tests {
 
     #[test]
     fn a_renamed_spell_is_findable_under_both_names_with_its_access_condition() {
+        // The abbreviated prerequisite fixture also owns a pinned spell benefit.
+        let mut dedication = record(
+            "feats-srd",
+            "Item",
+            json!({
+                "_id":"5Cm2TYHzoO2DbQNM","type":"feat","name":"Reanimator Dedication",
+                "system":{"category":"class","level":{"value":2},
+                    "description":{"value":"<p>@UUID[Compendium.pf2e.spells-srd.Item.Summon Undead]</p>"},
+                    "prerequisites":{"value":[
+                    {"value":"able to cast animate dead with a spell slot"}
+                ]}}
+            }),
+        );
+        dedication.content_hash =
+            "d92e3a84a1a34042229708c5bcf4c7a31710c3ff0add545361030bae3dff2cef".into();
         let (mut reader, _artifact) = open_graph_fixture(vec![
             record(
                 "spells-srd",
                 "Item",
                 json!({
-                    "_id":"9WGeBwIIbbUuWKq0","type":"spell","name":"Summon Undead","system":{}
+                    "_id":"9WGeBwIIbbUuWKq0","type":"spell","name":"Summon Undead",
+                    "system":{"level":{"value":1},"traits":{"value":["concentrate","manipulate","summon"],"traditions":["arcane","divine","occult"]}}
                 }),
             ),
-            record(
-                "feats-srd",
-                "Item",
-                json!({
-                    "_id":"5Cm2TYHzoO2DbQNM","type":"feat","name":"Reanimator Dedication",
-                    "system":{"category":"class","prerequisites":{"value":[
-                        {"value":"able to cast animate dead with a spell slot"}
-                    ]}}
-                }),
-            ),
+            dedication,
             record(
                 "feats-srd",
                 "Item",
@@ -789,7 +826,7 @@ mod tests {
             ),
         ]);
         let mut matches = |query| {
-            find(&mut reader, query, 0)
+            find(&mut reader, query, 0, false)
                 .unwrap()
                 .0
                 .into_iter()
@@ -984,7 +1021,7 @@ mod tests {
         }).collect();
         let (mut retrieval, _artifact) = open_graph_fixture(entries);
         let mut labels = |query, offset| {
-            let (page, more) = find(&mut retrieval, query, offset).unwrap();
+            let (page, more) = find(&mut retrieval, query, offset, false).unwrap();
             let names = page
                 .into_iter()
                 .map(|entry| match entry {
@@ -1012,5 +1049,24 @@ mod tests {
         ] {
             assert_eq!(labels(query, 0).0[0], expected);
         }
+    }
+
+    #[test]
+    fn spell_indexes_are_not_proficiencies_or_spell_lists() {
+        for tradition in ["arcane", "divine", "occult", "primal"] {
+            let subject = format!(
+                r#"{{"kind":"capability","target":{{"kind":"spellcasting","tradition":"{tradition}"}}}}"#
+            );
+            assert!(is_spellcasting_index(&subject));
+            assert!(!is_spellcasting_index(
+                &subject.replace("spellcasting", "spell_list")
+            ));
+        }
+        assert!(is_spellcasting_index(
+            r#"{"kind":"capability","target":{"kind":"spellcasting_rule"}}"#
+        ));
+        assert!(!is_spellcasting_index(
+            r#"{"kind":"proficiency","minimum":"expert","subject":{"kind":"spellcasting"}}"#
+        ));
     }
 }

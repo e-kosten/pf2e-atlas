@@ -860,12 +860,31 @@ export function poolCard(step: ProgressionStepView, subject: ProgressionTarget) 
   return "pool/" + step.pool;
 }
 
+export function isSpellAdvancement(route: ProgressionRoute) {
+  return (
+    route.kind === "effect" &&
+    route.outcome.effect.kind === "advancement" &&
+    route.outcome.effect.value.kind === "spell"
+  );
+}
+
 export function linkItem(link: ProgressionLinkView): GraphItem {
   const target = linkedTarget(link);
   return {
     kind: target.kind === "record" ? "record" : "condition",
     target,
-    label: link.title,
+    label:
+      link.step?.spell?.graph?.label ??
+      (link.step?.spell
+        ? [
+            link.step.spell.scheduled_level != null
+              ? "Level " + link.step.spell.scheduled_level
+              : undefined,
+            link.step.spell.summary,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : link.title),
     displayKey:
       link.step && target.kind !== "record"
         ? poolCard(link.step, link.subject)
@@ -876,7 +895,7 @@ export function linkItem(link: ProgressionLinkView): GraphItem {
     offerMaximum: link.offer_maximum,
     navigation:
       target.kind === "record" ? rootNavigation(target.record_key) : undefined,
-    optionCount: link.option_count,
+    optionCount: link.step?.spell ? link.step.spell.graph?.onward : link.option_count,
     qualifications: link.qualifications,
   };
 }
@@ -1121,7 +1140,8 @@ export function* branchChoices(
               : undefined,
             kind: supplied ? "offer" : member || reverse ? "member" : "consequence",
             label:
-              proof.scheduled && (member || reverse)
+              proof.spell?.graph?.provider ??
+              (proof.scheduled && (member || reverse)
                 ? reverse
                   ? neighbor.label
                   : (offer?.providerLabel ?? item.label)
@@ -1130,7 +1150,7 @@ export function* branchChoices(
                   : (prior?.label ??
                     offer?.providerLabel ??
                     item.sourceLabel ??
-                    item.label),
+                    item.label)),
             target: reverse ? owner : next,
             count: reverse
               ? item.optionCount
@@ -1332,6 +1352,8 @@ export function* branchChoices(
         ...(decisions?.choices ?? []),
         ...scheduled.keys(),
       ]) {
+        // The picker also offers Search for ranks without a drawable path.
+        if (!incoming && link.step?.spell?.graph?.onward === 0) continue;
         const origins =
           incoming && !link.step
             ? item.origins?.filter(
@@ -1375,7 +1397,10 @@ export function* branchChoices(
           linkTarget: linkedTarget(link),
         };
         if (graphItemId(next) === id) continue;
-        if (link.step) next.sourceLabel = incoming ? item.sourceLabel : item.label;
+        const reverseRank = incoming ? link.step?.spell?.graph : undefined;
+        if (link.step)
+          next.sourceLabel =
+            reverseRank?.provider ?? (incoming ? item.sourceLabel : item.label);
         const route: ProgressionRoute = {
           kind: role === "reference" ? "reference" : "build_link",
           role,
@@ -1386,8 +1411,16 @@ export function* branchChoices(
           evidence: null,
         };
         if (target.visit_scope) {
-          next.visitLabel = incoming ? item.visitLabel : "Through " + item.label;
-          next.visitSource = incoming ? item.visitSource : id;
+          if (reverseRank && link.step) {
+            next.visitLabel = "Through " + reverseRank.provider;
+            next.visitSource = subjectId({
+              kind: "record",
+              record_key: link.step.provider,
+            });
+          } else {
+            next.visitLabel = incoming ? item.visitLabel : "Through " + item.label;
+            next.visitSource = incoming ? item.visitSource : id;
+          }
         }
         const receipts = incoming ? link.step?.member_routes : undefined;
         if (receipts?.length) {
@@ -1418,6 +1451,9 @@ export function* branchChoices(
         ...view.page.links,
         ...(view.page.contributions ?? []),
       ]) {
+        // Spell advancement describes the source. Its navigable destinations
+        // are the named awards, rank choices and separate list access.
+        if (!incoming && isSpellAdvancement(route)) continue;
         const next = graphNodeItem(neighbor);
         // The card can represent several visits. A grant returns to its
         // supplying occurrence, even when that is not the displayed visit.

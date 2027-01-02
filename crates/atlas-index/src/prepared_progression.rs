@@ -9,7 +9,6 @@ use atlas_domain::{CompanionCapability, RecordKey};
 use atlas_record::{
     progression::{
         self, CreationInput, CreationProjection, CreationSupplement,
-        access::ARCHETYPES_JOURNAL,
         awards::{self, Award, GrantPart, ReceiptReceiver},
         class_sources::ClassPreparation,
         companions::{CompanionEvidence, CompanionOwners, CompanionProvider, catalogs},
@@ -35,6 +34,7 @@ pub(crate) struct Preparation {
 
 pub(crate) struct Prepared<'a> {
     inputs: &'a Preparation,
+    spells: progression::SpellAdvancementPreparation,
     deferred: BTreeMap<RecordKey, Vec<Award>>,
     companions: BTreeMap<RecordKey, Vec<(CompanionCapability, CompanionProvider)>>,
 }
@@ -52,26 +52,33 @@ impl Preparation {
         self.owners.observe(record);
         let rules = progression::RuleInputs::read(record);
         self.classes.observe(&rules, hash);
-        if record.key().to_string() == ARCHETYPES_JOURNAL {
-            self.spells = progression::SpellAdvancementPreparation::from_journal(record);
-        }
         self.support.observe(&rules);
         self.deferred.observe(&rules);
         self.selectors.observe(&rules, hash);
+        self.spells.observe(&rules, hash, &self.selectors.decisions);
         if let Some(receiver) = ReceiptReceiver::from_source(&rules) {
             self.receivers.insert(record.key().clone(), receiver);
         }
         rules
     }
 
-    pub fn needs_links(record: &SourceBackedRecord) -> Result<bool, IndexError> {
-        Ok(record.key().pack().as_str() == "classes"
+    pub fn needs_links(&self, record: &SourceBackedRecord) -> Result<bool, IndexError> {
+        Ok(self.spells.needs_links(record.key())
+            || record.key().pack().as_str() == "classes"
             || catalogs()
                 .map_err(|e| IndexError::Invalid(e.into()))?
                 .values()
                 .any(|catalog| catalog.keys().any(|key| key == record.key())))
     }
 
+    pub fn observe_references(
+        &mut self,
+        record: &SourceBackedRecord,
+        locator: &atlas_record::source_content::SourceContentLocator,
+        references: &[atlas_record::source_content::ContentReferenceOccurrence],
+    ) {
+        self.spells.observe_references(record, locator, references)
+    }
     pub fn observe_links(
         &mut self,
         rules: &progression::RuleInputs<'_>,
@@ -100,6 +107,11 @@ impl Preparation {
     }
 
     pub fn finish(&self) -> Result<Prepared<'_>, IndexError> {
+        self.deferred
+            .validate_rosters()
+            .map_err(IndexError::Invalid)?;
+        let mut spells = self.spells.clone();
+        spells.finish().map_err(IndexError::Invalid)?;
         let mut companions = BTreeMap::<_, Vec<_>>::new();
         for (&capability, catalog) in catalogs().map_err(|e| IndexError::Invalid(e.into()))? {
             for provider in catalog.providers(&self.companions) {
@@ -110,6 +122,7 @@ impl Preparation {
             }
         }
         Ok(Prepared {
+            spells,
             inputs: self,
             deferred: self.deferred.finish(&self.classes.opportunities()),
             companions,
@@ -162,7 +175,29 @@ impl Prepared<'_> {
         let inputs = self.inputs;
         facts.sections.membership =
             encode(membership_terms(record, &source.content, &source.content_hash).as_ref())?;
-        facts.sections.selectors = encode(inputs.selectors.selectors(rules).as_ref())?;
+        let named = if admitted {
+            self.spells
+                .named(
+                    record,
+                    &source.content_hash,
+                    &links,
+                    |key, benefit, written_name| {
+                        inputs
+                            .receivers
+                            .get(key)
+                            .is_some_and(|r| r.permits_spell(benefit, written_name))
+                    },
+                )
+                .map_err(IndexError::Invalid)?
+        } else {
+            Vec::new()
+        };
+        facts.sections.selectors = encode(
+            inputs
+                .selectors
+                .selectors(rules, self.spells.selector(record.key(), &named))
+                .as_ref(),
+        )?;
         let prepared = admitted.then(|| {
             inputs
                 .support
@@ -188,7 +223,7 @@ impl Prepared<'_> {
         let supplement = creation.authored(rules, Some(&evidence.grants));
         facts.sections.creation = encode(supplement.as_ref())?;
         let start = creation.project(supplement.as_ref(), &evidence.grants);
-        let receipts = awards::prepare_receipts(
+        let mut receipts = awards::prepare_receipts(
             rules,
             &links,
             &substitutions,
@@ -197,6 +232,7 @@ impl Prepared<'_> {
             schedule.as_ref(),
             |key| inputs.receivers.get(key),
         );
+        receipts.extend(named);
         let header = &mut facts.sections;
         header.diagnostics = array(&evidence.diagnostics)?;
         header.restrictions = array(&progression::restricted_lore(record, &evidence))?;
@@ -219,7 +255,13 @@ impl Prepared<'_> {
         if let Some(access) = inputs.classes.spell_list_grant(record) {
             facts.grants.push(GrantPart::from(access));
         }
-        let (spells, unresolved) = inputs.spells.grants(record);
+        let (mut spells, mut unresolved) = self.spells.grants(record);
+        self.spells.benefits(
+            record,
+            inputs.classes.spell_table(record.key()),
+            &mut spells,
+            &mut unresolved,
+        );
         facts.grants.extend(spells.into_iter().map(GrantPart::from));
         header.unresolved = array(&unresolved)?;
         let earlier = self

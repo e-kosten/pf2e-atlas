@@ -341,13 +341,89 @@ adds two cantrips to your repertoire. Browsing leaves the graph unchanged.
 Open **Druid Spellcasting** and follow **Primal spells** to see which
 features give access to that list. In Graph, draw the same connection.
 Druid gives access at level 1. For a sorcerer, witch or summoner, check
-the bloodline, patron or eidolon condition on the route. **Browse primal
-spells** opens the base list in Search. Individual spell awards have
-their own routes.
+the bloodline, patron or eidolon condition on the route. In List,
+**Browse all primal spells in Search** appears below the title divider.
+Individual spell awards have their own routes.
 
-Open a class or its spellcasting feature and expand **Daily cantrips and
-spell slots** to compare levels. Each row gives the total for that level.
-For an animist, check the prepared and apparition tables separately.
+In **Wizard Spellcasting**, read across the first row. **New spells**
+shows the ten cantrips and five rank-1 spells added to the book.
+**Daily capacity by rank** shows five cantrips and two rank-1 slots.
+At level 1, switch between **Rank 1** and **Cantrips**. Select the
+level 5 row to see the two book additions for that level and the eligible
+ranks. From a level button, press Right Arrow to focus the details heading.
+Press Tab there to reveal **Back to row**. In a narrow pane,
+choose a level directly. **Class table** opens the source.
+
+In List, **Spells used in prerequisites** starts with cantrips, then
+lists spells alphabetically within each rank. Follow **Can cast Fireball**
+to open the casting requirement. The three feats beside **Fireball**
+also require **Spell Trickster Dedication**. Adding Fireball to a
+spellbook alone leaves both requirements open. An **or** between
+requirements means either alternative works.
+
+In Graph, open **Add connections** on **Wizard Spellcasting**. Draw
+**Rank 3 arcane spells**, then **Fireball**. The wizard can add two
+spells at level 5, shared across ranks 1 through 3. Drawing a second
+rank lets you explore another path without spending either pick.
+**Compare paths** lets you put **Basic Wizard Spellcasting** beside
+the class route and check its different trigger and common-spell limit.
+
+Open **Add connections** on the feature and use **Search** beside a
+rank to browse its full set of spells. You can still search a rank
+after drawing it. Ranks with no onward paths offer Search alone.
+Select a rank card to check its source and shared allowance. For a bard,
+the rank you choose is the rank learned. A lower-rank spell can appear
+there if it can be learned heightened.
+
+Follow **Arcane spells** to see sources of access and which spells on the
+list appear in prerequisites. **Dispel Magic** leads to **Interweave
+Dispel**, which requires the spell in your repertoire. That link also
+appears for a qualifying bard repertoire choice. A wizard spellbook
+choice can include Dispel Magic in Search without showing this link.
+
+In List on **Wizard Spellcasting**, follow **Learn a Spell** below the schedule
+to read how to add a spell between levels. On **Bard Spellcasting**,
+look below the repertoire choices for when you can swap or retrain a
+spell. Use the book icon to read the full feature, including how to
+prepare or cast spells. If an older link opens a removed overview,
+choose **Find subject** and search for the feature or feat.
+
+On **Witch Spellcasting**, use **Explore a tradition** to view the spells
+available through a patron of that tradition. Switching traditions shows
+another way to use the same allowance. At level 1 your familiar learns ten
+cantrips and five rank-1 spells. The daily table shows how many you can
+prepare. Follow your patron or a lesson separately to see its named spells.
+
+For **Divine Access**, follow **Flames** to find deities sharing a domain
+with that mystery. **Moloch** shares fire. You can select up to three
+cleric spells from one source. You add them to your list at level 11 and to
+your repertoire when you can cast spells of their rank. A rank-7 spell
+such as **Fiery Body** normally joins the repertoire at level 13.
+
+Follow **Search** beside an allowance to browse its potential spells.
+The choice in Progression explains the pick count, timing and conditions.
+Use Back to return to it. Search opens with ordinary filters you can edit
+or clear.
+
+For example, a primal sorcerer’s rank-2 options can include **Calm**
+through the Nymph bloodline. The filter matches the usual primal spells
+**or** specific exceptions by **Record**. Open the Record filter to see
+the named spells. A shared link keeps those particular records. After a
+rules update, reopen the choice for its current options.
+
+Open **School of Battle Magic** for a separate curriculum allowance.
+At level 5 follow **Earthbind** or **Fireball**. You can draw both
+in Graph to compare them. The curriculum still gives one choice at
+that rank. When a branch contributes
+options to a shared allowance, compare the base and branch spells together.
+For example, Cascade Bearers adds Mystic Armor and Force Barrage alongside
+Alarm for the same two rank-1 choices.
+
+Daily capacity shows totals for that level. Highlighted cells show
+increases. Compare **Bard Spellcasting** at levels 19 and 20. Magnum
+Opus adds two spells at 19 and gives a single restricted slot. That slot
+remains at 20. For an animist, check prepared and apparition totals
+separately.
 
 ### Compare results in a table
 
@@ -543,8 +619,8 @@ When a named choice is the only decision, the count includes its candidates.
 On **Adopted Ancestry**, open **Choose an ancestry** to see them.
 
 In Graph, use the plus on a card to browse connections. The arrows beside
-it show which directions have more to draw. **Leads to** appears on its
-own line under a choice. Drawing or removing connections leaves this count
+it show which directions have more to draw. In the picker, **Leads to**
+appears on its own line under a choice. Drawing or removing connections leaves this count
 unchanged. Use the branching arrow beside the search field to show only
 choices with a **Leads to** count. For example, search for **Terrain** in
 a Fighter’s level 7 general feat slot. Turn on **Leads to options** to keep

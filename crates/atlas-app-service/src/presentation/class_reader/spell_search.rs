@@ -106,10 +106,56 @@ pub(crate) fn cantrips(effect: &atlas_domain::Effect) -> Option<ReferenceFilterA
     let Advancement::Spell(spell) = change.as_ref() else {
         return None;
     };
-    let common_only = match spell.effect {
-        Benefit::InnateCantrip { .. } | Benefit::RepertoireCantrips { .. } => false,
-        Benefit::SpellbookCantrips { .. } => true,
-        _ => return None,
-    };
-    Some(list(spell.tradition, Some(common_only)))
+    if let Benefit::Contribution { rule } = spell.effect {
+        use atlas_domain::{SpellOperation, SpellRank};
+        let (focus, rank) = match rule.operation {
+            SpellOperation::ElementalFocus { listed_rank, .. } => (true, listed_rank),
+            SpellOperation::Book {
+                pool: atlas_domain::SpellPool::ElementTrait,
+                learned_rank,
+                ..
+            } => (false, learned_rank),
+            _ => return None,
+        };
+        let kind = if focus {
+            "focus_spell"
+        } else if rank == SpellRank::Cantrip {
+            "cantrip"
+        } else {
+            "spell"
+        };
+        let eq = |field: &str, value| {
+            QueryPredicate::new(QueryExpression::Compare {
+                field: field.into(),
+                op: QueryCompare::Eq,
+                value,
+            })
+        };
+        let mut children = vec![
+            eq("kind", QueryLiteral::String(kind.into())),
+            eq("spell.focus", QueryLiteral::Boolean(focus)),
+            QueryPredicate::new(QueryExpression::SetMatch {
+                field: "traits".into(),
+                op: QuerySetMatch::IncludesAny,
+                values: ["air", "earth", "fire", "metal", "water", "wood"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            }),
+        ];
+        if let SpellRank::Exact { rank } = rank {
+            children.push(eq("spell.rank", QueryLiteral::Number(rank.into())));
+        }
+        return Some(ReferenceFilterActionView {
+            label: match rank {
+                SpellRank::Cantrip => "Search elemental cantrips".into(),
+                SpellRank::Exact { rank } if focus => {
+                    format!("Search elemental rank-{rank} focus spells")
+                }
+                SpellRank::Exact { rank } => format!("Search elemental rank-{rank} spells"),
+                _ => "Search all six elements · check your chosen trait and access".into(),
+            },
+            predicate: QueryPredicate::new(QueryExpression::AllOf { children }),
+        });
+    }
+    None
 }

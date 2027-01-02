@@ -15,6 +15,7 @@ import { invalidFilterUrl, urlLiteral, urlString, urlTuple } from "./filterUrlVa
 
 // Version 4 is a compact transport for the existing query tree, not a query language.
 const VERSION = "4.";
+export const MAX_FILTER_URL_LENGTH = 16_384;
 export const UNSUPPORTED_FILTER_URL =
   "This search link uses an unsupported filter version.";
 const { compressToEncodedURIComponent, decompressFromEncodedURIComponent } = LZString;
@@ -84,7 +85,7 @@ function pack(node: QueryPredicate): unknown[] {
 }
 
 export function decodeFilterUrl(encoded: string): QueryPredicate {
-  if (encoded.length > 16_384) invalidFilterUrl();
+  if (encoded.length > MAX_FILTER_URL_LENGTH) invalidFilterUrl();
   if (!encoded.startsWith(VERSION)) throw new Error(UNSUPPORTED_FILTER_URL);
   const payload = encoded.slice(VERSION.length);
   if (!/^[A-Za-z0-9_-]+$/.test(payload)) invalidFilterUrl();

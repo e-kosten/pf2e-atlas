@@ -129,10 +129,12 @@ pub use progression::{
     ProgressionRouteEvidenceKind, ProgressionRouteEvidenceView, ProgressionRouteLevelView,
     ProgressionRoutePrerequisitePolicy, ProgressionRouteQualificationView, ProgressionRulesView,
     ProgressionScheduledPickView, ProgressionSelectorView, ProgressionSourceCategory,
-    ProgressionSourceNoteView, ProgressionStepView, ProgressionSubject, ProgressionSubjectRead,
-    ProgressionSubjectRequest, ProgressionSubjectResponse, ProgressionSubjectResult,
-    ProgressionSubjectView, ProgressionView, ProgressionWitnessView,
-    ProgressionWorkspaceHeaderView, RecordProgressionHintView,
+    ProgressionSourceNoteView, ProgressionSpellInputView, ProgressionStepView, ProgressionSubject,
+    ProgressionSubjectRead, ProgressionSubjectRequest, ProgressionSubjectResponse,
+    ProgressionSubjectResult, ProgressionSubjectView, ProgressionView, ProgressionWitnessView,
+    ProgressionWorkspaceHeaderView, RecordProgressionHintView, SpellAlternativeView,
+    SpellDependentView, SpellDisplay, SpellGraphRankView, SpellOfferView, SpellPathRank,
+    SpellPlacement,
 };
 mod definitions;
 mod traits;
@@ -190,10 +192,11 @@ mod prepared_content;
 mod presentation;
 mod reference_profiles;
 pub use reference_profiles::{
-    AncestryReferenceView, ArmyReferenceView, AttributeChoiceView, ClassAdvancementView,
-    ClassCastingNoteView, ClassCastingView, ClassChoiceView, ClassFeatureKind, ClassFeatureView,
-    ClassJournalChoiceView, ClassJournalView, ClassLevelView, ClassReferenceView,
-    ClassScheduleChoiceView, ClassScheduleKind, ClassSpellSearchView, ClassUnavailableScheduleView,
+    AncestryReferenceView, ArmyReferenceView, AttributeChoiceView, CastingAdditionView,
+    CastingLevelView, CastingTrack, CastingTrackView, ClassAdvancementView, ClassCastingNoteView,
+    ClassCastingView, ClassChoiceView, ClassFeatureKind, ClassFeatureView, ClassJournalChoiceView,
+    ClassJournalView, ClassLevelView, ClassReferenceView, ClassScheduleChoiceView,
+    ClassScheduleKind, ClassSpellSearchView, ClassUnavailableScheduleView,
     ClassWeaponProficiencyView, DeityReferenceView, DeitySanctificationView, HeritageReferenceView,
     ObjectDefensesReferenceView, ReferenceGrantView, VehicleReferenceView,
 };
@@ -327,6 +330,6 @@ pub use search::{
     SearchConnectionScope, SearchCoverageView, SearchCriteria, SearchLaneView,
     SearchMatchSectionView, SearchModeSummary, SearchPageRequest, SearchPageView,
     SearchRecoveryAction, SearchRecoveryRequest, SearchRecoveryView, SearchResultDetail,
-    SearchResultRow, SearchResultsPage, SearchResultsRequest, SearchWitnessView,
+    SearchResultRow, SearchResultsPage, SearchResultsRequest, SearchWitnessView, SpellMatchView,
     StaticSearchContext,
 };

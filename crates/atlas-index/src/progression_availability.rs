@@ -94,6 +94,11 @@ pub(crate) fn compile_has_progression(
 }
 
 impl SqliteIndexReader {
+    pub fn has_spell_advancement(&self, key: &RecordKey) -> Result<bool, IndexError> {
+        self.count_statement();
+        Ok(self.native()?.prepare_cached("SELECT 1 FROM records r JOIN progression_outcomes o ON o.owner_record_id=r.record_id WHERE r.key=?1 AND o.spell_benefit IS NOT NULL AND o.operation NOT IN ('grant','spell_receipt','deferred_grant')")?.exists([key.to_string()])?)
+    }
+
     pub fn record_has_progression(&self, key: &RecordKey) -> Result<bool, IndexError> {
         let mut parameters = Vec::new();
         let requested = parameter(&mut parameters, key.to_string().into());

@@ -12,6 +12,8 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 #[derive(OpenApi)]
 #[openapi(components(schemas(
     atlas_app_model::CastingEntryContextView,
+    atlas_app_model::ProgressionPathAccessView,
+    atlas_app_model::SpellOfferView,
     atlas_app_model::StaticSearchContext,
     atlas_domain::GuardTest,
     atlas_domain::QueryExpression

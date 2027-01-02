@@ -8,11 +8,20 @@ pub(in crate::progression) struct RecordChoices<'a> {
     pub key: &'a RecordKey,
     pub binding: Option<&'a RecordBinding>,
     pub counts: bool,
+    pub ranked: bool,
 }
 
-fn instructions(dest: &totals::Destinations<'_>) -> Vec<String> {
+fn instructions(reader: &ChoiceProjection<'_>, dest: &totals::Destinations<'_>) -> Vec<String> {
     let mut instructions = Vec::new();
-    for rule in dest.local.iter().flat_map(|route| labels(route)) {
+    for rule in dest.local.iter().flat_map(|route| {
+        if route.decision.mode == Terms::Literal
+            && let Some(note) =
+                paths::inputs::spells::attunement_instruction(reader, &route.provider)
+        {
+            return vec![note];
+        }
+        labels(route)
+    }) {
         if !instructions.contains(&rule) {
             instructions.push(rule);
         }
@@ -32,7 +41,7 @@ impl RecordChoices<'_> {
         let catalog = &self.reader.catalog;
         let gate = totals::gate_level(catalog, self.binding.map(|b| &b.route));
         let n = dest.local.len();
-        dest.local.retain(|r| !offers.covers(r));
+        dest.local.retain(|r| !offers.covers(catalog, r));
         if dest.local.len() != n {
             dest.direct.retain(|k| {
                 dest.local.iter().any(|r| r.candidates.contains(k))
@@ -73,8 +82,9 @@ impl RecordChoices<'_> {
             _ => CandidateSource::Local(&dest.local),
         };
         let mut page = candidate_page(self.reader, &dest.direct, source, offset, self.counts)?;
+        paths::inputs::spells::attuned_actions(self.reader, self.key, &mut page)?;
         if offset == 0 {
-            page.instructions = instructions(dest);
+            page.instructions = instructions(self.reader, dest);
         }
         Ok(page)
     }
@@ -151,6 +161,13 @@ impl RecordChoices<'_> {
                 notes.push("Gain this cause’s edicts and anathema only.".into());
             } else {
                 notes.extend(labels(route));
+                if route.decision.mode == Terms::SpellSource
+                    && let Some(prior) = scope.and_then(|s| s.prior.as_ref())
+                    && let Some((domain, check)) =
+                        spell_overlap(&retrieval.catalog, &route.provider, prior, self.key)
+                {
+                    notes.push(if check{format!("Shared domain · {domain}. Confirm whether this source or alternate domain qualifies.")}else{format!("Shared domain · {domain}")});
+                }
             }
         }
         Ok(notes)
@@ -169,11 +186,24 @@ impl RecordChoices<'_> {
             qualifications: self.context()?,
             ..Default::default()
         };
+        if ordinary {
+            for route in catalog
+                .from_provider(key)
+                .filter(|r| r.decision.mode == Terms::Literal && offers.covers(catalog, r))
+            {
+                view.qualifications.extend(labels(route));
+            }
+        }
         if ordinary || ancestry {
             view.choices = offers.forward(retrieval, key, binding)?;
             if ordinary {
                 view.choices
                     .extend(collections::slots::required(retrieval, key)?);
+                if mode != Some(Terms::Reduced)
+                    && let Some(link) = paths::inputs::casting_link(retrieval, key)?
+                {
+                    view.choices.push(link);
+                }
             }
         }
         if ancestry {
@@ -181,7 +211,11 @@ impl RecordChoices<'_> {
         }
         let initial = matches!(mode, Some(Terms::AdditionalMuse | Terms::AdditionalOrder));
         let decisions = ordinary && catalog.from_provider(key).any(|r| !r.candidates.is_empty());
-        if initial || decisions || selected.is_some_and(|r| r.decision.mode == Terms::Champion) {
+        if initial
+            || decisions
+            || selected
+                .is_some_and(|r| matches!(r.decision.mode, Terms::Champion | Terms::SpellSource))
+        {
             let dest = self.destinations(offers)?;
             if let Some(choice) = &dest.continuation {
                 view.choices.push(choice.link(catalog, counts)?);
@@ -227,7 +261,7 @@ impl RecordChoices<'_> {
                 view.direct_options = Some(self.direct(&dest, 0)?);
             } else {
                 // An empty path has no Options section to explain the restriction.
-                view.qualifications.extend(instructions(&dest));
+                view.qualifications.extend(instructions(self.reader, &dest));
             }
         }
         view.facts = facts::outcomes(retrieval, key, selected)?;
@@ -269,19 +303,26 @@ impl RecordChoices<'_> {
             view.ancestry_feat_pools.clear();
             view.pool_preview = None;
         }
-        let query = if self.reader.member_origin.is_none() && self.binding.is_none() {
-            PoolQuery::Record(self.key)
-        } else {
+        let unbound = self.reader.member_origin.is_none() && self.binding.is_none();
+        let query = if !unbound {
             PoolQuery::Provider(self.key)
+        } else if view.family.is_some() {
+            PoolQuery::Overview(self.key)
+        } else {
+            PoolQuery::Record(self.key)
         };
-        let offers = RecordOffers::load(self.reader, query)?;
+        let mut offers = RecordOffers::load(self.reader, query)?;
+        let decisions = self.outgoing(&offers)?;
+        if matches!(query, PoolQuery::Overview(_)) {
+            view.spell_lists = offers.take_spell_lists(self.reader, self.key)?;
+        }
         view.available_through.choices = self.incoming(Some(&offers))?;
         if let Some(header) = &mut view.workspace_header {
             header.selection = self.selection()?;
+            header.has_progression |= header.selection.is_some();
             header.has_progression =
                 header.has_progression || available(&self.reader.catalog, self.key);
         }
-        let decisions = self.outgoing(&offers)?;
         view.choices = decisions.choices;
         view.facts = decisions.facts;
         view.qualifications = decisions.qualifications;
@@ -297,10 +338,26 @@ impl RecordChoices<'_> {
             header.has_progression || available(&self.reader.catalog, self.key);
         header.qualifications = self.context()?;
         header.selection = self.selection()?;
+        header.has_progression |= header.selection.is_some();
         if self.counts {
             header.option_count = match self.binding.filter(|b| b.ancestry_only()) {
                 Some(binding) => {
                     totals::ancestry_count(&self.reader.catalog, self.key, &binding.route)
+                }
+                None if self.ranked => {
+                    let spells = self
+                        .reader
+                        .immediate_spell_offers(&BTreeSet::from([self.key.clone()]))?;
+                    // A candidate total is not a count of onward Graph paths.
+                    if spells.is_empty() {
+                        let n = self
+                            .reader
+                            .record_destinations(self.key, self.binding, &[])?
+                            .total;
+                        (n > 0).then_some(n)
+                    } else {
+                        None
+                    }
                 }
                 None => self.reader.member_count(self.key, self.binding)?,
             };
@@ -321,12 +378,25 @@ impl RecordChoices<'_> {
             return Ok(());
         }
         let decisions = match direction {
-            ProgressionPathDirection::Incoming => ProgressionDecisionsView {
-                choices: self.incoming(None)?,
-                ..Default::default()
-            },
+            ProgressionPathDirection::Incoming => {
+                let choices = if self.ranked
+                    && self.reader.member_origin.is_none()
+                    && self.binding.is_none()
+                {
+                    let mut offers = RecordOffers::load(self.reader, PoolQuery::Record(self.key))?;
+                    offers.ranked = true;
+                    self.incoming(Some(&offers))?
+                } else {
+                    self.incoming(None)?
+                };
+                ProgressionDecisionsView {
+                    choices,
+                    ..Default::default()
+                }
+            }
             ProgressionPathDirection::Outgoing => {
-                let offers = RecordOffers::load(self.reader, PoolQuery::Provider(self.key))?;
+                let mut offers = RecordOffers::load(self.reader, PoolQuery::Provider(self.key))?;
+                offers.ranked = self.ranked;
                 let mut view = self.outgoing(&offers)?;
                 if self.binding.is_none_or(RecordBinding::ordinary)
                     && self.key.pack().as_str() == "classes"
@@ -349,7 +419,7 @@ impl RecordChoices<'_> {
         browse: bool,
     ) -> AppServiceResult<()> {
         if self.counts {
-            totals::record(self.reader, result, browse)?;
+            totals::record(self.reader, result, browse, self.ranked)?;
         }
         if let Some(binding) = self.binding {
             paths::contributions::inherit(self.reader, binding, result, self.counts)?;

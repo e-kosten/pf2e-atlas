@@ -1,80 +1,483 @@
-import { Collapse } from "antd";
-import type { ClassCastingView } from "../../generated/atlas";
+import { scheduleInspection } from "./progressionVisit";
+import type { SlotSchedule } from "./SpellChanges";
+import { Button, Select } from "antd";
+import { useId, type ReactNode } from "react";
+import type {
+  ClassCastingView,
+  ProgressionLinkView as Link,
+} from "../../generated/atlas";
 import type { RecordReferenceHandler } from "./PreparedContent";
-import { GrantTable, type ScheduleState } from "./ProgressionOutcomes";
 import { ClassRecordLink } from "./ReferenceProfiles";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { rootNavigation } from "./useReferenceReading";
+import {
+  atLevel,
+  distinctClassLabels,
+  milestone,
+  useScheduleLayout,
+  useSpellInspection,
+  type Inspection,
+} from "./spellInspection";
+import "./spellProgression.css";
+
+function LevelPicker({
+  levels,
+  level,
+  select,
+  acquisition,
+}: {
+  acquisition: boolean;
+  levels: (number | null)[];
+  level: number | null;
+  select: (level: number | null) => void;
+}) {
+  const index = levels.indexOf(level);
+  return (
+    <div className="spell-levels spell-picker">
+      <Select
+        aria-label="Inspect level"
+        value={index}
+        onChange={(i) => select(levels[i])}
+        options={levels.map((n, i) => ({
+          value: i,
+          label:
+            n == null
+              ? acquisition
+                ? "On acquisition"
+                : "Other timing"
+              : "Level " + n,
+        }))}
+      />
+    </div>
+  );
+}
+
+function newSpells(link: Link) {
+  const spell = link.step!.spell!;
+  const n = spell.picks;
+  if (n == null) return spell.summary;
+  if (isCantrip(link)) return n + (n === 1 ? " cantrip" : " cantrips");
+  const rank = spell.learned_rank;
+  const noun = n === 1 ? "spell" : "spells";
+  if (rank?.kind === "through" && rank.maximum > 1)
+    return n + " " + noun + " of ranks 1–" + rank.maximum;
+  if (rank?.kind === "through" || rank?.kind === "exact")
+    return (
+      n + " rank-" + (rank.kind === "through" ? rank.maximum : rank.rank) + " " + noun
+    );
+  return spell.summary;
+}
+
+function DailyTable({
+  schedule,
+  index,
+  links,
+  level,
+  inspect,
+  details,
+}: {
+  schedule: ClassCastingView;
+  index: number;
+  links: readonly Link[];
+  level: number | null;
+  inspect?: (n: number) => void;
+  details: string;
+}) {
+  const table = schedule.tables[index],
+    track = schedule.tracks[index];
+  const offers = links.filter(
+    (l) =>
+      l.step?.spell?.schedule_track === track.track &&
+      l.step.provider === schedule.feature.record_key,
+  );
+  const changes = !!inspect && offers.length > 0;
+  const interactive = inspect && links.length > 0;
+  const slots = track.ranks.length;
+  return (
+    <div className="spell-slots">
+      <table aria-label={table.label}>
+        <thead>
+          <tr>
+            <th rowSpan={2} scope="col">
+              Level
+            </th>
+            {changes && (
+              <th rowSpan={2} scope="col" className="spell-additions">
+                New spells
+              </th>
+            )}
+            <th colSpan={slots + 1} scope="colgroup">
+              Daily capacity by rank
+            </th>
+          </tr>
+          <tr>
+            <th scope="col" aria-label={table.columns[1]}>
+              Cantrips
+            </th>
+            {track.ranks.map((rank, i) => (
+              <th scope="col" key={rank} aria-label={table.columns[i + 2]}>
+                {rank}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {track.levels.map((row, i) => {
+            const n = row.level;
+            if (!inspect && n !== level) return null;
+            const picks = atLevel(offers, n, schedule);
+            const extra = schedule.notes.flatMap((note) =>
+              note.addition?.level === n && note.addition.track === track.track
+                ? [note.addition]
+                : [],
+            );
+            const additions = [
+              ...picks.map(newSpells),
+              ...extra.map(
+                (a) =>
+                  a.count +
+                  " rank-" +
+                  a.rank +
+                  (a.count === 1 ? " spell*" : " spells*"),
+              ),
+            ];
+            const deltas = [row.cantrip_change, ...row.slot_changes];
+            return (
+              <tr
+                key={n}
+                data-current={!!interactive && level === n}
+                onClick={interactive ? () => inspect(n) : undefined}
+              >
+                <th scope="row">
+                  {interactive ? (
+                    <button
+                      type="button"
+                      aria-pressed={level === n}
+                      aria-controls={details}
+                      aria-label={"Inspect level " + n}
+                      aria-keyshortcuts="ArrowRight"
+                      onKeyDown={(event) => {
+                        if (event.key === "ArrowRight") {
+                          event.preventDefault();
+                          inspect(n);
+                          document
+                            .getElementById(details)
+                            ?.querySelector("h4")
+                            ?.focus();
+                        }
+                      }}
+                    >
+                      {n}
+                    </button>
+                  ) : (
+                    n
+                  )}
+                </th>
+                {changes && (
+                  <td className="spell-additions">{additions.join(", ") || "—"}</td>
+                )}
+                {table.rows[i].cells.slice(1).map((cell, j) => {
+                  const delta = deltas[j];
+                  return (
+                    <td
+                      key={j}
+                      data-change={delta > 0 ? "gain" : delta < 0 ? "loss" : undefined}
+                      aria-label={
+                        (cell.accessible_label ?? cell.text) +
+                        (delta
+                          ? ", " +
+                            (delta > 0 ? "increase" : "decrease") +
+                            " of " +
+                            Math.abs(delta)
+                          : "")
+                      }
+                    >
+                      {cell.text === "—" ? (
+                        <span className="spell-dash">·</span>
+                      ) : (
+                        cell.text
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function compactSpellRank(link: Link) {
+  const rank = link.step?.spell?.learned_rank;
+  if (rank?.kind === "cantrip") return "Cantrips";
+  if (rank?.kind === "exact") return "Rank " + rank.rank;
+  if (rank?.kind === "through")
+    return rank.maximum === 1 ? "Rank 1" : "Ranks 1–" + rank.maximum;
+}
+
+function isCantrip(link: Link) {
+  return link.step?.spell?.learned_rank?.kind === "cantrip";
+}
 
 export function ProgressionCasting({
   schedule,
-  schedules,
+  links: alternatives = [],
+  identity,
   onReference,
+  detail,
+  changes,
+  slotSchedule,
+  paths,
+  reverse = false,
 }: {
-  schedule: ClassCastingView;
-  schedules: ScheduleState;
+  schedule?: ClassCastingView | null;
+  links?: readonly Link[];
+  identity: string;
   onReference?: RecordReferenceHandler;
+  detail?: (link: Link) => ReactNode;
+  changes?: ReactNode;
+  slotSchedule?: SlotSchedule;
+  paths?: (link: Link, current: Inspection) => ReactNode;
+  reverse?: boolean;
 }) {
-  const inherited = useReferenceRecordNavigation();
-  const open = onReference ?? inherited;
-  const { feature, source, tables, notes } = schedule;
-  const key = JSON.stringify(["casting", feature.record_key]);
-  const expanded = schedules.isOpen(key);
+  const inherited = useReferenceRecordNavigation(),
+    open = onReference ?? inherited;
+  const { root, wide, retain } = useScheduleLayout(!schedule);
+  const [saved, save] = useSpellInspection(
+    schedule && detail && !reverse ? scheduleInspection : identity,
+  );
+  const branches = Array.from(
+    new Set(alternatives.flatMap((l) => l.step?.spell?.tradition_branch ?? [])),
+  ).sort();
+  const branch =
+    saved?.branch && branches.includes(saved.branch) ? saved.branch : branches[0];
+  const links = alternatives.filter(
+    (l) => !l.step?.spell?.tradition_branch || l.step.spell.tradition_branch === branch,
+  );
+  const id = useId();
+  const levels = [
+    ...new Set([
+      ...(schedule?.tracks.flatMap((t) => t.levels.map((l) => l.level)) ?? []),
+      ...links.map((l) => milestone(l, schedule)),
+    ]),
+  ];
+  // Reverse lookups can arrive in address order. Keep an initial untimed
+  // event (e.g. an archetype slot on acquisition) ahead of numbered levels.
+  const unplaced = levels[0] === null ? -Infinity : Infinity;
+  levels.sort((a, b) => (a ?? unplaced) - (b ?? unplaced));
+  const level = saved && levels.includes(saved.level) ? saved.level : levels[0];
+  const active = atLevel(links, level, schedule);
+  const unplacedLinks = atLevel(links, null, schedule);
+  const acquisition =
+    unplacedLinks.length > 0 &&
+    unplacedLinks.every((link) => link.step?.spell?.on_acquisition);
+  const selected =
+    active.find((l) => l.step?.offer === saved?.offer) ??
+    active.find((l) => !isCantrip(l)) ??
+    active[0];
+  const current: Inspection = {
+    ...(saved?.offer === selected?.step?.offer ? saved : {}),
+    level,
+    offer: selected?.step?.offer,
+  };
+  function change(next: Inspection) {
+    retain();
+    save({ branch, ...next });
+  }
+  function inspect(n: number | null) {
+    if (n !== level) change({ level: n });
+  }
+  const cadence = [
+    ...new Set(links.map((l) => l.step?.spell?.cadence).filter(Boolean)),
+  ];
+  const showMatrix = wide && !!schedule;
+  const capacity =
+    !schedule && !reverse && slotSchedule?.table({ level, inspect, details: id });
+  const hasDetail = links.length > 0;
+  const stacked = showMatrix && hasDetail;
+  const classes = distinctClassLabels(active);
+  const choices = active.length > 1 && (
+    <div className="spell-choices">
+      {active.map((l, index) => {
+        const s = l.step!.spell!;
+        return (
+          <Button
+            key={l.step!.offer}
+            size="small"
+            aria-pressed={l === selected}
+            onClick={() => change({ level, offer: l.step!.offer })}
+          >
+            {classes?.[index] ??
+              s.casting_branch ??
+              ((isCantrip(l) ||
+                (level === 1 && active.length === 2 && active.some(isCantrip))) &&
+              s.picks != null &&
+              compactSpellRank(l)
+                ? compactSpellRank(l) + " · " + s.picks
+                : s.summary)}
+          </Button>
+        );
+      })}
+    </div>
+  );
+  const jump = (selector: string) => {
+    const target = root.current?.querySelector<HTMLElement>(selector);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "center" });
+  };
+  const notes = (schedule?.notes ?? []).filter(
+    (note) => showMatrix || (level != null && level >= note.from_level),
+  );
+  const noteView = (note: ClassCastingView["notes"][number]) => (
+    <div key={note.rule.record_key} className="spell-footnote">
+      <ClassRecordLink
+        navigation={rootNavigation(note.rule.record_key)}
+        onReference={open}
+      >
+        {note.rule.title}
+      </ClassRecordLink>{" "}
+      · {note.text}
+    </div>
+  );
+  const exceptions = hasDetail
+    ? notes.filter((note) => note.addition?.level === level)
+    : [];
+  const slots = schedule && (
+    <>
+      {schedule.tables.map((table, i) => (
+        <section className="spell-track" key={schedule.tracks[i].track}>
+          <div className="spell-line">
+            <strong>{table.label}</strong>
+            {stacked && i === 0 && (
+              <Button
+                className="spell-details-jump"
+                size="small"
+                type="link"
+                onClick={() => jump(".spell-focus h4")}
+              >
+                Level details
+              </Button>
+            )}
+
+            {i === 0 && (
+              <ClassRecordLink
+                navigation={{ ...schedule.source, field: null, passage: null }}
+                onReference={open}
+                landing={schedule.source}
+              >
+                Class table
+              </ClassRecordLink>
+            )}
+          </div>
+          <DailyTable
+            schedule={schedule}
+            index={i}
+            links={links}
+            level={level}
+            inspect={showMatrix ? inspect : undefined}
+            details={id}
+          />
+        </section>
+      ))}
+      {showMatrix && (
+        <div className="spell-key">Highlighted totals show increases.</div>
+      )}
+      {notes.filter((note) => !exceptions.includes(note)).map(noteView)}
+    </>
+  );
   return (
-    <div className="progression-grant progression-casting">
-      <Collapse
-        size="small"
-        activeKey={expanded ? [key] : []}
-        onChange={(keys) => schedules.setOpen(key, keys.includes(key))}
-        destroyOnHidden
-        items={[
-          {
-            key,
-            label: <strong>Daily cantrips and spell slots</strong>,
-            children: (
-              <>
-                {tables.map((table, index) => (
-                  <div key={table.label} className="progression-casting__track">
-                    <div className="reference-profile__advancement-heading">
-                      <strong>{table.label}</strong>
-                      {index === 0 && (
-                        <ClassRecordLink
-                          navigation={{ ...source, field: null, passage: null }}
-                          landing={source}
-                          onReference={open}
-                        >
-                          Class table
-                        </ClassRecordLink>
-                      )}
-                    </div>
-                    <GrantTable
-                      scrollable
-                      table={table}
-                      routes={new Map()}
-                      schedules={schedules}
-                    />
-                  </div>
-                ))}
-                {notes.length > 0 && (
-                  <div className="progression-casting__notes">
-                    {notes.map(({ rule, text }) => (
-                      <p key={rule.record_key}>
-                        {text}{" "}
-                        <ClassRecordLink
-                          navigation={rootNavigation(rule.record_key)}
-                          onReference={open}
-                        >
-                          {rule.title}
-                        </ClassRecordLink>
-                      </p>
-                    ))}
+    <div
+      ref={root}
+      data-spell-list
+      data-schedule-length={levels.length}
+      className={"spell-offer" + (schedule ? " progression-casting" : "")}
+    >
+      {branches.length > 1 && (
+        <div className="spell-line">
+          <strong>Explore a tradition</strong>
+          <Select
+            aria-label="Explore a tradition"
+            value={branch}
+            popupMatchSelectWidth={false}
+            options={branches.map((value) => ({ value, label: value }))}
+            onChange={(value) => change({ level, branch: value })}
+          />
+        </div>
+      )}
+      {capacity}
+      <div className={stacked ? "spell-stack" : undefined}>
+        {showMatrix && (
+          <div className="spell-levels spell-matrix">
+            {cadence.map((c) => (
+              <p key={c}>{c}</p>
+            ))}
+            {slots}
+            {levels.includes(null) && (
+              <Button aria-pressed={level === null} onClick={() => inspect(null)}>
+                {acquisition ? "On acquisition" : "Other timing"}
+              </Button>
+            )}
+          </div>
+        )}
+        {(!showMatrix || hasDetail) && (
+          <div
+            className="spell-focus"
+            id={id}
+            tabIndex={-1}
+            aria-label="Spell details"
+            role="group"
+          >
+            <div className="spell-line">
+              {capacity ? null : showMatrix && level != null ? (
+                <>
+                  <h4 tabIndex={-1}>Level {level}</h4>
+                  <Button
+                    type="link"
+                    size="small"
+                    className="spell-return"
+                    onClick={() => jump(".spell-matrix button[aria-pressed=true]")}
+                  >
+                    Back to row
+                  </Button>
+                </>
+              ) : levels.length > 1 ? (
+                <>
+                  <h4>{reverse ? "Available levels" : "Advancement"}</h4>
+                  <LevelPicker
+                    acquisition={acquisition}
+                    level={level}
+                    levels={levels}
+                    select={inspect}
+                  />
+                </>
+              ) : (
+                level != null && <h4>Level {level}</h4>
+              )}
+              {stacked && choices}
+            </div>
+            {hasDetail && (
+              <div
+                className={schedule ? "spell-learning" : undefined}
+                aria-live="polite"
+              >
+                {!stacked && choices}
+                {selected && detail?.(selected)}
+                {exceptions.map(noteView)}
+                {!selected && exceptions.length === 0 && (
+                  <div className="spell-empty">
+                    No ordinary spell picks at this level.
                   </div>
                 )}
-              </>
-            ),
-          },
-        ]}
-      />
+              </div>
+            )}
+            {!showMatrix && slots}
+          </div>
+        )}
+      </div>
+      {capacity ? slotSchedule?.remaining : changes}
+      {selected && paths?.(selected, current)}
     </div>
   );
 }

@@ -91,11 +91,9 @@ impl AtlasAppService {
             for (index, target) in request.visits.into_iter().enumerate() {
                 cancel.check()?;
                 let key = &keys[index];
-                let evidence = if !records.contains_key(key) {
-                    None
-                } else {
+                let evidence = if let Some(record) = records.get(key) {
                     let has_later_scope = keys[index + 1..].contains(key);
-                    match batch.member(key, target.visit_scope.as_deref(), has_later_scope) {
+                    match batch.member(record, target.visit_scope.as_deref(), has_later_scope) {
                         Ok(result) => Some(result),
                         Err(error)
                             if matches!(
@@ -107,6 +105,8 @@ impl AtlasAppService {
                         }
                         Err(error) => return Err(error),
                     }
+                } else {
+                    None
                 };
                 visits.push(ProgressionDirectionVisit {
                     record_key: target.record_key,
@@ -139,10 +139,11 @@ struct Batch<'a> {
 impl Batch<'_> {
     fn member(
         &mut self,
-        key: &RecordKey,
+        record: &SourceRecordSummary,
         scope: Option<&str>,
         has_later_scope: bool,
     ) -> AppServiceResult<ProgressionDirectionEvidence> {
+        let key = &record.key;
         // A second binding needs private filters, but starts with the same
         // focused routes, selector membership and native ancestry data.
         let catalog = if has_later_scope {
@@ -218,7 +219,7 @@ impl Batch<'_> {
             graph_page(
                 self.retrieval,
                 &visit,
-                key,
+                record,
                 ProgressionPathDirection::Incoming,
             )
         })?;
@@ -227,7 +228,7 @@ impl Batch<'_> {
             graph_page(
                 self.retrieval,
                 owner,
-                key,
+                record,
                 ProgressionPathDirection::Outgoing,
             )
         })?;
@@ -246,7 +247,7 @@ fn annotated(
     mut result: ProgressionResult,
 ) -> AppServiceResult<ProgressionResult> {
     visit
-        .choices(key, false)
+        .choices(key, false, true)
         .ok_or_else(choices::invalid)?
         .annotate(&mut result, true)?;
     Ok(result)
@@ -255,9 +256,10 @@ fn annotated(
 fn graph_page(
     retrieval: &AtlasRetrievalService,
     visit: &ResolvedVisit<'_>,
-    key: &RecordKey,
+    record: &SourceRecordSummary,
     direction: ProgressionPathDirection,
 ) -> AppServiceResult<ProgressionDirectionGraph> {
+    let key = &record.key;
     let options = visit.graph(graph::Options {
         browse_selections: true,
         native_pools: true,
@@ -266,9 +268,12 @@ fn graph_page(
     });
     let mut page = graph::record_paths(retrieval, key, direction, 0, None, PAGE_SIZE, options)?;
     visit
-        .choices(key, false)
+        .choices(key, false, true)
         .ok_or_else(choices::invalid)?
         .graph(direction, 0, None, &mut page)?;
+    if direction == ProgressionPathDirection::Outgoing {
+        graph::section_headings(retrieval, record, &mut page);
+    }
     let result = ProgressionResult::Graph {
         subject: ProgressionSubject::Record {
             record_key: key.to_string(),

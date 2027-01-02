@@ -87,6 +87,14 @@ pub(super) fn title(reader: &ChoiceProjection<'_>, key: &PoolKey) -> AppServiceR
         .ok_or_else(invalid)
 }
 
+pub(super) fn catch_up(
+    trigger: &atlas_domain::SpellAdvancement,
+    scheduled: Option<u8>,
+) -> Option<&'static str> {
+    matches!((trigger.level, scheduled), (Some(level), Some(actual)) if level < actual)
+        .then_some("Confirm whether earlier milestones apply when you gain the feat.")
+}
+
 pub(super) fn notes(offer: &PoolOffer) -> Vec<String> {
     match &offer.source {
         PoolSource::Decision(decision) => {
@@ -131,10 +139,21 @@ pub(super) fn notes(offer: &PoolOffer) -> Vec<String> {
             if let Some(trigger) = &spell.trigger
                 && let SpellAdvancementEffect::SpellSlot { rank, .. } = trigger.effect
             {
-                let timing = trigger.level.map_or("on acquisition".to_owned(), |level| {
-                    format!("at level {level}")
-                });
+                if let Advancement::Spell(addition) = &spell.advancement
+                    && addition.effect.pick().is_some()
+                {
+                    // The linked Basic journal supports the supplier, not the timing of this slot.
+                    notes = vec![addition.written.clone()];
+                }
+                let timing = spell
+                    .scheduled_level
+                    .map_or("on acquisition".to_owned(), |level| {
+                        format!("at level {level}")
+                    });
                 notes.push(format!("When you gain a rank-{rank} slot {timing}."));
+                if let Some(note) = catch_up(trigger, spell.scheduled_level) {
+                    notes.push(note.into());
+                }
             }
             notes
         }
@@ -286,29 +305,36 @@ impl Visit<'_> {
                 }
                 return Ok(occurrence.into_iter().collect());
             }
-            PoolSource::Spell { part, step, effect } => {
+            PoolSource::Spell {
+                part,
+                step,
+                effect,
+                qualification,
+            } => {
                 let Some(spell) = &offer.spell else {
                     return Ok(vec![]);
                 };
                 let Advancement::Spell(change) = &spell.advancement else {
                     return Ok(vec![]);
                 };
-                let picks = match change.effect {
-                    SpellAdvancementEffect::SpellbookCantrips { count }
-                    | SpellAdvancementEffect::RepertoireCantrips { count }
-                    | SpellAdvancementEffect::RepertoireAdditions { count }
-                    | SpellAdvancementEffect::SpellbookAdditions { count }
-                    | SpellAdvancementEffect::InnateCantrip { count, .. } => count,
-                    _ => return Ok(vec![]),
+                let Some(pick) = change.effect.pick() else {
+                    return Ok(vec![]);
                 };
+                let picks = pick.count;
                 let id = format!("spell:{part}:{step}:{effect}");
                 let source = spell.via.as_ref().unwrap_or(provider);
-                let fields = std::iter::once(evidence(source, change.field.clone())).chain(
-                    spell
-                        .trigger
-                        .iter()
-                        .map(|trigger| evidence(provider, trigger.field.clone())),
-                );
+                let fields = std::iter::once(evidence(source, change.field.clone()))
+                    .chain(
+                        spell
+                            .trigger
+                            .iter()
+                            .map(|trigger| evidence(provider, trigger.field.clone())),
+                    )
+                    .chain(
+                        qualification
+                            .iter()
+                            .map(|k| evidence(k, "/system/description/value".into())),
+                    );
                 occurrence::occurrence(
                     provider,
                     member,

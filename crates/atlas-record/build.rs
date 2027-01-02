@@ -16,6 +16,7 @@ mod title;
 use mappings::PrerequisiteMappings;
 use std::{error::Error, fs, path::PathBuf};
 
+const SPELL_TERMS: &str = "src/progression/spell_terms.toml";
 const COMPANIONS: &str = "src/progression/companions.toml";
 const SOURCE: &str = "src/progression/mappings.toml";
 
@@ -27,6 +28,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         RECORDS,
         SOURCE,
         COMPANIONS,
+        SPELL_TERMS,
         "declarations.rs",
         "build.rs",
         "src/progression/outcomes/evidence/types.rs",
@@ -51,7 +53,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         out.join("grant_evidence.json"),
         serde_json::to_vec(&catalogs.evidence)?,
     )?;
-    bundle_companions()?;
+    for (source, file) in [
+        (COMPANIONS, "companion_acquisition.json"),
+        (SPELL_TERMS, "spell_terms.json"),
+    ] {
+        let catalog: serde_json::Value = toml_edit::de::from_str(&fs::read_to_string(source)?)?;
+        fs::write(out.join(file), serde_json::to_vec(&catalog)?)?;
+    }
     let catalog = PrerequisiteMappings {
         mappings: toml_edit::de::from_str(&fs::read_to_string(SOURCE)?)?,
         records: catalogs.records,
@@ -61,14 +69,5 @@ fn main() -> Result<(), Box<dyn Error>> {
         out.join("prerequisite_mappings.json"),
         serde_json::to_vec(&catalog)?,
     )?;
-    Ok(())
-}
-
-fn bundle_companions() -> Result<(), Box<dyn Error>> {
-    let input = fs::read_to_string(COMPANIONS)?;
-    let catalog: serde_json::Value = toml_edit::de::from_str(&input)?;
-    let output = PathBuf::from(std::env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?)
-        .join("companion_acquisition.json");
-    fs::write(output, serde_json::to_vec(&catalog)?)?;
     Ok(())
 }

@@ -1,7 +1,9 @@
+import { SpellVisit } from "./spellInspection";
+import { SpellSources } from "./SpellProgression";
 import { useRecordProgressionView } from "./useRecordProgressionView";
 import { progressionContextQuery } from "./progressionContextQueries";
 import { ProgressionPathSections } from "./progressionContext";
-import { ListLinks, Qualifications } from "./ProgressionListLinks";
+import { ListLink, ListLinks, Qualifications } from "./ProgressionListLinks";
 import { useFirstListPage } from "./progressionListReads";
 import { progressionScroller } from "./progressionScroller";
 import {
@@ -12,6 +14,7 @@ import {
 import { optionInstructions, section as describeSection } from "./progressionSections";
 import { lazy, Suspense, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { ReadRecord } from "./ProgressionRelationship";
 import type { RecordNavigationView } from "../../generated/atlas";
 import {
   isArtifactGenerationChanged,
@@ -26,7 +29,11 @@ import {
   type WorkspaceProgressionMode,
 } from "./ProgressionModeControl";
 import { selectorSummary } from "./progressionAccessPresentation";
-import { type ContributionFocus } from "./progressionVisit";
+import {
+  type ContributionFocus,
+  progressionVisitKey,
+  recordVisitSubject,
+} from "./progressionVisit";
 import {
   type ProgressionRecordRoot,
   type ProgressionContributionRead,
@@ -120,66 +127,77 @@ function RecordProgressionContent({
     />
   );
   const body = (
-    <div className="record-progression__view" data-mode={mode} ref={surface}>
-      {transition.error != null && (
-        <ProgressionError
-          error={transition.error}
-          retry={transition.retry}
-          onReload={onReload}
-          reloadLabel={reloadLabel}
-        />
+    <SpellVisit.Provider
+      value={progressionVisitKey(
+        visit,
+        detail.artifact_generation,
+        recordVisitSubject(detail),
+        "spell-inspection",
       )}
-      {mode === "list" && (
-        <ProgressionListLayout
-          queryKey={["progression", generation, detail.selected.record_key]}
-          initialQuery={
-            progressionOverviewQuery(
-              detail.selected.record_key,
-              generation,
-              detail.visitScope,
-            ).queryKey
-          }
-        >
-          <ProgressionList
-            initialPage={initialPage}
-            selection={detail.selected}
-            generation={generation}
-            path={[]}
-            visitScope={detail.visitScope}
-            shownPrerequisiteKeys={NO_SHOWN_PREREQUISITES}
-            {...branches}
-            onReference={onReference}
+    >
+      <div className="record-progression__view" data-mode={mode} ref={surface}>
+        {transition.error != null && (
+          <ProgressionError
+            error={transition.error}
+            retry={transition.retry}
             onReload={onReload}
             reloadLabel={reloadLabel}
           />
-        </ProgressionListLayout>
-      )}
-      {(mode === "graph" || stagingGraph) && (
-        <Suspense
-          fallback={
-            preparingGraph ? null : <LoadingStatus label="Loading progression graph…" />
-          }
-        >
-          <ProgressionGraph
-            listTarget={listJump}
-            initialPage={initialPage}
-            key={graphKey}
-            detail={detail}
-            workspace={workspace.fillPane}
-            visit={visit}
-            surface={surface}
-            getScroller={() => progressionScroller(surface.current)}
-            onReaderJump={cancelReaderRestore}
-            onReference={onReference}
-            onReload={onReload}
-            reloadLabel={reloadLabel}
-            onList={(event) => changeMode("list", event.currentTarget)}
-            onFollow={followGraph}
-            onPrepared={transition.onGraphPrepared}
-          />
-        </Suspense>
-      )}
-    </div>
+        )}
+        {mode === "list" && (
+          <ProgressionListLayout
+            queryKey={["progression", generation, detail.selected.record_key]}
+            initialQuery={
+              progressionOverviewQuery(
+                detail.selected.record_key,
+                generation,
+                detail.visitScope,
+              ).queryKey
+            }
+          >
+            <ProgressionList
+              initialPage={initialPage}
+              selection={detail.selected}
+              generation={generation}
+              path={[]}
+              visitScope={detail.visitScope}
+              shownPrerequisiteKeys={NO_SHOWN_PREREQUISITES}
+              {...branches}
+              onReference={onReference}
+              onReload={onReload}
+              reloadLabel={reloadLabel}
+            />
+          </ProgressionListLayout>
+        )}
+        {(mode === "graph" || stagingGraph) && (
+          <Suspense
+            fallback={
+              preparingGraph ? null : (
+                <LoadingStatus label="Loading progression graph…" />
+              )
+            }
+          >
+            <ProgressionGraph
+              listTarget={listJump}
+              initialPage={initialPage}
+              key={graphKey}
+              detail={detail}
+              workspace={workspace.fillPane}
+              visit={visit}
+              surface={surface}
+              getScroller={() => progressionScroller(surface.current)}
+              onReaderJump={cancelReaderRestore}
+              onReference={onReference}
+              onReload={onReload}
+              reloadLabel={reloadLabel}
+              onList={(event) => changeMode("list", event.currentTarget)}
+              onFollow={followGraph}
+              onPrepared={transition.onGraphPrepared}
+            />
+          </Suspense>
+        )}
+      </div>
+    </SpellVisit.Provider>
   );
   return workspace.renderLayout(viewControl, body);
 }
@@ -219,6 +237,7 @@ function ProgressionList({
       overview.data?.result.choices,
       overview.data?.result.direct_options?.instructions,
     ),
+    overview.data?.result.choices?.filter((link) => link.step?.spell),
   );
   const unavailable = !overview.data || isArtifactGenerationChanged(overview.error);
   useFirstListPage(unavailable && !overview.error);
@@ -250,9 +269,10 @@ function ProgressionList({
     workspace_header,
   } = data.result;
   const origin = workspace_header?.selection?.provider.label;
-  const qualifications = origin
-    ? [...new Set(["Through " + origin, ...(data.result.qualifications ?? [])])]
-    : data.result.qualifications;
+  const qualifications =
+    origin && !workspace_header?.selection?.choice.step?.spell
+      ? [...new Set(["Through " + origin, ...(data.result.qualifications ?? [])])]
+      : data.result.qualifications;
   const showAccessProviders = routes.entries.length > 0 || routes.next_offset != null;
   const showAncestryRoutes = access.entries.length > 0 || access.next_offset != null;
   const bothAccessRoutes =
@@ -299,10 +319,11 @@ function ProgressionList({
           body: (
             <>
               <ListLinks
-                links={incomingChoices}
+                links={incomingChoices?.filter((link) => !link.step?.spell)}
                 section="providers"
                 visibleNotes={qualifications}
               />
+
               {showAccessProviders && (
                 <>
                   {bothAccessRoutes && <h3>Access routes</h3>}
@@ -312,6 +333,13 @@ function ProgressionList({
                     initialPage={routes}
                   />
                 </>
+              )}
+              {incomingChoices && (
+                <SpellSources
+                  links={incomingChoices}
+                  provider={origin}
+                  generation={context.generation}
+                />
               )}
               {showAncestryRoutes && (
                 <>
@@ -353,15 +381,32 @@ function ProgressionList({
     }
   }
   const fixed = layout.sections.map(fixedSection).filter((part) => part !== undefined);
+  const lists = data.result.spell_lists;
+  if (lists?.length)
+    fixed.push({
+      ...describeSection("spell_lists"),
+      body: (
+        <div className="spell-list-links">
+          {lists.map((link) => (
+            <ListLink key={link.witness} link={link} />
+          ))}
+        </div>
+      ),
+    });
   if (facts?.length)
     fixed.push({
       ...describeSection("facts"),
       body: <ListLinks links={facts} section="facts" />,
     });
-  if (choices?.length)
+  if (choices?.some((link) => !link.step?.spell))
     fixed.push({
       ...describeSection("choices"),
-      body: <ListLinks links={choices} section="choices" />,
+      body: (
+        <ListLinks
+          links={choices.filter((link) => !link.step?.spell)}
+          section="choices"
+        />
+      ),
     });
   if (direct_options) {
     const { instructions } = direct_options;
@@ -383,11 +428,28 @@ function ProgressionList({
       ),
     });
   }
+  const parts = [...fixed, ...connections.parts];
+  const empty =
+    !connections.pending &&
+    !connections.providersPending &&
+    !qualifications?.length &&
+    parts.every((part) => !part.body) &&
+    path.isSuccess &&
+    !path.data.controls?.length &&
+    !path.data.exits?.length &&
+    !path.data.label &&
+    !path.data.empty_reason;
   return (
     <div className="record-progression">
+      {empty && (
+        <p>
+          No linked progression is available for this record.{" "}
+          <ReadRecord navigation={selection} label={"Read " + data.record.title} />
+        </p>
+      )}
       <ProgressionPathSections
         generation={context.generation}
-        parts={[...fixed, ...connections.parts]}
+        parts={parts}
         target={target}
         context={path.data}
       >

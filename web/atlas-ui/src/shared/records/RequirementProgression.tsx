@@ -1,3 +1,6 @@
+import { SpellListBrowse } from "./ProgressionOutcomes";
+import { SpellPrerequisites } from "./SpellPrerequisites";
+import { SpellProgression } from "./SpellProgression";
 import { useRouter } from "@tanstack/react-router";
 import { isCollection, progressionContextQuery } from "./progressionContextQueries";
 import { ProgressionPathSections } from "./progressionContext";
@@ -181,6 +184,15 @@ export function RequirementProgression({
     );
   }
 
+  if (overview.kind !== "choice_overview" && overview.spellcasting_index)
+    return renderLayout(
+      null,
+      <p role="status">
+        This spellcasting overview has been removed. Find a class feature or feat to see
+        what it grants or changes.
+      </p>,
+    );
+
   return renderLayout(
     <ProgressionModeControl
       mode={mode}
@@ -327,23 +339,42 @@ function RequirementList(props: RequirementListProps) {
     ),
     enabled: selfPool,
   });
-  // A spell list is a single subject. The collection projects these same
-  // providers with their exact terms. Keep the existing list until it arrives.
+
   const incoming = useRequirementParts("incoming", props, selfPool);
   const outgoing = useRequirementParts("outgoing", props, selfPool);
-  if (selfPool && target.kind === "requirement" && pool.data)
+  if (selfPool && pool.data?.active?.choice.step?.spell) {
+    const { provider, choice } = pool.data.active;
     return (
-      <ChoiceList
-        visit={props.visit}
-        target={target}
-        generation={props.generation}
-        additional={outgoing}
-        overview={{ ...pool.data, node: props.overview.node }}
-        onReload={props.onReload}
-      />
+      <div className="record-progression">
+        <ProgressionSubjectLink
+          subject={provider.subject}
+          visitScope={provider.visit_scope}
+          label={provider.label}
+        >
+          All of {provider.label}
+        </ProgressionSubjectLink>
+        <SpellProgression links={[choice]} generation={props.generation} />
+      </div>
     );
+  }
+  if (selfPool && pool.data) return <div role="alert">Spell choice unavailable.</div>;
+  const tradition =
+    !selfPool &&
+    !props.visitScope &&
+    !!props.overview.node.spell_search &&
+    subject.kind === "requirement";
   return (
-    <div className="record-progression record-progression__compact-rows">
+    <div
+      className="record-progression record-progression__compact-rows"
+      data-spell-tradition={tradition || undefined}
+    >
+      {tradition && (
+        <p className="spell-list-search">
+          <SpellListBrowse action={props.overview.node.spell_search}>
+            Browse all {props.overview.node.label.toLowerCase()} in Search
+          </SpellListBrowse>
+        </p>
+      )}
       <ProgressionPathSections
         generation={props.generation}
         target={target}
@@ -354,6 +385,13 @@ function RequirementList(props: RequirementListProps) {
         <ListLinks links={props.overview.node.facts} />
         <ListLinks links={props.overview.node.related} />
       </ProgressionPathSections>
+      {tradition && path.isSuccess && (
+        <SpellPrerequisites
+          key={JSON.stringify([props.generation, subject])}
+          scope={{ key: subject.key, artifact_generation: props.generation }}
+          label={props.overview.node.label}
+        />
+      )}
       {selfPool &&
         (pool.error ? (
           <ProgressionError
@@ -578,7 +616,9 @@ function providerRows(links: readonly ProgressionGraphLinkView[]) {
   for (const { neighbor, route } of links) {
     const key =
       route.kind === "effect" &&
-      route.outcome.effect.kind === "proficiency" &&
+      (route.outcome.effect.kind === "proficiency" ||
+        (route.outcome.effect.kind === "advancement" &&
+          route.outcome.effect.value.kind === "spell")) &&
       neighbor.subject.kind === "record"
         ? JSON.stringify([
             neighbor.subject.record_key,

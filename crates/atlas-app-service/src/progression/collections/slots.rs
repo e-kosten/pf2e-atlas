@@ -431,7 +431,7 @@ pub(in crate::progression) fn read(
         next_offset: None,
     };
     Ok(match &request.read {
-        ProgressionSubjectRead::ChoiceOverview {} => {
+        ProgressionSubjectRead::ChoiceOverview { .. } => {
             let choice = &source.choice;
             Result::ChoiceOverview {
                 node: Box::new(ProgressionSubjectView {

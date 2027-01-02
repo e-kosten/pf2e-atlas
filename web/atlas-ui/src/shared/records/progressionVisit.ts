@@ -23,7 +23,13 @@ import { recordReadingVisit } from "./recordExploreLocation";
 type VisitSubject =
   RecordNavigationView | ProgressionTarget | { kind: "results"; tab: string };
 type VisitFamily =
-  "view" | "expanded" | "graph" | "finder" | "position" | "member-expansion";
+  | "view"
+  | "expanded"
+  | "graph"
+  | "finder"
+  | "position"
+  | "member-expansion"
+  | "spell-inspection";
 type VisitGroup = ReturnType<typeof visitGroup>;
 
 export type ContributionFocus = {
@@ -187,6 +193,20 @@ export function progressionVisitKey(
   family: VisitFamily,
 ) {
   return [...visitGroup(visit, generation, selection), family] as const;
+}
+
+// Each record visit has at most one forward class schedule. Keep its
+// identity independent of the offers remaining after a binding edit.
+export const scheduleInspection = "schedule";
+export function scheduleInspectionKey(
+  visit: string,
+  generation: string,
+  selection: VisitSubject,
+) {
+  return [
+    ...progressionVisitKey(visit, generation, selection, "spell-inspection"),
+    scheduleInspection,
+  ] as const;
 }
 
 export function retainProgressionVisit(

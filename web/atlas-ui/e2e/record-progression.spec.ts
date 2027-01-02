@@ -124,6 +124,24 @@ async function openPickerSection(panel: Locator, name: string) {
   return section;
 }
 
+// Interweave Dispel requires an existing repertoire spell and also grants a
+// way to cast it. These tests follow only the prerequisite direction.
+async function interweavePrerequisite(panel: Locator) {
+  const dependents = await openPickerSection(panel, "Required by");
+  return dependents
+    .locator(".progression-graph__next")
+    .filter({ hasText: "Interweave Dispel" });
+}
+
+async function drawInterweavePrerequisite(page: Page) {
+  const picker = await openQuick(page);
+  const route = await interweavePrerequisite(picker);
+  await expect(route).toContainText("Dispel Magic in your spell repertoire");
+  await route.click();
+  await expect(route).toHaveCount(0);
+  if (await picker.isVisible()) await closeQuick(picker);
+}
+
 async function showGraphRoute(
   page: Page,
   name: string,
@@ -774,6 +792,7 @@ test("keeps Champion Resiliency's offer and extra requirement when drawing a sin
   await showGraphRoute(page, name, { section: "Required by" });
   await showGraphRoute(page, pool);
   await followGraphRoute(entry, pool);
+  await expect(page.locator(".progression-graph__quick-panel:visible")).toBeVisible();
   await showGraphRoute(page, name);
   await checkOffer(name);
   await followGraphRoute(entry, name);
@@ -1078,6 +1097,8 @@ test("closes an unrelated line without losing the card's reading position", asyn
   )
     .getByRole("button", { name: "Draw direct line for Trained in Medicine" })
     .click();
+  const line = graphConnection(canvas, /All of is required by Medic Dedication/);
+  await expect(line).toHaveCount(1);
   await page.keyboard.press("Escape");
   await graphCard(page, "Battle Medicine").press("Enter");
   const entry = graphEntry(page);
@@ -1099,7 +1120,6 @@ test("closes an unrelated line without losing the card's reading position", asyn
   });
   expect(offset).toBeGreaterThan(0);
   const list = await scroller.elementHandle();
-  const line = graphConnection(canvas, /All of is required by Medic Dedication/);
   await line.focus();
   const camera = await graphCamera(canvas);
   await page.keyboard.press("Enter");
@@ -1606,7 +1626,7 @@ test("keeps focus on a referenced record’s Follow button while its details loa
       `/records/${DISPEL_MAGIC}?record_view=explore&record_tab=progression&record_progression_view=graph`,
     );
     const canvas = page.locator(".progression-graph__viewport");
-    await drawGraph(page, "Interweave Dispel");
+    await drawInterweavePrerequisite(page);
     await canvas
       .getByRole("button", {
         name: "Dispel Magic in your spell repertoire",
@@ -1641,11 +1661,7 @@ test("draws the qualified prerequisite beside its spell in the reverse graph", a
     `/records/${DISPEL_MAGIC}?record_view=explore&record_tab=progression`,
   );
   await page.getByText("Graph", { exact: true }).click();
-  const picker = await openQuick(page);
-  await expect(
-    picker.locator(".progression-graph__next").filter({ hasText: "Interweave Dispel" }),
-  ).toContainText("Dispel Magic in your spell repertoire");
-  await drawGraph(page, "Interweave Dispel");
+  await drawInterweavePrerequisite(page);
   const canvas = page.locator(".progression-graph__viewport");
   const qualification = canvas.getByRole("button", {
     name: "Dispel Magic in your spell repertoire",
@@ -1826,7 +1842,7 @@ test("selects a qualified reference by keyboard and keeps its two drawn endpoint
   );
   await page.getByText("Graph", { exact: true }).click();
   const canvas = page.locator(".progression-graph__viewport");
-  await drawGraph(page, "Interweave Dispel");
+  await drawInterweavePrerequisite(page);
   await expect(
     canvas.getByRole("button", {
       name: "Dispel Magic in your spell repertoire",
@@ -2292,10 +2308,9 @@ for (const orientation of ["left-to-right", "top-down"] as const) {
       }
       const before = await graphCamera(canvas);
       await expand.tap();
-      await page
-        .locator(".progression-graph__next")
-        .filter({ hasText: "Interweave Dispel" })
-        .tap();
+      const picker = page.locator(".progression-graph__quick-panel:visible");
+      const route = await interweavePrerequisite(picker);
+      await route.tap();
       await expect(
         canvas.getByRole("button", { name: "Interweave Dispel, Level 14" }),
       ).toBeVisible();
@@ -5565,8 +5580,8 @@ test("traces both Enhanced Familiar selector paths through their Wizard pools in
     .locator("[data-graph-node]")
     .filter({ hasText: "Wizard class feats" });
   await expect(pools).toHaveCount(2);
-  await expect(pools.filter({ hasText: "11 options" })).toContainText("Up to level 2");
-  await expect(pools.filter({ hasText: "62 options" })).toBeVisible();
+  await expect(pools.filter({ hasText: "Up to level 2" })).toHaveCount(1);
+  await expect(pools.filter({ hasText: /\d+ options/ })).toHaveCount(0);
   await showGraphRoute(page, "Basic Arcana · Up to level 2");
   await followGraphRoute(entry, "Basic Arcana");
   await expect(

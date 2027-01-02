@@ -67,7 +67,9 @@ fn headings(effect: &Effect) -> (Kind, Kind) {
                     Capability::FamiliarAbilities => (FamiliarAbilities, FamiliarAbilityLimits),
                     Capability::InvestedItems => (InvestedItemLimit, InvestmentLimits),
                     Capability::ClassFeature { .. } => (GrantedFeatures, Providers),
-                    Capability::Spellcasting { .. } => (Spellcasting, SpellcastingChanges),
+                    Capability::SpellcastingRule | Capability::Spellcasting { .. } => {
+                        (Spellcasting, SpellcastingChanges)
+                    }
                     Capability::SpellList { .. } => (Spellcasting, Providers),
                 },
             },
@@ -87,6 +89,8 @@ pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Pres
         group_id: id.into(),
         order: path.ordinal,
         layout: Layout::Single,
+        spell_placement: None,
+        spell_display: None,
     };
     match &path.outcome {
         Effect::Proficiency(_) => {

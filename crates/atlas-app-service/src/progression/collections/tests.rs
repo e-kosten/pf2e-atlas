@@ -70,17 +70,13 @@ fn audit_pool_visits() {
                     .from_provider(&offer.provider)
                     .find(|r| r.decision == *d)
                     .unwrap();
-                let scope = ChoiceScope {
-                    choice: *choice,
-                    provider: Some(offer.provider.clone()),
-                    route: ChoiceScope::discriminator(&reader.catalog, route),
-                    member: None,
-                    prior: None,
-                    fact: None,
-                };
-                let link = choices::link(&scope, Some(route), None).unwrap();
-                qualified += walk_choice(&reader, offer, &link);
-                published += 1;
+                assert_eq!(offer.members, route.candidates);
+                for (scope, members) in reader.audit_domains(route) {
+                    assert_eq!(scope.choice, *choice);
+                    let link = choices::link(&scope, Some(route), None).unwrap();
+                    qualified += walk_choice(&reader, offer, &link, &members);
+                    published += 1;
+                }
             }
             continue;
         }
@@ -127,7 +123,7 @@ fn audit_pool_visits() {
                     );
                 }
                 if link.role == ProgressionLinkRole::Comparison {
-                    qualified += walk_choice(&reader, offer, &link);
+                    qualified += walk_choice(&reader, offer, &link, &offer.members);
                     sources += 1;
                     published += 1;
                     continue;
@@ -201,6 +197,7 @@ fn walk_choice(
     reader: &ChoiceProjection<'_>,
     offer: &PoolOffer,
     link: &ProgressionLinkView,
+    expected: &BTreeSet<RecordKey>,
 ) -> usize {
     let ProgressionSubject::Choice { key } = &link.subject else {
         panic!()
@@ -218,7 +215,9 @@ fn walk_choice(
         } else {
             choices::subject(reader, &request)
         };
-        let ProgressionSubjectResult::ChoiceOptions { page, .. } = result.unwrap() else {
+        let ProgressionSubjectResult::ChoiceOptions { page, .. } =
+            result.unwrap_or_else(|e| panic!("{} {:?} {e:?}", offer.provider, request.visit_scope))
+        else {
             panic!()
         };
         if let Some(step) = &link.step {
@@ -237,7 +236,7 @@ fn walk_choice(
         let Some(next) = page.next_offset else { break };
         assert_eq!(next, seen.len());
     }
-    assert_eq!(seen, offer.members, "{key} {}", offer.provider);
+    assert_eq!(&seen, expected, "{key} {}", offer.provider);
     seen.len()
 }
 
@@ -297,7 +296,7 @@ fn audit_reverse_links(
             let step = super::super::steps::collection(
                 key,
                 offer,
-                &Inputs::default(),
+                &Route::default(),
                 &offer.members,
                 levels::maximum(offer),
             )
@@ -452,4 +451,53 @@ pub(in crate::progression) fn level_page(
         .unwrap()
         .options(&reader, 0, false)
         .unwrap()
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn wizard_book_pages_hydrate_only_the_current_visit() {
+    let retrieval = audit_reader(std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into());
+    let reader = ChoiceProjection::new(&retrieval).unwrap();
+    let pools = reader
+        .progression_pools(&reader.catalog, PoolQuery::All)
+        .unwrap();
+    let (key, offer) = pools
+        .pools
+        .iter()
+        .find_map(|(key, pool)| {
+            pool.offers
+                .iter()
+                .find(|offer| {
+                    offer.provider.to_string() == "classfeatures:S6WW4Yyg4XonXGHD"
+                        && offer.members.len() == 134
+                })
+                .map(|offer| (key, offer))
+        })
+        .unwrap();
+    for (query, offset, expected) in [
+        ("", 0, 72),
+        ("", 72, 62),
+        ("fire", 0, 1),
+        ("nonexistentxyz", 0, 0),
+    ] {
+        let mut route = Route::offer(offer).unwrap();
+        if !query.is_empty() {
+            route.spells.insert("spell_name".into(), query.into());
+        }
+        let scope = route.scope(key).unwrap();
+        retrieval.reset_read_metrics();
+        let started = std::time::Instant::now();
+        let visit = Visit::bind(&reader, key, &pools, scope.as_deref()).unwrap();
+        let page = visit.options(&reader, offset, true).unwrap();
+        let elapsed = started.elapsed();
+        let metrics = retrieval.read_metrics();
+        let bytes = serde_json::to_vec(&page).unwrap().len();
+        eprintln!(
+            "wizard book query={query:?} offset={offset} rows={} bytes={bytes} elapsed={elapsed:?} {metrics:?}",
+            page.entries.len()
+        );
+        assert_eq!(page.entries.len(), expected);
+        assert_eq!(metrics.source_body_decodes, 0);
+        assert!(metrics.sql_statements < LIST_PAGE_SIZE);
+    }
 }

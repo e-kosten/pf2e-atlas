@@ -49,7 +49,15 @@ fn prepare(
     super::super::open_graph_fixture(
         records
             .into_iter()
-            .map(|(pack, value)| record(pack, "Item", value))
+            .map(|(pack, value)| {
+                let mut entry = record(pack, "Item", value);
+                // This abbreviated prerequisite fixture represents the pinned dedication.
+                if entry.record.key().to_string() == INDIVIDUAL_OWNER {
+                    entry.content_hash =
+                        "6555bc62c3779855e2cd48454b414e6caa7b64de1d6de62a4f4aeec5c50c8b94".into();
+                }
+                entry
+            })
             .collect(),
     )
 }
@@ -83,8 +91,22 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             "feats-srd",
             json!({
                 "_id":"XmvIQ4iJ2euOgLYb","type":"feat","name":"Mortal Herald Dedication",
-                "system":{"category":"class","level":{"value":12},"prerequisites":{"value":[{"value":"worshipper of a specific deity"},{"value":"master in Religion"}]}}
+                "system":{"category":"class","level":{"value":12},"prerequisites":{"value":[{"value":"worshipper of a specific deity"},{"value":"master in Religion"}]},
+                    "description":{"value":"<p>@UUID[Compendium.pf2e.spells-srd.Item.Atone]</p><p>@UUID[Compendium.pf2e.spells-srd.Item.Heal] or @UUID[Compendium.pf2e.spells-srd.Item.Harm]</p>"}}
             }),
+        ),
+        // The Atone ritual precedes the innate Heal and Harm references.
+        (
+            "spells-srd",
+            json!({"_id":"7Fd4lxozd11MQ55N","type":"spell","name":"Atone","system":{"level":{"value":4},"ritual":{},"traits":{"value":[],"traditions":[]}}}),
+        ),
+        (
+            "spells-srd",
+            json!({"_id":"rfZpqmj0AIIdkVIs","type":"spell","name":"Heal","system":{"level":{"value":1},"traits":{"value":[],"traditions":["divine","primal"]}}}),
+        ),
+        (
+            "spells-srd",
+            json!({"_id":"wdA52JJnsuQWeyqz","type":"spell","name":"Harm","system":{"level":{"value":1},"traits":{"value":[],"traditions":["divine"]}}}),
         ),
         (
             "feats-srd",
@@ -618,7 +640,7 @@ fn audit_fact_round_trips() {
         key: "deity".into(),
         visit_scope: incoming.facts[0].visit_scope.clone(),
         artifact_generation: "test".into(),
-        read: ProgressionSubjectRead::ChoiceOverview {},
+        read: ProgressionSubjectRead::ChoiceOverview { paths_only: false },
     };
     let ProgressionSubjectResult::ChoiceOverview { sources, .. } =
         choices::subject(&projection, &read).unwrap()
@@ -802,7 +824,7 @@ fn audit_exemplar_traditions() {
         let req = request(&target, Binding::default());
         let (_, incoming, _) = overview(&projection, &req);
         let mut choice = ProgressionSubjectRequest {
-            read: ProgressionSubjectRead::ChoiceOverview {},
+            read: ProgressionSubjectRead::ChoiceOverview { paths_only: false },
             key: BuildChoice::Bloodline.id().into(),
             visit_scope: incoming.facts[0].visit_scope.clone(),
             ..req.clone()
@@ -1030,7 +1052,7 @@ fn audit_member_training() {
             let upstream = &incoming.facts[0];
             assert_eq!(upstream.title, choices::title(choice));
             let req = ProgressionSubjectRequest {
-                read: ProgressionSubjectRead::ChoiceOverview {},
+                read: ProgressionSubjectRead::ChoiceOverview { paths_only: false },
                 key: choice.id().into(),
                 visit_scope: upstream.visit_scope.clone(),
                 ..req
@@ -1081,4 +1103,59 @@ fn audit_member_training() {
         );
     }
     assert!(!incoming.links.is_empty());
+}
+
+#[test]
+fn only_a_deity_with_both_fonts_requires_a_choice() {
+    let deity = id("deities:sZrdzh0ANQnZGXJb");
+    let route = BuildRoute {
+        provider: id("classes:EizrWvUPMS67Pahd"),
+        decision: decision(Some(BuildChoice::Deity), Terms::Devotion),
+        candidates: [deity.clone()].into(),
+    };
+    let mut catalog = BuildCatalog::default();
+    let fonts = [DivineFont::Heal, DivineFont::Harm]
+        .map(|font| Target::Condition(BuildCondition::Divine(Divine::HasFont { font })));
+    for (heal, harm) in [(true, false), (false, true), (true, true)] {
+        std::sync::Arc::make_mut(&mut catalog.members).insert(
+            deity.clone(),
+            Member {
+                families: vec![BuildChoice::Deity],
+                faith: Some(Faith {
+                    kind: FaithKind::Deity,
+                    skills: vec![],
+                    heal,
+                    harm,
+                    holy: true,
+                    unholy: false,
+                    mandatory: false,
+                }),
+                ..Default::default()
+            },
+        );
+        let links = member_facts(
+            &catalog,
+            &route,
+            &deity,
+            "Deity",
+            &fonts,
+            MemberView::Detail,
+        )
+        .unwrap();
+        for (target, permitted) in fonts.iter().zip([heal, harm]) {
+            let subject = ProgressionSubject::Requirement {
+                key: key(target).unwrap(),
+            };
+            let link = links.iter().find(|link| link.subject == subject);
+            assert_eq!(link.is_some(), permitted);
+            if let Some(link) = link {
+                assert_eq!(
+                    link.qualifications
+                        .iter()
+                        .any(|q| q.contains("Choose one font")),
+                    heal && harm
+                );
+            }
+        }
+    }
 }

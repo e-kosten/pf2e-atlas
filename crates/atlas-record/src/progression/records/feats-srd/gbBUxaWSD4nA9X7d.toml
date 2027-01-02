@@ -1,0 +1,8 @@
+# Craft Runewell
+owner = "feats-srd:gbBUxaWSD4nA9X7d"
+
+[spells]
+kind = "learn_ritual"
+level = 20
+description = "ecb5a516555d5058f314e7b4548fb23abafd4dceb67821c261c017f6b578bc37"
+targets = ["spells-srd:ZwwIUavMbEwcZz35"]

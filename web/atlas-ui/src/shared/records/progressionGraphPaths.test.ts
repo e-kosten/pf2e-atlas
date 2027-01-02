@@ -1,3 +1,4 @@
+import { cardContext } from "./progressionGraphPresentation";
 import { describe, expect, it } from "vitest";
 import type {
   GraphModel,
@@ -263,6 +264,22 @@ describe("support through shared steps", () => {
     expect(directPeers(canvas, "pool", "down")).toHaveLength(1);
     expect(directPeers(canvas, "pool", "up")).toHaveLength(3);
     expect(canvas.relations.get("pool-selection")?.access).toHaveLength(3);
+  });
+  it("names only surviving providers on otherwise identical cards", () => {
+    const { graph, connect } = fixture();
+    connect("A", "pool", "offer", ["A"]);
+    connect("B", "other", "offer", ["B"]);
+    connect("C", "other", "offer", ["C"]);
+    for (const key of ["pool", "other"]) graph.nodes.get(key)!.label = "Choose";
+    const labels = () => {
+      const { items } = graphContents(graph);
+      return ["pool", "other"].map((key) => cardContext(items.get(key)!));
+    };
+    expect(labels()).toEqual(["Through A", "Through B, C"]);
+    graph.access.delete("B-other");
+    expect(labels()).toEqual(["Through A", "Through C"]);
+    graph.nodes.get("other")!.label = "Another choice";
+    expect(labels()).toEqual(["", ""]);
   });
   it.each(["A", "B"])(
     "removes only %s from a checked member and keeps the remaining supplier",

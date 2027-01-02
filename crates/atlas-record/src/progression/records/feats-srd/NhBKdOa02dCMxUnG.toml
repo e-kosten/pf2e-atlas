@@ -1,0 +1,8 @@
+# Witness of Earth
+owner = "feats-srd:NhBKdOa02dCMxUnG"
+
+[spells]
+kind = "learn_ritual"
+level = 9
+description = "2cc06d7f56f043e3a27e08225f6f114ebba70207d7608810c617c64df5b31922"
+targets = ["spells-srd:7Fd4lxozd11MQ55N"]

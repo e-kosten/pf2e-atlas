@@ -755,6 +755,41 @@ an earlier selection, temporary effect or daily spell preparation adds no
 new decision. A conditional bloodline tradition needs evidence from its
 exemplar selection and retains that condition in either direction.
 
+A class schedule supplies base spell capacity. During preparation,
+`atlas-record` resolves source references and binds class and archetype
+terms to the existing grants. A receipt describes the benefit for a
+specific spell. An advancement describes a choice, change or other
+operation. The grant retains its origin, timing and dependencies.
+For example, the School of Battle Magic offers Fireball among the rank 3
+curriculum spells. The rank has one pick. The school's focus spells
+come from separate sections and never consume that pick.
+
+Progression and Search use the same candidate criteria. For an archetype
+that offers spells from a selected bloodline, resolve the qualifying
+repertoire receipts at the learned rank. Combine the ordinary list and
+rank predicate with exact record keys for exceptions using OR. A listed
+gift can have a different printed rank. Apply common restrictions and user
+filters to the union. Show each qualifying source beside the opportunity
+in Progression. Search receives an editable predicate and uses the normal
+query compiler. CLI Progression can also page a checked choice directly,
+retaining the provider, earlier answers and pick budget.
+
+For a recurring spellbook addition, a Graph rank shows spells printed at
+that rank. A repertoire may include lower ranks that can be learned heightened.
+A mixed choice such as Adaptive Adept has one allowance across its two rank
+views. Keep the original provider and offer identity on each view. Use the
+checked visit for source, overview and paged Search actions.
+
+Progression reads the same domain through `spell_paths` and tests named
+prerequisites on indexed dependent records. A repertoire requirement can
+apply to repertoire acquisition, while a book entry leaves casting and
+preparation unproven. Preserve the whole prerequisite expression, including
+alternatives. Scoped graph reads use `paths_only` on the choice overview.
+Unscoped spell lists compare access sources. Direct awards and named choices
+keep their original edges. The indexed effect address identifies duplicate
+representations of the same offer. A shared selection budget identifies
+alternatives independently of which extension contributed each spell.
+
 `atlas-record` checks provider declarations and prepares typed membership
 properties. The reader resolves them under its reference generation and pack
 policy. `atlas-app-service` projects links for both views in both directions. A shared
@@ -1075,8 +1110,8 @@ a failed download can be retried with the same settings. Adding a profile
 retains the others.
 
 Runtime composes reference and saved-domain SQL into the release checkpoint and
-one ordered migration ledger. Storage creates new workspaces at schema 60 and
-upgrades authenticated schema 42 through 58 workspaces after runtime captures saved
+one ordered migration ledger. Storage creates new workspaces at schema 61 and
+upgrades authenticated schema 42 through 60 workspaces after runtime captures saved
 state in a recovery archive. See
 [release schema and migration admission](decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Supported query-catalog changes rebuild typed projections from retained DTOs and

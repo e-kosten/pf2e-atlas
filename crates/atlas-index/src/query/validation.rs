@@ -35,7 +35,8 @@ pub(super) fn literal(d: &Descriptor, value: &QueryLiteral) -> Result<(), QueryE
         (String, QueryLiteral::String(value)) => {
             if matches!(
                 d.definition.id.as_str(),
-                atlas_domain::query::CASTING_PREREQUISITE_SPELL
+                atlas_domain::query::RECORD_KEY
+                    | atlas_domain::query::CASTING_PREREQUISITE_SPELL
                     | atlas_domain::query::PROGRESSION_EFFECT_CONTRIBUTOR
             ) && atlas_domain::RecordKey::parse(value).is_err()
             {

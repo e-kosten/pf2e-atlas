@@ -68,7 +68,11 @@ fn pool_inventory() {
     let all = reader.progression_pools(&catalog, PoolQuery::All).unwrap();
     let dispositions = decisions(&catalog, &all);
     assert_eq!(all.pools.len(), 412);
-    assert!(reader.read_metrics().sql_statements <= 22);
+    assert!(
+        reader.read_metrics().sql_statements <= 22,
+        "{:?}",
+        reader.read_metrics()
+    );
     assert_eq!(reader.read_metrics().source_body_decodes, 0);
     let class = |key: &str| PoolKey::Class(id(key));
     let wizard = class("classes:RwjIZzIxzPpUglnK");
@@ -238,7 +242,13 @@ fn pool_inventory() {
                 "{key:?} {}",
                 offer.provider
             );
-            assert!(offer.members.is_subset(&pool.members));
+            if !super::spells::extends_tradition(offer) {
+                assert!(
+                    offer.members.is_subset(&pool.members),
+                    "{key:?} {}",
+                    offer.provider
+                );
+            }
             if let Some(selector) = &offer.selector {
                 if offer.members == pool.members {
                     counts.3 += 1
@@ -483,6 +493,22 @@ fn decisions(catalog: &BuildCatalog, all: &PoolCatalog) -> Vec<&'static str> {
                 _ => ("local collection", 1),
             },
         };
+        if d.mode == Terms::SpellSource {
+            // Divine Access binds a mystery before narrowing the deity collection.
+            assert_eq!(route.provider, id("classfeatures:iwAzV1IlQ2pMHQoB"));
+            let expected = match d.choice {
+                Some(BuildChoice::Mystery) => ("direct prompt", 11),
+                Some(BuildChoice::Deity) => ("shared collection", 476),
+                _ => panic!("unexpected spell source {d:?}"),
+            };
+            assert_eq!((category, route.candidates.len()), expected);
+        } else if route.provider == id("classfeatures:AHMjKkIx21AoMc9W") {
+            // Apparition Attunement is local to its provider.
+            assert_eq!(
+                (category, d.picks, route.candidates.len()),
+                ("local alternatives", 2, 14)
+            );
+        }
         *kinds.entry(category).or_insert(0) += 1;
         dispositions.push(category);
         assert_eq!(actual.len(), expected, "{} {:?}", route.provider, d);
@@ -505,13 +531,13 @@ fn decisions(catalog: &BuildCatalog, all: &PoolCatalog) -> Vec<&'static str> {
     assert_eq!(
         kinds,
         BTreeMap::from([
-            ("local alternatives", 29),
+            ("local alternatives", 30),
             ("non-record", 2),
             ("local collection", 28),
             ("ancestry permission", 5),
             ("via class feature", 3),
-            ("shared collection", 18),
-            ("direct prompt", 89)
+            ("shared collection", 19),
+            ("direct prompt", 90)
         ])
     );
     let count = |source: &str| {
@@ -637,36 +663,145 @@ fn spell_list_search_parity_and_trigger_witnesses() {
     let reader =
         crate::test_support::open_reader(std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap())
             .unwrap();
-    let mut selections = 0;
+    let mut cohorts = BTreeMap::<_, (usize, usize)>::new();
     let mut immediate = Vec::new();
     let mut ranks = BTreeMap::<_, Vec<_>>::new();
-    let mut by_member = BTreeMap::new();
-    for tradition in super::spells::TRADITIONS {
+    let mut by_member = BTreeMap::<_, Vec<_>>::new();
+    let lists = super::spells::TRADITIONS.map(|tradition| {
         let key = PoolKey::Spells(tradition);
-        let pools = reader
+        let mut pools = reader
             .progression_pools(&BuildCatalog::default(), PoolQuery::Pool(&key))
             .unwrap();
-        let pool = &pools.pools[&key];
-        let search = |scope| {
-            let query = crate::query::validate_query(
-                &atlas_record::progression::spell_list_predicate(tradition, scope),
-            )
-            .unwrap();
+        (tradition, pools.pools.remove(&key).unwrap())
+    });
+    // Compare the checked supplier, all ranks and off-list gifts as well
+    // as ordinary members. A full list read must not leak unrelated offers.
+    for provider in [
+        "feats-srd:AvfswILmh3BwNbyR",
+        "classfeatures:S6WW4Yyg4XonXGHD",
+        "feats-srd:DBWfPOYZaupwo3rz",
+    ]
+    .map(id)
+    {
+        for query in [
+            PoolQuery::Provider(&provider),
+            PoolQuery::Overview(&provider),
+        ] {
+            let own = reader
+                .progression_pools(&BuildCatalog::default(), query)
+                .unwrap();
+            for (tradition, pool) in &lists {
+                let expected = pool
+                    .offers
+                    .iter()
+                    .filter(|offer| offer.provider == provider);
+                let actual = own.pools.get(&PoolKey::Spells(*tradition));
+                if let Some(actual) = actual {
+                    assert_eq!(actual.members, pool.members);
+                    assert!(!actual.offers.is_empty());
+                    assert!(
+                        actual.offers.iter().eq(expected),
+                        "{provider} {tradition:?}"
+                    );
+                } else {
+                    assert_eq!(expected.count(), 0, "{provider} {tradition:?}");
+                }
+            }
+        }
+    }
+    for (tradition, pool) in &lists {
+        let tradition = *tradition;
+        let key = PoolKey::Spells(tradition);
+        let search = |predicate: atlas_domain::QueryPredicate| {
+            let query = crate::query::validate_query(&predicate).unwrap();
             let sort = ResultSort::attribute(SortField::Name, SortDirection::Asc);
             let page = reader.eligible_keys(&query, None, sort, 0, 1024).unwrap();
             assert_eq!(page.keys.len(), page.total);
             page.keys.into_iter().collect::<BTreeSet<_>>()
         };
-        assert_eq!(search(None), pool.members);
-        let cantrips = search(Some(false));
-        let common = search(Some(true));
+        let list = |scope| {
+            search(atlas_record::progression::spell_list_predicate(
+                tradition, scope,
+            ))
+        };
+        assert_eq!(list(None), pool.members);
+        if tradition == atlas_domain::SpellTradition::Primal {
+            let calm = id("spells-srd:b515AZlB0sridKSq");
+            assert!(!pool.members.contains(&calm));
+            assert!(pool.offers.iter().any(|o| {
+                o.provider == id("feats-srd:AvfswILmh3BwNbyR")
+                    && o.conditional_members.contains(&calm)
+                    && o.spell
+                        .as_ref()
+                        .and_then(|s| s.gifts.get(&calm))
+                        .is_some_and(|gifts| {
+                            gifts
+                                .iter()
+                                .any(|g| g.off_list && g.title.contains("Nymph"))
+                        })
+            }));
+        }
+        // Independent examples from the two source passages. A consistency
+        // check over only emitted offers cannot detect an omitted choice.
+        for (expected, provider, yes, no, conditional) in [
+            (
+                atlas_domain::SpellTradition::Primal,
+                "feats-srd:tY9OothqtV3vMQUe",
+                "spells-srd:kBhaPuzLUSwS6vVf",
+                "spells-srd:izcxFQFwf3woCnFs",
+                false,
+            ),
+            (
+                atlas_domain::SpellTradition::Divine,
+                "heritages:By1y7HCfVPgX2GmI",
+                "spells-srd:izcxFQFwf3woCnFs",
+                "spells-srd:4gBIw4IDrSfFHik4",
+                true,
+            ),
+        ] {
+            if tradition != expected {
+                continue;
+            }
+            let mut choices = pool.offers.iter().filter(|o| o.provider == id(provider));
+            let choice = choices.next().unwrap();
+            assert!(choices.next().is_none());
+            assert!(choice.members.contains(&id(yes)));
+            assert!(!choice.members.contains(&id(no)));
+            assert_eq!(choice.conditional_members.contains(&id(yes)), conditional);
+        }
+        let cantrips = list(Some(false));
         for offer in &pool.offers {
             let spelling = offer.spell.as_ref().unwrap();
             let Advancement::Spell(benefit) = &spelling.advancement else {
                 assert_eq!(pool.members, offer.members);
                 continue;
             };
-            selections += 1;
+            use atlas_domain::SpellOrigin;
+            let origin = match benefit.effect {
+                Benefit::Contribution { rule } => match rule.origin {
+                    SpellOrigin::Class { .. } => "class",
+                    SpellOrigin::Archetype { .. } if spelling.trigger.is_some() => "tier",
+                    SpellOrigin::Archetype { .. } => "archetype",
+                    SpellOrigin::PreviousCastingSource => "previous casting",
+                    SpellOrigin::Innate { .. } => "innate",
+                    SpellOrigin::Granted { .. } => "granted",
+                    _ => panic!("unclassified pick {rule:?}"),
+                },
+                Benefit::SpellbookAdditions { .. } | Benefit::RepertoireAdditions { .. } => {
+                    if spelling.trigger.is_some() {
+                        "tier"
+                    } else if benefit.archetype.is_some() {
+                        "archetype"
+                    } else {
+                        "class"
+                    }
+                }
+                Benefit::Adaptation { .. } => "granted",
+                _ => panic!("untyped spell selection {:?}", benefit.effect),
+            };
+            let cohort = cohorts.entry(origin).or_default();
+            cohort.0 += 1;
+            cohort.1 += usize::from(spelling.is_immediate());
             // First and last members cover both directions, including
             // future-only offers which cannot be reached as present picks.
             if spelling.is_immediate() {
@@ -678,32 +813,12 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                 .into_iter()
                 .chain(offer.members.last())
                 .chain(offer.conditional_members.first())
+                .chain(offer.members.difference(&pool.members).next())
             {
-                let reverse = by_member.entry(member.clone()).or_insert_with(|| {
-                    reader
-                        .progression_pools(&BuildCatalog::default(), PoolQuery::Record(member))
-                        .unwrap()
-                });
-                let matched = reverse.pools[&key]
-                    .offers
-                    .iter()
-                    .filter(|o| {
-                        o.members.contains(member)
-                            && o.spell.as_ref().is_some_and(PoolSpell::is_immediate)
-                    })
-                    .filter(|other| {
-                        other.provider == offer.provider && other.source == offer.source
-                    })
-                    .collect::<Vec<_>>();
-                assert_eq!(matched.len(), usize::from(spelling.is_immediate()));
-                if let [route] = matched.as_slice() {
-                    assert_eq!(route.members, offer.members);
-                    assert_eq!(
-                        route.conditional_members.contains(member),
-                        offer.conditional_members.contains(member)
-                    );
-                    assert_eq!(route.spell, offer.spell);
-                }
+                by_member
+                    .entry(member)
+                    .or_default()
+                    .push((key.clone(), offer));
             }
             if let Some(trigger) = &spelling.trigger {
                 let Benefit::SpellSlot { rank, .. } = trigger.effect else {
@@ -711,31 +826,155 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                 };
                 assert!(!offer.members.is_empty());
                 assert!(offer.members.is_disjoint(&cantrips));
-                assert!(
-                    offer
-                        .members
-                        .iter()
-                        .all(|member| pool.level(member) == Some(rank))
-                );
+                use atlas_domain::{BookStudy, RepertoireStudy};
+                let actual = match benefit.effect {
+                    Benefit::SpellbookAdditions {
+                        study:
+                            BookStudy::Slot { rank }
+                            | BookStudy::UpToSlot { rank }
+                            | BookStudy::Keepsake { slot: rank, .. },
+                        ..
+                    }
+                    | Benefit::RepertoireAdditions {
+                        study: RepertoireStudy::Slot { rank },
+                        ..
+                    } => rank,
+                    _ => panic!("expected slot acquisition"),
+                };
+                assert_eq!(actual, rank);
                 assert_eq!(spelling.is_immediate(), trigger.level.is_none());
                 let via = spelling.via.as_ref().unwrap_or(&offer.provider);
+                assert_eq!(&spelling.supplier.as_ref().unwrap().0, via);
                 ranks
                     .entry(via.clone())
                     .or_default()
                     .push((rank, trigger.level));
-            } else {
-                assert!(spelling.is_immediate());
-                let expected = if matches!(benefit.effect, Benefit::SpellbookCantrips { .. }) {
-                    &common
-                } else {
-                    &cantrips
-                };
-                assert_eq!(offer.members, *expected);
+            }
+            if let Some(rule) = benefit.effect.pick() {
+                use atlas_domain::{SpellPool, SpellRank};
+                assert_eq!(
+                    spelling.is_immediate(),
+                    benefit.level.is_none()
+                        && spelling.trigger.as_ref().is_none_or(|s| s.level.is_none())
+                );
+
+                assert!(!offer.members.is_empty());
+                assert!(offer.conditional_members.is_subset(&offer.members));
+                use atlas_domain::{QueryCompare, QueryExpression, QueryLiteral, QueryPredicate};
+                let comparison = rule.candidate_rank();
+                // Build expected kind and rarity independently of the rank-aware picker.
+                let mut filters = vec![
+                    QueryPredicate::new(QueryExpression::In {
+                        field: "kind".into(),
+                        values: vec![QueryLiteral::String(
+                            if comparison == SpellRank::Cantrip {
+                                "cantrip"
+                            } else {
+                                "spell"
+                            }
+                            .into(),
+                        )],
+                    }),
+                    QueryPredicate::new(QueryExpression::Compare {
+                        field: "spell.focus".into(),
+                        op: QueryCompare::Eq,
+                        value: QueryLiteral::Boolean(false),
+                    }),
+                    QueryPredicate::new(QueryExpression::SetMatch {
+                        field: "spell.traditions".into(),
+                        op: atlas_domain::QuerySetMatch::IncludesAny,
+                        values: vec![tradition.as_str().into()],
+                    }),
+                ];
+                if rule.pool == SpellPool::Common {
+                    filters.push(QueryPredicate::new(QueryExpression::Compare {
+                        field: "rarity".into(),
+                        op: QueryCompare::Eq,
+                        value: QueryLiteral::String("common".into()),
+                    }));
+                }
+                atlas_record::progression::qualify_spell_pool(&mut filters, rule.filter);
+                if comparison != SpellRank::Cantrip {
+                    let (op, n) = match comparison {
+                        SpellRank::Exact { rank } => (QueryCompare::Eq, rank),
+                        SpellRank::Through { maximum } => (QueryCompare::Lte, maximum),
+                        SpellRank::CantripOrFirst => (QueryCompare::Eq, 1),
+                        _ => panic!("unhandled rank"),
+                    };
+                    filters.push(QueryPredicate::new(QueryExpression::Compare {
+                        field: "spell.rank".into(),
+                        op,
+                        value: QueryLiteral::Number(n.into()),
+                    }));
+                }
+                let mut expected = search(QueryPredicate::new(QueryExpression::AllOf {
+                    children: filters,
+                }));
+                if comparison == SpellRank::CantripOrFirst {
+                    expected.extend(search(atlas_record::progression::spell_list_predicate(
+                        tradition,
+                        Some(false),
+                    )));
+                }
+                for (target, gifts) in &spelling.gifts {
+                    let extra = expected.insert(target.clone());
+                    assert!(!gifts.is_empty());
+                    assert!(gifts.iter().all(|gift| gift.off_list == extra));
+                    if extra {
+                        assert!(offer.conditional_members.contains(target));
+                    }
+                }
+                assert_eq!(offer.members, expected, "{}", offer.provider);
+                if rule.pool == SpellPool::Common {
+                    assert!(offer.conditional_members.is_empty());
+                }
             }
         }
     }
-    assert_eq!(selections, 20);
-    assert_eq!(immediate.len(), 10);
+    // Includes the eidolon’s daily choice and four wayfinder traditions. The second number is
+    // the subset available immediately on acquisition, before leveling.
+    assert_eq!(
+        cohorts,
+        BTreeMap::from([
+            ("class", (395, 57)),
+            ("tier", (344, 129)),
+            ("archetype", (42, 42)),
+            ("previous casting", (12, 12)),
+            ("innate", (94, 74)),
+            ("granted", (19, 19)),
+        ])
+    );
+    for (source, expected) in [
+        ("classfeatures:S6WW4Yyg4XonXGHD", 21),
+        ("classfeatures:fEOj0eOBe34qYdAa", 19),
+    ] {
+        let provider = id(source);
+        assert_eq!(
+            lists
+                .iter()
+                .flat_map(|(_, pool)| &pool.offers)
+                .filter(|o| o.provider == provider
+                    && o.spell.as_ref().is_some_and(PoolSpell::is_selection))
+                .count(),
+            expected
+        );
+    }
+    // Hold one reverse catalog at a time. A spell can be a candidate for
+    // hundreds of offers, including future and off-list options.
+    for (member, offers) in by_member {
+        let reverse = reader
+            .progression_pools(&BuildCatalog::default(), PoolQuery::Record(member))
+            .unwrap();
+        for (key, offer) in offers {
+            let mut matched = reverse.pools[&key].offers.iter().filter(|other| {
+                other.members.contains(member)
+                    && other.provider == offer.provider
+                    && other.source == offer.source
+            });
+            assert_eq!(matched.next(), Some(offer), "{member} {key:?}");
+            assert!(matched.next().is_none());
+        }
+    }
     let providers = immediate
         .iter()
         .map(|offer| offer.provider.clone())
@@ -743,22 +982,137 @@ fn spell_list_search_parity_and_trigger_witnesses() {
     let forward = reader.immediate_spell_offers(&providers).unwrap();
     assert_eq!(forward.len(), immediate.len());
     assert!(immediate.iter().all(|offer| forward.contains(offer)));
-    assert_eq!(ranks.len(), 2);
-    for provider in ["feats-srd:NSyzjkDdQU2A75mX", "feats-srd:SHUfHzElHZPXJFiP"] {
-        let ranks = ranks.get_mut(&id(provider)).unwrap();
-        ranks.sort();
+    let mut branches = BTreeMap::<_, usize>::new();
+    for (provider, mut actual) in ranks {
+        actual.sort();
+        let count = actual.len() / 8;
+        let expected = [
+            (1, None),
+            (2, Some(6)),
+            (3, Some(8)),
+            (4, None),
+            (5, Some(14)),
+            (6, Some(16)),
+            (7, None),
+            (8, Some(20)),
+        ];
         assert_eq!(
-            *ranks,
-            vec![
-                (1, None),
-                (2, Some(6)),
-                (3, Some(8)),
-                (4, None),
-                (5, Some(14)),
-                (6, Some(16)),
-                (7, None),
-                (8, Some(20))
-            ]
+            actual,
+            expected
+                .into_iter()
+                .flat_map(|step| std::iter::repeat_n(step, count))
+                .collect::<Vec<_>>(),
+            "{provider}"
         );
+        *branches.entry(count).or_default() += 1;
+    }
+    assert_eq!(branches, BTreeMap::from([(1, 10), (2, 2), (4, 6), (5, 1)]));
+}
+
+#[test]
+#[ignore = "requires ATLAS_PROGRESSION_CORPUS at the pinned source"]
+fn dedication_choices_preserve_entry_history_and_ranked_permissions() {
+    use atlas_domain::{SpellPool, SpellTradition};
+    let reader =
+        crate::test_support::open_reader(std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap())
+            .unwrap();
+    let choices = |provider: &str| {
+        reader
+            .immediate_spell_offers(&BTreeSet::from([id(provider)]))
+            .unwrap()
+            .into_iter()
+            .filter(|o| o.spell.as_ref().unwrap().is_selection())
+            .collect::<Vec<_>>()
+    };
+
+    let prophet = choices("feats-srd:OGCb4N1RL0w6JkR8");
+    assert_eq!(prophet.len(), 1);
+    assert!(
+        prophet[0]
+            .members
+            .contains(&id("spells-srd:4gBIw4IDrSfFHik4"))
+    ); // Daze
+    let mage = choices("feats-srd:dkuY22d3yLUBcqhq");
+    assert_eq!(mage.len(), 12);
+    for key in ["spells-srd:m1vKX4xxWQJXfupu", "spells-srd:Einy9RNTGVq1kY3j"] {
+        // Glowing Trail and Inside Ropes are uncommon occult cantrips.
+        assert!(!prophet[0].members.contains(&id(key)));
+        assert_eq!(mage.iter().filter(|offer| {
+            matches!(&offer.spell.as_ref().unwrap().advancement, Advancement::Spell(s) if s.tradition == Some(SpellTradition::Occult))
+                && offer.conditional_members.contains(&id(key))
+        }).count(), 3);
+    }
+
+    let bloodrager = choices("feats-srd:EcyPTxSwtdqrOtxY");
+    assert_eq!(bloodrager.len(), 2);
+    for offer in bloodrager {
+        // One attack is required across the pair, not on both picks.
+        let Advancement::Spell(s) = &offer.spell.as_ref().unwrap().advancement else {
+            panic!()
+        };
+        let pair = match s.tradition.unwrap() {
+            SpellTradition::Arcane => {
+                ["spells-srd:6DfLZBl8wKIV03Iq", "spells-srd:gpzpAAAJ1Lza2JVl"]
+            }
+            SpellTradition::Divine => {
+                ["spells-srd:qwZBXN6zBoB9BHXE", "spells-srd:izcxFQFwf3woCnFs"]
+            }
+            _ => panic!(),
+        };
+        assert!(pair.iter().all(|key| offer.members.contains(&id(key))));
+        assert!(!offer.conditional_members.is_empty());
+    }
+
+    for (tiers, pool) in [
+        (
+            [
+                "feats-srd:QRqs9NIWeh0ONRSP",
+                "feats-srd:LLhVVhDPv9Z8Kd1k",
+                "feats-srd:Iqlv8dQHGweSNW7V",
+            ],
+            SpellPool::Common,
+        ),
+        (
+            [
+                "feats-srd:fVP8jX7yRUpyrcVO",
+                "feats-srd:IZFw3Do0kBdgwZX0",
+                "feats-srd:5NWZct5OvSiVvMn8",
+            ],
+            SpellPool::CommonOrLearned,
+        ),
+        (
+            [
+                "feats-srd:vqSLlUdEvkAPJIQM",
+                "feats-srd:Px476getOIltCeg7",
+                "feats-srd:WqAgDITfHmh1uGSm",
+            ],
+            SpellPool::CommonOrLearnedOrAccess,
+        ),
+    ] {
+        for provider in tiers {
+            let offers = choices(provider);
+            assert!(!offers.is_empty(), "{provider}");
+            for offer in offers {
+                let witness = offer.spell.unwrap();
+                assert!(witness.trigger.is_some());
+                let Advancement::Spell(s) = witness.advancement else {
+                    panic!()
+                };
+                let Some(rule) = s.effect.pick() else {
+                    panic!()
+                };
+                assert_eq!(rule.pool, pool, "{provider}");
+                assert_eq!(rule.filter, atlas_domain::SpellListFilter::Ordinary);
+                assert_eq!(
+                    offer.conditional_members.is_empty(),
+                    pool == SpellPool::Common
+                );
+                assert!(
+                    !s.written.contains("cantrip") && !s.written.contains("apparition"),
+                    "{}",
+                    s.written
+                );
+            }
+        }
     }
 }

@@ -5,23 +5,13 @@ owner = "classfeatures:rdWWlqvxXgfWDaSO"
 kind = "mind"
 description = "0f1765d5d37c293c36deed1d9bb1b3a1e9d90c714c5ac0e000d0beecb79b2c86"
 
-[psychic.roster]
+# Pin the resolved identities of the printed name references.
+[psychic.identities]
+granted = "997dda2ce95e053bca841ffe044f8aa147d695e8f0f12359d94abfac166301af"
 standard = [
-    { name = "Daze", target = "spells-srd:4gBIw4IDrSfFHik4" },
-    { name = "Message", target = "spells-srd:vLzFcIaSXs7YTIqJ" },
+    "40b5f6658049c4e55a5b22116a958d9af2947b58c6d89dbe0cbdbb859d61d654",
+    "30b96ba24b545507a7e6e68f060365969b18e53b96392b7ce64ab13ea19379f2",
 ]
-surface = { name = "Forbidden Thought", target = "spells-srd:lpoWfblSMLcJfxsZ" }
-deeper = { name = "Shatter Mind", target = "spells-srd:BqJAOPimCq5uCcEJ" }
-deepest = { name = "Contagious Idea", target = "spells-srd:Dby1eQ7y5dXBWlyc" }
-repertoire = [
-    { name = "Mindlink", target = "spells-srd:D442XMADp01qJ7Cs" },
-    { name = "Stupefy", target = "spells-srd:CQb8HtQ1BPeZmu9h" },
-    { name = "Heroism", target = "spells-srd:KqvqNAfGIE5a9wSv" },
-    { name = "Telepathy", target = "spells-srd:HqTI6wRrck1YXp3F" },
-    { name = "Synaptic Pulse", target = "spells-srd:BilnTGuXrof9Dt9D" },
-    # The Silent Whisper lists Sending at rank 6. Its spell record starts at rank 5.
-    { name = "Sending", target = "spells-srd:R9xqCBblkS5KE4y7", base_rank = 5 },
-    { name = "Visions of Danger", target = "spells-srd:jBGAYmR0BkkbpJvG" },
-    { name = "Uncontrollable Dance", target = "spells-srd:Jvyy6oVIQsD34MHB" },
-    { name = "Telepathic Demand", target = "spells-srd:ItZgGznUBhgWBwFG" },
-]
+surface = "53fa96155011388708b960aeaa8b4c4d7705648c36b9276087ff9e6ff0372b99"
+deeper = "15626b564eb283c4a4f0d40e1586c410540bda91802f1e05f26a131e5b781228"
+deepest = "8a5a33549cc3fbf6ec2edc1810725e2311038ba393b0f600a0aa81a8e4b4a0bf"

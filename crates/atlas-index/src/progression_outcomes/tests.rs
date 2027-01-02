@@ -143,7 +143,9 @@ fn mixed_options_and_schedules_share_their_stored_decision() {
         let rank = background[0].grant.rank(step, skill).unwrap();
         assert!(rank.activation.is_none());
         assert!(receipt.declaration.is_some());
-        let award = background[0].award(index, 1).unwrap();
+        let award = background[0]
+            .award(atlas_domain::EffectAddress(0, index, 1))
+            .unwrap();
         assert_eq!(&award.receipt, receipt.as_ref());
         assert_eq!(award.condition, step.condition);
         assert_eq!(award.timing, step.timing);
@@ -161,15 +163,20 @@ fn mixed_options_and_schedules_share_their_stored_decision() {
     assert_eq!(formula.len(), 1);
     assert_eq!(formula[0].grant.steps.len(), 4);
     let bard = grants("feats-srd:NSyzjkDdQU2A75mX");
-    assert_eq!(bard.len(), 2); // Repertoire rule plus one sourced schedule.
+    assert_eq!(bard.len(), 1); // The learning rule belongs to this schedule.
+    assert!(
+        matches!(&bard[0].grant.steps[0].effects[0], atlas_domain::Effect::Advancement(effect)
+        if matches!(effect.as_ref(), atlas_domain::Advancement::Spell(spell)
+            if matches!(spell.effect, atlas_domain::SpellAdvancementEffect::RankAdditions { study:atlas_domain::RankStudy::Repertoire{..},.. })))
+    );
     assert_eq!(
-        bard[1]
+        bard[0]
             .grant
             .steps
             .iter()
             .map(|s| s.effects.len())
             .collect::<Vec<_>>(),
-        [1, 2, 1]
+        [2, 2, 1]
     );
 }
 
@@ -273,6 +280,33 @@ fn contributed_decisions_are_atomic_in_every_direction() {
                 .read_outcome_paths(Some(owner), None, offset, 1)
                 .unwrap();
             let more = page.has_more;
+            // The two focus rules share a display unit outside the cantrip decision.
+            if page.grants.is_empty() {
+                assert_eq!((owner, offset), (&psi, 1));
+                assert!(!more);
+                use atlas_domain::{
+                    Advancement, Effect, SpellAdvancementEffect, SpellChange, SpellTrigger,
+                };
+                let triggers = page
+                    .entries
+                    .iter()
+                    .map(|entry| {
+                        let Effect::Advancement(a) = &entry.outcome else {
+                            panic!("expected focus benefit")
+                        };
+                        let Advancement::Spell(s) = a.as_ref() else {
+                            panic!("expected spell")
+                        };
+                        let SpellAdvancementEffect::Contribution { rule } = s.effect else {
+                            panic!("expected rule")
+                        };
+                        assert_eq!(rule.operation.change(), SpellChange::FocusPool);
+                        rule.trigger
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(triggers, [SpellTrigger::FirstFocus, SpellTrigger::Recovery]);
+                break;
+            }
             assert_eq!(page.grants.len(), 1, "{owner}, offset {offset}");
             assert!(
                 seen.insert(*page.grants.keys().next().unwrap()),
@@ -372,5 +406,122 @@ fn contributed_decisions_are_atomic_in_every_direction() {
             .unwrap()
             .contributions
             .is_empty()
+    );
+}
+
+#[test]
+#[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
+fn archetype_spell_benefit_facet_uses_the_declared_destination() {
+    let reader = open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
+    for (provider, operation, expected) in [
+        ("feats-srd:oQ6EZRFXbHWCx08C", "spellbook_cantrips", 1),
+        ("feats-srd:dIH771mt4PcVTyAs", "repertoire_cantrips", 1),
+        (
+            "familiar-abilities:rs4Awf4k1e0Mj797",
+            "repertoire_cantrips",
+            1,
+        ),
+        ("feats-srd:Pat4H0VbmApblZxc", "innate_cantrip", 1),
+        ("feats-srd:R8yrfP6GDYT7gb0z", "spellbook_cantrips", 4),
+    ] {
+        let count: usize = reader
+            .native()
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM progression_outcomes o
+             JOIN records r ON r.record_id=o.owner_record_id
+             WHERE r.key=?1 AND o.operation=?2",
+                [provider, operation],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, expected, "{provider}: {operation}");
+    }
+    let mut roles = reader
+        .native()
+        .unwrap()
+        .prepare(
+            "SELECT DISTINCT o.spell_benefit FROM progression_outcomes o
+         JOIN records r ON r.record_id=o.owner_record_id
+         WHERE r.key=?1 AND o.spell_benefit IS NOT NULL ORDER BY o.spell_benefit",
+        )
+        .unwrap();
+    for (provider, expected) in [
+        ("feats-srd:nU5Pow4HMzoDHa8Z", &["capacity", "familiar"][..]),
+        ("feats-srd:EwXyc7vjIDpIDtc2", &["capacity", "dirge"]),
+        ("feats-srd:SHUfHzElHZPXJFiP", &["book", "capacity"]),
+        ("feats-srd:gc24C5CyWgqn1Lbl", &["capacity", "preparation"]),
+        ("feats-srd:l64p70oQ6a3AtMq9", &["capacity", "preparation"]),
+        ("feats-srd:rmmqfzs9XYR9XDok", &["capacity"]),
+        ("feats-srd:cppQZwnuoXqX8mgF", &["capacity"]),
+    ] {
+        let actual = roles
+            .query_map([provider], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(actual, expected, "{provider}");
+    }
+    let mut limited = reader
+        .native()
+        .unwrap()
+        .prepare(
+            "SELECT DISTINCT o.spell_benefit, o.duration, o.timing FROM progression_outcomes o
+         JOIN records r ON r.record_id=o.owner_record_id
+         WHERE r.key=?1 AND o.spell_benefit IN ('learn_permission','preparation')
+         ORDER BY o.spell_benefit",
+        )
+        .unwrap();
+    for provider in ["feats-srd:DBWfPOYZaupwo3rz", "feats-srd:X9tKWtQrAcmn26Nv"] {
+        let terms = limited
+            .query_map([provider], |r| {
+                Ok([r.get::<_, String>(0)?, r.get(1)?, r.get(2)?])
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            terms,
+            [
+                ["learn_permission", "permanent", "acquisition"],
+                ["preparation", "temporary", "daily_preparations"]
+            ],
+            "{provider}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
+fn improved_swift_banishment_has_only_a_one_cast_substitution() {
+    let reader = open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
+    let outcomes = reader
+        .native()
+        .unwrap()
+        .prepare(
+            "SELECT o.target_subject,o.spell_benefit,o.timing,o.duration
+         FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
+         WHERE r.key='feats-srd:mCXoiMLAbGHGsZS3' AND o.spell_benefit IS NOT NULL",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok([
+                row.get::<_, String>(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+            ])
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(
+        outcomes,
+        [[
+            "spells-srd:bay4AfSu2iIozNNW",
+            "substitution",
+            "event",
+            "temporary"
+        ]]
     );
 }

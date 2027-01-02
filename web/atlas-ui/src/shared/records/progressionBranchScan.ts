@@ -22,6 +22,7 @@ import {
   intermediate,
   type Arrival,
   graphNodeItem,
+  isSpellAdvancement,
   graphSubject,
   linkedTarget,
   linkItem,
@@ -349,12 +350,12 @@ export function providerChoice(
                   kind: "offer",
                   step,
                   predecessor: prior,
-                  title: offer.title,
+                  title: step.spell?.graph?.label ?? offer.title,
                   qualifications: offer.qualifications,
                   maximum: offer.offer_maximum,
                   label: provider.label,
                   target: linkedTarget(offer),
-                  count: offer.option_count,
+                  count: step.spell?.graph?.onward ?? offer.option_count,
                 },
               }
             : undefined),
@@ -391,6 +392,8 @@ export function scanBranch(
   let prerequisites: readonly ProgressionRequirementView[] | undefined;
   const choices = new Map<string, GraphChoice>();
   const outcomePages: ProgressionGraphPageView[] = [];
+  // Search is independent of which connections remain to draw.
+  const rankOffers: ProgressionLinkView[] = [];
   const reads: BranchRead[] = [];
   const retries: BranchRead[] = [];
   let error: Error | undefined;
@@ -509,6 +512,10 @@ export function scanBranch(
       if (page.kind === "prerequisites") prerequisites = page.prerequisites;
       if (page.kind === "graph") {
         const decisions = page.page.decisions;
+        if (direction === "down") {
+          for (const link of decisions?.choices ?? [])
+            if (link.step?.spell?.graph) rankOffers.push(link);
+        }
         options ??= decisions?.direct_options;
         qualifications ??= page.page.decisions?.qualifications;
         if (
@@ -516,7 +523,9 @@ export function scanBranch(
           (page.page.grants ||
             page.page.source_notes ||
             page.page.contributions ||
-            page.page.casting)
+            page.page.casting ||
+            page.page.decisions?.choices?.some((link) => link.step?.spell) ||
+            page.page.links.some(({ route }) => isSpellAdvancement(route)))
         )
           outcomePages.push(page.page);
       }
@@ -641,6 +650,7 @@ export function scanBranch(
   }
   return {
     choices,
+    rankOffers,
     outcomePages,
     choiceOverview,
     related,
@@ -730,6 +740,7 @@ export function scanVisits(
     if (compareMembers) {
       retainCommonNotes(scan.choices, peer.choices);
     } else {
+      scan.rankOffers.push(...peer.rankOffers);
       for (const [id, c] of peer.choices)
         if (!scan.choices.has(id)) scan.choices.set(id, c);
     }

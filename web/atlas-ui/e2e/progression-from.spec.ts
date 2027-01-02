@@ -835,7 +835,14 @@ test("Search progression proofs page all 18 distinct Psi Development choices and
     collection: "progression_effects",
     scope_id: "paths",
     clause_id: "paths",
-    predicate: { kind: "in", field: "target", values: targets },
+    predicate: {
+      kind: "all_of",
+      children: [
+        { kind: "in", field: "target", values: targets },
+        { kind: "compare", field: "operation", op: "eq", value: "deferred_grant" },
+        { kind: "compare", field: "selection", op: "eq", value: "named" },
+      ],
+    },
   };
   const filter: QueryPredicate = {
     kind: "any_of",
@@ -992,7 +999,7 @@ test("Search progression proofs preserve the displayed page on retry and hide in
       },
     });
   });
-  await page.goto("/search?filter=" + encodeFilterUrl(filter));
+  await page.goto("/search?q=Psi+Development&filter=" + encodeFilterUrl(filter));
   await page
     .getByRole("region", { name: "Search results" })
     .getByRole("link", { name: /^Psi Development\b/ })

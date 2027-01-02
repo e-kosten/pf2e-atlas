@@ -177,6 +177,15 @@ pub enum DivineFont {
     Harm,
 }
 
+impl DivineFont {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Heal => "heal",
+            Self::Harm => "harm",
+        }
+    }
+}
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

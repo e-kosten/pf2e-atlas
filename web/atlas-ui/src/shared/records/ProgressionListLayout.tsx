@@ -259,6 +259,7 @@ export function ProgressionSections({
     const index = ordered.findIndex(([, [first]]) => {
       const role = listRole(first);
       return (
+        first.outcome === "spellcasting" ||
         role === "option" ||
         (role === "source" && !(selectSource && first.kind === "providers"))
       );
@@ -410,11 +411,22 @@ export function ProgressionListLayout({
       if (!retaining || !admitted) {
         // A long collapsed section still needs navigation. Reserve the same
         // outline before opening it so neither the header nor the text shifts.
-        const nextAdmitted =
-          hasLargeGroup ||
-          (targets.length > 1 &&
-            (body.offsetHeight > space + 24 ||
-              !!body.querySelector("[data-access-fold]")));
+        const spell = body.querySelector("[data-spell-list],[data-spell-tradition]");
+        const schedule = body.querySelectorAll("[data-schedule-length]");
+        // For spell Lists a result can grow, disappear or retry in place.
+        // Decide from persistent sections, not the current offer's height.
+        const longSchedule = Array.from(schedule).some(
+          (el) => Number(el.getAttribute("data-schedule-length")) > 8,
+        );
+        const nextAdmitted = spell
+          ? targets.length > 1 ||
+            longSchedule ||
+            hasLargeGroup ||
+            spell.hasAttribute("data-spell-tradition")
+          : hasLargeGroup ||
+            (targets.length > 1 &&
+              (body.offsetHeight > space + 24 ||
+                !!body.querySelector("[data-access-fold]")));
         // Remember settled admission. Initial pending sections can still contribute targets.
         if (nextAdmitted || !retaining) setAdmitted(nextAdmitted);
         if (!nextAdmitted) setOpen(false);

@@ -258,6 +258,44 @@ written fact, update the owner's declaration and test the case that
 distinguishes it from an example, prerequisite, open pool or another
 recipient’s spell. Recheck both directions after preparing the new source.
 
+Compare snapshots produced by the same inventory version. Format 2 tracks
+recipients on the specific spell benefit or focus role. Regenerate older
+snapshots from their matching workspaces before comparing source updates.
+
+The comparison reports added, removed, changed and unchanged occurrences.
+A different trigger, recipient, role or target creates a different receipt.
+A change to the level on the same receipt appears under `changed`. For leads,
+look for reclassifications of the same passage separately from new evidence.
+Inspect the affected records in `changes` before accepting a difference.
+
+The inventory reads every admitted pack. Its description and prerequisite
+screen includes creatures and equipment. Check which actor receives a benefit
+and whether it persists. An activation, a prepared monster spell and a class
+grant can refer to the same spell. Keep the latter tied to its provider.
+The tier checks compare the slot ranks, source, tradition guard and linked
+page evidence for each schedule. A passing check only reconciles declared
+cases. Review `future_lead` entries separately before claiming coverage.
+
+Check [spell terms](../../crates/atlas-record/src/progression/spell_terms.toml)
+against both the provider and any supplying record or journal. Catharsis
+Emotion supplies the prompt. The Archetypes journal supplies two spells
+for each answer. Verify the ordinary and focus spells separately. For
+Order Magic, check both suppliers of Cornucopia and exclude an order
+already used for that feat.
+
+When reviewing a new school, follow the ordered spell links within
+each curriculum rank, including empty ranks. Check the initial and
+advanced school spells separately. Compare the prepared ranks and
+pick counts with the source before updating its fingerprint. Use
+the provider level and fixed class tradition when they apply. Record
+an explicit cast rank when the rule overrides the printed rank.
+
+For archetypes, compare the dedication, each tier and any breadth feat.
+Check the first slot, the next new rank and delayed acquisition. Compare
+the Search benefit with the destination of each pick, including a familiar
+or dirge. Check which list or earlier choice supplies a preparation
+permission and which slots can use it.
+
 ### Resolve disputed progression rules
 
 1. Follow clear official rules and applicable errata for the edition under review,

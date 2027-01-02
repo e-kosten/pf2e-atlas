@@ -393,6 +393,87 @@ and the bound feature expose the same `casting` projection. Scoped feature
 reads include it on the first outgoing Outcomes page. The class uses its
 existing advancement view. A schedule adds no drawable rows.
 
+The casting projection pairs each journal table with a typed track.
+Each level identifies changes to cantrip and rank totals in table order.
+The table remains the source of the displayed totals. Each footnote
+identifies the first level it applies to.
+A spell offer can identify its applicable track, pick count and rank label.
+Match the checked provider and track before placing the offer on the
+schedule. Keep unplaced and conditional rules distinct. The generated
+contract identifier covers these additional fields and requires a matching
+client and service. Existing saved data and visit tokens are unaffected.
+
+Protocol 55 distinguishes the operation on a spell allowance from a
+benefit for a specific spell. Use the generated alternatives for each
+operation. A choice can offer several ranks or several results under a
+single allowance. A grant can also change capacity without a choice.
+Build the service and client together. If a previous visit no longer
+resolves, reopen its provider and choose the path again.
+
+Protocol 54 coordinates spell selection amounts, earlier-choice dependencies,
+rank-specific Search and acquisition display identities. Reopen a stale
+Progression visit at its source. A copied ordinary Search filter still has
+the same meaning.
+
+Protocol 53 hands a spell choice to Search as ordinary editable filters.
+The user can remove every filter. The dedicated `spell_offer` request and
+`?offer=` link are invalid, even alongside a valid filter. Reopen the
+choice in Progression for a fresh link. Progression keeps visit identities
+for its own scoped reads. Back returns through the originating history entry.
+Build the client and service together and reload open tabs.
+
+The progression subject endpoint distinguishes two prerequisite reads.
+`spell_paths` requires a checked spell choice. `tradition_spell_paths`
+takes a canonical, indexed spell-list key and requires an omitted
+`visit_scope`. Explicit null is invalid for this read. Both return
+`spell_paths` with per-spell rank or cantrip identity, named dependents
+and their complete requirements. An invalid offer cannot broaden into
+a tradition lookup. The unscoped read creates no choice actions.
+
+The generic spellcasting capability keys group effects by tradition.
+These effects can change slots, grant an innate spell or add a book
+entry. They do not imply the same qualification. Both Finder modes request
+`omit_spellcasting_indexes` on search so the service excludes those
+keys before paging. An overview marked `spellcasting_index` provides
+recovery for old links. Source effects, scoped spell choices, spell
+lists and casting requirements stay distinct.
+
+For Graph, `SpellOfferView.graph` describes a browsable rank bound to
+an actual source occurrence. Recheck that rank and source on every
+visit. The book rank narrows a range to a printed rank. A learned rank
+can still include lower printed ranks. Keep the original allowance and
+evidence. Compare compatible sources at that rank before paging. Old
+visits without this restriction retain their full scope. The onward
+count covers distinct relevant spells, while the offer count covers
+the entire scoped Search. Neither measures remaining picks.
+
+An offer can include a short `casting_branch` label to distinguish choices
+with the same count, tradition and rank. Use the offer identity when
+switching between them. For instance, a Cathartic Mage can explore a
+prepared caster’s extra daily cantrip or a spontaneous caster’s repertoire
+addition. The trigger, mode and conditions on the rule carry that distinction
+independently of the label.
+
+Outgoing List and Graph record reads can include `presentation.spell_placement`
+on spell advancements. The service classifies prepared facts for display
+without changing the effect, its address or its evidence. A reference-only
+instruction remains available for explicit visits. Independent learning can
+link to the published activity only when the current generation confirms
+both permission and success on that activity. Missing proof omits the
+optional link. No declaration lookup or acquisition edge is needed at
+read time. Graph also uses placement to avoid repeating acquisitions already
+represented by a ranked choice. CLI retains the underlying effects.
+
+Scoped `spell_paths` requests with `list_order` and the unscoped
+`tradition_spell_paths` read order cantrips before ranked spells.
+The service can identify a plain casting leaf by `casting_path` in the
+complete dependent requirement tree. List can show the leaf once and
+label the other mandatory leaves **Also requires**. With no match path,
+show the original expression. Both request flags default to false on
+omission and reject null. The generated API identifier pairs these
+changes with the browser. Persisted visits, the workspace schema and
+the explicit protocol revision remain unchanged.
+
 Browser native ancestry links carry the pool name in the ancestry mechanism.
 Keep distinct pools and notes visible and retain the full pool name in connection
 details. CLI reads keep the existing pool note. The Finder directory supplies

@@ -1,6 +1,8 @@
 //! Exact class source identities and reviewed chapter links.
 mod annotations;
+pub(super) use annotations::casting_sources;
 mod casting;
+pub(super) use casting::casting_mode;
 mod reading;
 #[cfg(test)]
 mod spell_list_tests;

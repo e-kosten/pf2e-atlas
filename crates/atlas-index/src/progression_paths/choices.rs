@@ -6,15 +6,19 @@ use atlas_domain::BuildChoice;
 use atlas_record::progression::decisions::{Decision, FaithKind, Member, Terms};
 use std::{collections::BTreeMap, sync::Arc};
 
+mod directions;
 mod specialization;
+pub use directions::DirectionProbe;
 use specialization::Specializations;
 
+type SpellSelectors = Arc<BTreeMap<RecordKey, atlas_record::progression::SpellSelector>>;
 type OrderingData = BTreeMap<RecordKey, (Option<u8>, String)>;
 
 /// Immutable for the lifetime of the admitted SQLite read. A visit can
 /// prune candidates and add local ordering entries, never edit this base.
 #[derive(Default)]
 pub(crate) struct SelectorCatalog {
+    pub(super) spells: SpellSelectors,
     packs: Option<String>,
     specializations: Specializations,
     decisions: Vec<(RecordKey, Decision)>,
@@ -68,6 +72,7 @@ impl SelectorCatalog {
 
 #[derive(Clone, Default)]
 pub struct BuildCatalog {
+    pub spells: SpellSelectors,
     pub training: BTreeMap<RecordKey, Vec<atlas_record::progression::facts::training::Training>>,
     pub routes: Vec<Arc<BuildRoute>>,
     /// Skill and receipt from the very same checked grant step.
@@ -83,9 +88,25 @@ pub struct BuildCatalog {
     order: Arc<OrderingData>,
     reverse_order: BTreeSet<RecordKey>,
     pub(super) pool_probe: Option<PoolProbe>,
+    direction: Option<DirectionProbe>,
 }
 
 impl BuildCatalog {
+    pub fn spell_dependencies(
+        &self,
+        key: &RecordKey,
+    ) -> impl Iterator<Item = &atlas_record::progression::SpellDependency> {
+        self.spells
+            .get(key)
+            .into_iter()
+            .flat_map(|s| &s.dependencies)
+    }
+    pub fn direction_probe(&self, owner: &RecordKey) -> Option<&DirectionProbe> {
+        self.direction
+            .as_ref()
+            .filter(|probe| &probe.owner == owner)
+    }
+
     fn for_direction(&self, key: &RecordKey, probe: &PoolCatalog, scope: CatalogScope) -> Self {
         // Only a reverse probe adds owner-specific ordering and candidates.
         // Expanded routes and their ordering are immutable for this scope.
@@ -101,6 +122,7 @@ impl BuildCatalog {
             )
         };
         let mut catalog = Self {
+            spells: Arc::clone(&self.spells),
             members: Arc::clone(&self.members),
             selector_order: Arc::clone(&self.selector_order),
             native: Arc::clone(&self.native),
@@ -204,6 +226,7 @@ impl SqliteIndexReader {
         let Some(packs) = self.family_pack_policy()? else {
             return Ok(SelectorCatalog::default());
         };
+        let mut spells = BTreeMap::new();
         let mut members = BTreeMap::new();
         let mut order = BTreeMap::new();
         let mut decisions = Vec::new();
@@ -227,6 +250,9 @@ impl SqliteIndexReader {
             if terms.member.is_some() || !terms.decisions.is_empty() {
                 order.insert(key.clone(), (row.get(2)?, row.get(3)?));
             }
+            if let Some(spell) = terms.spell {
+                spells.insert(key.clone(), spell);
+            }
             if let Some(member) = terms.member {
                 members.insert(key.clone(), member);
             }
@@ -236,6 +262,7 @@ impl SqliteIndexReader {
         }
         let specializations = self.specializations(&packs, &decisions, &mut order)?;
         Ok(SelectorCatalog {
+            spells: Arc::new(spells),
             specializations,
             packs: Some(packs),
             decisions,
@@ -244,7 +271,13 @@ impl SqliteIndexReader {
         })
     }
 
-    fn selector_catalog(&self) -> Result<&SelectorCatalog, IndexError> {
+    pub fn spell_selector(
+        &self,
+        key: &RecordKey,
+    ) -> Result<Option<&atlas_record::progression::SpellSelector>, IndexError> {
+        Ok(self.selector_catalog()?.spells.get(key))
+    }
+    pub(super) fn selector_catalog(&self) -> Result<&SelectorCatalog, IndexError> {
         if let Some(base) = self.selectors.get() {
             return Ok(base);
         }
@@ -277,6 +310,7 @@ impl SqliteIndexReader {
         ancestry: bool,
     ) -> Result<BTreeMap<RecordKey, BuildCatalog>, IndexError> {
         let selectors = self.selector_catalog()?;
+        let mut presence = self.direction_probes(keys)?;
         let mut groups = BTreeMap::<_, BTreeSet<_>>::new();
         for key in keys {
             let scope = selectors.scope(ancestry, |provider| provider == key);
@@ -288,7 +322,8 @@ impl SqliteIndexReader {
             let common = self.prepare_catalog(selectors, Some(&owners), &roots, scope)?;
             let probe = self.probe_pools(&common, selectors.packs.as_deref(), &owners)?;
             for key in roots {
-                let catalog = common.for_direction(&key, &probe, scope);
+                let mut catalog = common.for_direction(&key, &probe, scope);
+                catalog.direction = presence.remove(&key);
                 result.insert(key, catalog);
             }
         }
@@ -306,6 +341,7 @@ impl SqliteIndexReader {
             return Ok(BuildCatalog::default());
         };
         let mut catalog = BuildCatalog {
+            spells: Arc::clone(&base.spells),
             members: Arc::clone(&base.members),
             selector_order: Arc::clone(&base.order),
             ..Default::default()

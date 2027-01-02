@@ -3,8 +3,9 @@ mod normal;
 mod predicate;
 mod spells;
 pub(super) use predicate::{choice_labels::label as choice_label, label as option_label};
+pub(crate) use spells::summary as spell_summary;
 
-pub(super) fn outcome_guard(expr: &atlas_domain::ActivationCondition) -> Option<String> {
+pub(crate) fn outcome_guard(expr: &atlas_domain::ActivationCondition) -> Option<String> {
     predicate::text(&predicate::project(expr.clone()), Timing::OnGrant)
 }
 use super::{
@@ -77,6 +78,9 @@ pub(super) fn project<'a, 'r>(
                 );
                 if receipt.receipt.spell.is_some() {
                     selection.named.insert(target.clone());
+                    if let Some(guard) = &receipt.condition {
+                        super::graph::prior_selection_keys(guard, &mut selection.named)?;
+                    }
                     if receipt.receipt.occurrence.is_some() {
                         passage(&description(&provider));
                     }
@@ -173,8 +177,33 @@ pub(super) fn project<'a, 'r>(
         match context {
             Route::Award(receipt) => {
                 spells::describe(route, &receipt.receipt, page.summaries.get(&target));
+                if receipt.receipt.spell.is_some()
+                    && let Some(Expression::Test(atlas_domain::GuardTest::Capability {
+                        test: atlas_domain::CapabilityGuard::Restriction { text },
+                    })) = &receipt.condition
+                {
+                    route.notes.push(text.clone());
+                } else if receipt.receipt.spell.is_some()
+                    && let Some(guard) = &receipt.condition
+                    && matches!(
+                        guard,
+                        Expression::All(_)
+                            | Expression::Any(_)
+                            | Expression::Not(_)
+                            | Expression::Test(atlas_domain::GuardTest::PriorSelection { .. })
+                    )
+                    && predicate::text(guard, Timing::OnGrant).is_none()
+                    && let Some(text) = super::outcomes::condition(guard, &page.summaries)
+                {
+                    route.notes.push(format!("Available if {text}."));
+                }
+                let member_tradition = receipt.proof.member_tradition;
+                if let Some(tradition) = member_tradition {
+                    route.notes.push(format!("{tradition:?}"));
+                }
                 route.award = Some(Box::new(award_view(
                     receipt,
+                    member_tradition.is_some(),
                     &page.summaries,
                     &provider,
                     facts,
@@ -296,12 +325,37 @@ fn annotate_selections(
     }
 }
 
-pub(super) fn spell_class(provider: &RecordKey) -> Option<&'static str> {
-    atlas_record::progression::is_psychic_mind(provider).then_some("Psychic")
+pub(super) fn spell_heading(
+    provider: &RecordKey,
+    selector: Option<&atlas_record::progression::SpellSelector>,
+) -> Option<String> {
+    use atlas_domain::SpellChange::*;
+    if let Some(class) = spell_class(provider, selector.and_then(|s| s.class_name.as_deref())) {
+        return Some(format!("{class} class spells"));
+    }
+    let change = selector?.benefit?;
+    Some(
+        match change {
+            Innate => "Innate spells",
+            Focus => "Focus spells",
+            Repertoire => "Repertoire spells",
+            List => "Spell list additions",
+            Casting | Substitution => "Casting options",
+            _ => "Spells",
+        }
+        .into(),
+    )
+}
+
+fn spell_class<'a>(provider: &RecordKey, prepared: Option<&'a str>) -> Option<&'a str> {
+    atlas_record::progression::is_psychic_mind(provider)
+        .then_some("Psychic")
+        .or(prepared)
 }
 
 fn award_view(
     award: &Award,
+    member_tradition: bool,
     records: &BTreeMap<RecordKey, atlas_domain::SourceRecordSummary>,
     provider: &RecordKey,
     facts: &[proof::normal::Support],
@@ -338,10 +392,65 @@ fn award_view(
             .as_ref()
             .and_then(|expr| predicate::description(expr, evaluation))
     };
+    let spell_selection = award.proof.spell_selection.clone();
+    let spell_budget = spell_selection.as_ref().and_then(|s| {
+        let (part, option, ..) = award.proof.spell_option?;
+        match s.pool {
+            // In the checked school roster each rank is exactly one decision,
+            // including ranks whose entire roster comes from an extension.
+            atlas_domain::SpellPool::CurriculumAndBranch
+            | atlas_domain::SpellPool::CurriculumAndSin => {
+                super::steps::key((&s.owner, s.rank)).ok()
+            }
+            _ => super::steps::key((provider, part, option)).ok(),
+        }
+    });
+    let spell_group = spells::group(receipt, award.timing, member_tradition);
     ProgressionAwardView {
+        spell_amount: award.proof.spell_option.map(|(_, _, picks, distinct)| {
+            atlas_domain::SpellAmount::Choose {
+                minimum: picks,
+                maximum: picks,
+                distinct,
+            }
+        }),
+        spell_picker_heading: spells::picker_heading(receipt).map(str::to_owned),
+        spell_display_group: receipt.spell.as_ref().and_then(|rule| {
+            if spell_group.is_none() && !award.proof.alongside_choice {
+                return None;
+            }
+            if matches!(rule, atlas_domain::SpellBenefit::FontPreparation { .. }) {
+                return super::steps::key((provider, &receipt.field, award.timing)).ok();
+            }
+            super::steps::key((
+                provider,
+                &condition,
+                &receipt.field,
+                rule,
+                award.timing,
+                member_tradition,
+            ))
+            .ok()
+        }),
+        spell_group,
+        spell_group_note: spell_selection
+            .as_ref()
+            .and_then(|s| match s.pool {
+                atlas_domain::SpellPool::CurriculumAndBranch => {
+                    Some("Each allowance covers the trunk and your chosen branch together.".into())
+                }
+                atlas_domain::SpellPool::CurriculumAndSin => {
+                    Some("Each allowance covers the school and your chosen sin together.".into())
+                }
+                _ => award.proof.shared_terms.clone(),
+            })
+            .or_else(|| spells::series_note(receipt)),
+        spell_selection,
+        spell_budget,
         spell_class: receipt
             .spell
-            .and_then(|_| spell_class(provider))
+            .as_ref()
+            .and_then(|_| spell_class(provider, award.proof.spell_class.as_deref()))
             .map(str::to_owned),
         receipt: receipt.clone(),
         timing: award.timing,

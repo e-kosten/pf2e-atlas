@@ -759,7 +759,8 @@ export async function readSubject(
   if (
     view.key !== key ||
     view.visit_scope !== context?.scope ||
-    view.result.kind !== read.kind
+    view.result.kind !==
+      (read.kind === "tradition_spell_paths" ? "spell_paths" : read.kind)
   )
     throw invalidProgressionResponse();
   return view;
@@ -1181,7 +1182,9 @@ export function choiceOverviewQuery(
       const { result } = await readSubject(
         key,
         generation,
-        { kind: "choice_overview" },
+        kind === "requirement"
+          ? { kind: "choice_overview", paths_only: true }
+          : { kind: "choice_overview" },
         signal,
         { scope },
       );
@@ -1412,6 +1415,21 @@ function optionPageQuery(
       }
       const { owner, step } = request;
       if (provider !== step?.provider) throw invalidProgressionResponse();
+      if (owner.kind === "requirement" && step?.spell) {
+        const { result } = await readSubject(
+          owner.key,
+          generation,
+          { kind: "spell_paths", offset },
+          signal,
+          { scope },
+        );
+        if (
+          result.kind !== "spell_paths" ||
+          !validMemberPage(owner, result.options, offset, step)
+        )
+          throw invalidProgressionResponse();
+        return result.options;
+      }
       const { result } = await readSubject(
         owner.key,
         generation,

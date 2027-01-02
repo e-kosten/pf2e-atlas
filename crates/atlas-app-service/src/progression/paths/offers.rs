@@ -3,6 +3,26 @@
 use super::*;
 use atlas_search::{PoolOffer, PoolSource};
 
+fn offer_input<'a>(
+    reader: &'a ChoiceProjection<'_>,
+    owner: &RecordKey,
+    decision: &atlas_record::progression::decisions::Decision,
+) -> Option<&'a str> {
+    if decision.mode == Terms::Literal
+        && decision.choice.is_none()
+        && let Some(atlas_record::progression::SpellDependency::PriorSelection { flag, .. }) =
+            reader.catalog.spell_dependencies(owner).find(|d| {
+                matches!(
+                    d,
+                    atlas_record::progression::SpellDependency::PriorSelection { .. }
+                )
+            })
+    {
+        return Some(flag);
+    }
+    inputs::local_key(owner, decision)
+}
+
 #[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::progression) struct Inputs {
@@ -37,8 +57,12 @@ impl Inputs {
         reader: &ChoiceProjection<'_>,
         offer: &PoolOffer,
         bound: Option<&ChoiceScope>,
-    ) -> AppServiceResult<Self> {
+    ) -> AppServiceResult<Option<Self>> {
         let mut result = Self::default();
+        let Some(answers) = inputs::learning::spell_answers(reader, offer, &reader.answers)? else {
+            return Ok(None);
+        };
+        result.answers = answers;
         if matches!(offer.source, PoolSource::Archetype)
             && let Some((origin, answers)) = forward::start(reader, &offer.provider)?
         {
@@ -52,13 +76,36 @@ impl Inputs {
             {
                 result.decision = Some(scope.clone());
             }
-            if let Some(key) = inputs::local_key(&offer.provider, decision)
+            if let Some(key) = offer_input(reader, &offer.provider, decision)
                 && let Some(answer) = reader.answers.get(key)
             {
                 result.answers.insert(key.into(), answer.clone());
             }
         }
-        Ok(result)
+        Ok(Some(result))
+    }
+
+    pub(in crate::progression) fn spell_scope(
+        &self,
+        reader: &ChoiceProjection<'_>,
+        offer: &PoolOffer,
+    ) -> AppServiceResult<Option<String>> {
+        let owner = &offer.provider;
+        let answers =
+            inputs::learning::spell_answers(reader, offer, &self.answers)?.ok_or_else(invalid)?;
+        if answers.is_empty() {
+            return Ok(None);
+        }
+        Path {
+            target: ProgressionSubject::Record {
+                record_key: owner.to_string(),
+            },
+            base: None,
+            origin: None,
+            trace: Answers::new(),
+            answers,
+        }
+        .encode()
     }
 
     pub(in crate::progression) fn members(
@@ -70,6 +117,15 @@ impl Inputs {
             return Ok(None);
         }
         let owner = &offer.provider;
+        if offer.spell.is_some() {
+            if self.decision.is_some()
+                || inputs::learning::spell_answers(reader, offer, &self.answers)?.as_ref()
+                    != Some(&self.answers)
+            {
+                return Err(invalid());
+            }
+            return Ok(None);
+        }
         if let Some(step) = &self.decision
             && step.choice == BuildChoice::Gate
             && matches!(&offer.source,PoolSource::Decision(d) if d.choice.is_none())
@@ -115,7 +171,7 @@ impl Inputs {
         let PoolSource::Decision(decision) = &offer.source else {
             return Err(invalid());
         };
-        let key = inputs::local_key(owner, decision).ok_or_else(invalid)?;
+        let key = offer_input(&projection, owner, decision).ok_or_else(invalid)?;
         if self.decision.is_some() || self.answers.len() != 1 || !self.answers.contains_key(key) {
             return Err(invalid());
         }

@@ -479,6 +479,57 @@ atlas search --where 'progression_from("classfeatures:8dAm3ULUqaK4N5a7", ["grant
 atlas record progression classfeatures:iXwqJyBsjJNrKJae --direction outgoing-connections
 ```
 
+To see how Fireball gets into a spellbook, compare its sources with the
+school's choices. The last command looks up providers by matching both
+the benefit and the target on the same effect.
+
+```bash
+atlas record progression 'School of Battle Magic'
+atlas record progression Fireball --direction available-through --json
+atlas record progression 'Wizard Spellcasting' --json
+atlas search --detail full --where 'progression_effects.exists(e, e.spell_benefit == "book" && e.target == "spells-srd:sxQZ6yqTn0czJxVd")'
+```
+
+For an exact record, use its case-sensitive key. This also distinguishes
+records with the same title.
+
+```sh
+atlas search --where 'record.key in ["spells-srd:b515AZlB0sridKSq"]'
+```
+
+For an open spell choice, run its `open_args` command. Insert
+`--spell-name=fire`, `--spell-rank=1`, `--spell-trait=fire` or
+`--spell-rarity=common` before the final `--`. Continue with `next_args`.
+The `--follow` value belongs to that canonical record and generation.
+Use the returned command for the path you are exploring. If a source
+update invalidates the visit, start again at the provider. A copied
+Search predicate still searches for the records it names.
+The offer's `step.spell` retains the source, timing, unfiltered count and
+conditions. A curriculum member's `award.spell_selection` identifies
+the shared rank budget, including a branch or sin when applicable.
+
+To explore **Divine Access**, run `atlas record progression 'Divine Access' --json`.
+Follow the mystery choice’s `open_args`, then the command on **Flames**.
+Look for **Moloch** and the shared fire domain. The second command retains
+the selected mystery. Spell filters apply when browsing a spell pool.
+They do not apply to the mystery and deity steps.
+
+To check a vessel spell, run
+`atlas record progression 'Apparition Attunement' --json`. Under
+`data.path.controls`, use an option’s `open_args` to attune **Steward of
+Stone and Fire**. Use the new result to attune a second apparition, then
+choose the Steward as **Primary apparition**. Follow the Steward’s
+`open_args` in `data.result.page.decisions.direct_options.entries` to see
+**Earth’s Bile**. Choose the other primary and open the Steward again to
+compare. Each command explores a hypothetical path. To withdraw an answer,
+run its `remove_args` under `selected`. A control’s `next_args` lists more
+options with your earlier answers intact.
+
+For **Summoner Spellcasting**, choose **Dragon Eidolon** and then **Arcane**
+under the same controls. Open a spell pool from
+`data.result.page.decisions.choices`. Its filters and later pages retain
+both answers.
+
 An offer can also add a spell to the cleric list. For Sarenrae, inspect
 the `cleric_list` benefit and its rank on each receipt. To browse a whole
 tradition, filter the spells themselves.

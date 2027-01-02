@@ -24,9 +24,10 @@ import {
 } from "./ProgressionRelationship";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import {
+  prerequisiteKey,
+  alsoRequires,
   conditionRows,
   flatPrerequisites,
-  qualifiedRecord,
   requirementChildren,
   walkProgressionRequirements,
 } from "./progressionRequirements";
@@ -181,28 +182,6 @@ export function ProgressionResults({
       />
     </>
   );
-}
-
-function prerequisiteKey(item: ProgressionRequirementView) {
-  if (item.destination) return;
-  if (item.subject_key) return item.subject_key;
-  if (item.body.kind === "record" && !qualifiedRecord(item))
-    return `record:${item.body.record_key}`;
-}
-
-function alsoRequires(
-  requirements: ProgressionRequirementView[],
-  condensableMatch: string | undefined,
-  shownPrerequisiteKeys: ReadonlySet<string>,
-) {
-  if (condensableMatch === undefined) return;
-  return flatPrerequisites(requirements)?.filter((leaf) => {
-    const key = prerequisiteKey(leaf);
-    return (
-      leaf.path !== condensableMatch &&
-      (key === undefined || !shownPrerequisiteKeys.has(key))
-    );
-  });
 }
 
 export function RequirementList({

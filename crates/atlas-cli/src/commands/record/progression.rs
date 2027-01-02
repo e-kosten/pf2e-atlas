@@ -1,4 +1,5 @@
 //! CLI transport for focused, generation-bound progression reads.
+mod offers;
 use crate::{
     client::{ClientOptions, connect},
     commands::{
@@ -25,11 +26,25 @@ use std::{ffi::OsStr, ops::ControlFlow, path::PathBuf, process::ExitCode};
 
 #[derive(Debug, Args)]
 #[command(
-    after_help = "Examples:\n  atlas record progression 'Medic Dedication'\n  atlas record progression 'Battle Medicine' --direction required-by --json\n  atlas record progression 'Medic Dedication' --direction pool --pool archetype-feats\n\nTo continue a page, use its printed command or the page's JSON next_args."
+    after_help = "Examples:\n  atlas record progression 'Medic Dedication'\n  atlas record progression 'Battle Medicine' --direction required-by --json\n  atlas record progression 'Medic Dedication' --direction pool --pool archetype-feats\n  atlas record progression 'Apparition Attunement' --json\n\nFor spell paths, follow the printed command or JSON open_args on a choice, path control or selected member. Use remove_args to withdraw a selection and next_args to continue a page."
 )]
 pub(crate) struct ProgressionOptions {
     #[arg(add = clap_complete::ArgValueCompleter::new(crate::commands::completions::record_keys), help = "Canonical record key or an exact unambiguous name")]
     record: String,
+    #[arg(long,requires="artifact_generation", conflicts_with_all=["pool","access_section","include_entry_requirements"], help="Replay a spell choice or path returned in open_args")]
+    follow: Option<String>,
+    #[arg(long, requires = "follow", help = "Filter potential options by name")]
+    spell_name: Option<String>,
+    #[arg(
+        long,
+        requires = "follow",
+        help = "Filter potential options by printed rank"
+    )]
+    spell_rank: Option<String>,
+    #[arg(long, requires = "follow", help = "Filter potential options by trait")]
+    spell_trait: Option<String>,
+    #[arg(long, requires = "follow", help = "Filter potential options by rarity")]
+    spell_rarity: Option<String>,
     #[arg(
         long,
         value_enum,
@@ -145,6 +160,17 @@ fn pool_arg(pool: &ProgressionPoolId) -> String {
 }
 
 impl ProgressionOptions {
+    fn spell_filters(&self) -> impl Iterator<Item = (&'static str, &String)> {
+        [
+            ("spell_name", &self.spell_name),
+            ("spell_rank", &self.spell_rank),
+            ("spell_trait", &self.spell_trait),
+            ("spell_rarity", &self.spell_rarity),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| value.as_ref().map(|value| (key, value)))
+    }
+
     fn read(&self) -> Result<ProgressionRead, String> {
         if self.pool.is_some() && self.direction != Direction::Pool {
             return Err("--pool requires --direction pool.".into());
@@ -165,12 +191,14 @@ impl ProgressionOptions {
         }
         let offset = self.offset.unwrap_or_default();
         Ok(match self.direction {
-            Direction::Overview if self.offset.is_none() => ProgressionRead::Overview {
-                include_entry_requirements,
-                include_first_pool: true,
-                include_ancestry_evidence: false,
-                include_workspace_header: false,
-            },
+            Direction::Overview if self.offset.is_none() || self.follow.is_some() => {
+                ProgressionRead::Overview {
+                    include_entry_requirements,
+                    include_first_pool: true,
+                    include_ancestry_evidence: false,
+                    include_workspace_header: false,
+                }
+            }
             Direction::Prerequisites if self.offset.is_none() => ProgressionRead::Prerequisites {},
             Direction::RequiredBy => ProgressionRead::RequiredBy { offset },
             Direction::AvailableThrough => match self.access_section {
@@ -213,7 +241,7 @@ impl ProgressionOptions {
     }
 
     fn subject(&self) -> Result<ProgressionRecordInput, String> {
-        if self.offset.is_some() {
+        if self.offset.is_some() || self.follow.is_some() {
             let key = atlas_domain::RecordKey::parse(&self.record).map_err(
                 |_| "Use the canonical record key from the original result with --offset.",
             )?;
@@ -241,18 +269,33 @@ pub(crate) fn run(options: ProgressionOptions) -> Result<ExitCode, String> {
     let service = match connect(ClientOptions {
         search_profile: None,
         path_mode: crate::cli::runtime_path_mode(options.path_mode),
-        index: options.index,
+        index: options.index.clone(),
         embedding_cache: None,
         retrieval_mode: atlas_app_service::AppServiceRetrievalMode::OnDemandNoQueryInference,
     }) {
         Ok(service) => service,
         Err(error) => return report_app_error(error, options.json),
     };
-    let view = match app_result(
+    // Answer continuations carry a canonical key and generation. Their
+    // service read checks both without materializing an unused overview.
+    if let (Some(token), Some(generation)) = (&options.follow, &options.artifact_generation)
+        && options.direction == Direction::Overview
+        && token.starts_with(&format!("v3/{generation}/"))
+    {
+        let followup = Followup {
+            key: &options.record,
+            generation,
+            workspace: workspace.as_deref().ok(),
+            json: options.json,
+            include_entry_requirements: options.include_entry_requirements,
+        };
+        return offers::inputs::follow(&service, &followup, token, &options);
+    }
+    let mut view = match app_result(
         service.read_progression(
             subject,
             read,
-            options.artifact_generation,
+            options.artifact_generation.clone(),
             &ReadExecutionContext::uncancellable(),
         ),
         options.json,
@@ -267,17 +310,37 @@ pub(crate) fn run(options: ProgressionOptions) -> Result<ExitCode, String> {
         json: options.json,
         include_entry_requirements: options.include_entry_requirements,
     };
+    if let Some(token) = &options.follow {
+        return offers::follow(&service, &view, &options, &followup, token);
+    }
+    let path = if options.direction == Direction::Overview {
+        match app_result(offers::inputs::initial(&service, &followup), options.json)? {
+            ControlFlow::Continue(context) => context,
+            ControlFlow::Break(exit) => return Ok(exit),
+        }
+    } else {
+        None
+    };
     if options.json {
         let mut output = serde_json::to_value(&view).map_err(|error| error.to_string())?;
         remove_graph_metadata(&mut output);
         super::navigation::bind_nested(&mut output, &view.artifact_generation);
         followup.bind_json(&view.result, &mut output["result"]);
+        offers::present(&view.result, &followup, Some(&mut output["result"]));
+        if let Some(path) = path {
+            offers::inputs::present(&path, &followup, Some(&mut output));
+        }
         if let Err(reason) = workspace {
             output["followup_unavailable"] = json!(reason);
         }
         write_json_data(output)?;
     } else {
+        omit_previewed_spells(&mut view.result);
         print_view(&view, &followup);
+        offers::present(&view.result, &followup, None);
+        if let Some(path) = path {
+            offers::inputs::present(&path, &followup, None);
+        }
         if let Err(reason) = workspace {
             println!("{reason}");
         }
@@ -840,49 +903,96 @@ fn daily_table(table: &atlas_app_model::ProgressionGrantTableView) -> Vec<String
         .collect()
 }
 
-// Translate only the class reader's editable spell filters. If a new clause
-// cannot be reproduced, skip the command instead of silently widening it.
+// Only serialize the editable predicates used by spell browsing. An
+// unsupported branch suppresses the whole command, not just that clause.
 fn spell_search_command(
     filter: &atlas_domain::QueryPredicate,
     workspace: &[String],
 ) -> Option<String> {
     use atlas_domain::{QueryCompare, QueryExpression as Expr, QueryLiteral as Lit, QuerySetMatch};
-    let Expr::AllOf { children } = &filter.expression else {
-        return None;
-    };
-    let mut args = vec!["atlas".into(), "search".into()];
-    let mut terms = vec![];
-    for clause in children {
-        match &clause.expression {
-            Expr::In { field, values } if field == "kind" && !values.is_empty() => {
-                for value in values {
-                    let Lit::String(kind) = value else {
-                        return None;
-                    };
-                    args.extend(["--kind".into(), kind.clone()]);
-                }
+
+    fn term(filter: &atlas_domain::QueryPredicate) -> Option<String> {
+        Some(match &filter.expression {
+            Expr::AllOf { children } | Expr::AnyOf { children } if !children.is_empty() => {
+                let op = if matches!(filter.expression, Expr::AllOf { .. }) {
+                    " && "
+                } else {
+                    " || "
+                };
+                let terms = children.iter().map(term).collect::<Option<Vec<_>>>()?;
+                format!("({})", terms.join(op))
+            }
+            Expr::Not { predicate } => format!("!({})", term(predicate)?),
+            Expr::In { field, values }
+                if matches!(
+                    field.as_str(),
+                    "kind" | "source.pack.id" | atlas_domain::query::RECORD_KEY
+                ) =>
+            {
+                format!("{field} in {}", json!(values))
             }
             Expr::Compare {
                 field,
                 op: QueryCompare::Eq,
                 value,
-            } if matches!(field.as_str(), "spell.focus" | "rarity") => {
-                terms.push(format!("{field} == {}", json!(value)));
+            } if matches!(
+                field.as_str(),
+                "kind" | "spell.focus" | "spell.rank" | "spell.deals_damage" | "rarity"
+            ) =>
+            {
+                format!("{field} == {}", json!(value))
             }
+            Expr::Compare {
+                field,
+                op: QueryCompare::Lte,
+                value,
+            } if field == "spell.rank" => format!("{field} <= {}", json!(value)),
             Expr::SetMatch {
                 field,
                 op: QuerySetMatch::IncludesAny,
                 values,
-            } if field == "spell.traditions" && values.len() == 1 => {
-                terms.push(format!("{} in spell.traditions", json!(&values[0])));
+            } if matches!(field.as_str(), "spell.traditions" | "traits") && !values.is_empty() => {
+                let terms = values
+                    .iter()
+                    .map(|v| format!("{} in {field}", json!(v)))
+                    .collect::<Vec<_>>();
+                let expression = terms.join(" || ");
+                if terms.len() == 1 {
+                    expression
+                } else {
+                    format!("({expression})")
+                }
             }
             _ => return None,
-        }
+        })
     }
-    if terms.is_empty() || args.len() == 2 {
+
+    let Expr::AllOf { children } = &filter.expression else {
         return None;
+    };
+    let mut args = vec!["atlas".into(), "search".into()];
+    let mut clauses = children.as_slice();
+    // A kind inside one side of a union cannot constrain the whole search.
+    if let Some((first, rest)) = clauses.split_first()
+        && let Expr::In { field, values } = &first.expression
+        && field == "kind"
+    {
+        if values.is_empty() {
+            return None;
+        }
+        for kind in values {
+            let Lit::String(kind) = kind else { return None };
+            args.extend(["--kind".into(), kind.clone()]);
+        }
+        clauses = rest;
     }
-    args.extend(["--where".into(), terms.join(" && ")]);
+    let expression = clauses
+        .iter()
+        .map(term)
+        .collect::<Option<Vec<_>>>()?
+        .join(" && ");
+    atlas_index::parse_where(&expression).ok()?;
+    args.extend(["--where".into(), expression]);
     args.extend_from_slice(workspace);
     Some(shell_command(&args))
 }
@@ -992,7 +1102,7 @@ fn connection_rows(
                 None,
             )
         {
-            line(6, &shell_command(&args));
+            println!("      {}", shell_command(&args));
         }
     }
     if !rows.contributions.is_empty() {
@@ -1575,6 +1685,41 @@ fn pool_page(view: &ProgressionPoolPageView, label: &str, followup: &Followup<'_
     access_page(&view.page, label, read, followup, true)
 }
 
+// The human overview prints the pool and a graph sample together. Keep each
+// witnessed spell once, without collapsing other awards of the same target.
+// JSON and explicit connection reads preserve the independent projections.
+fn omit_previewed_spells(result: &mut ProgressionResult) {
+    let ProgressionResult::Overview(view) = result else {
+        return;
+    };
+    let (Some(preview), Some(page)) = (&view.pool_preview, &mut view.outgoing) else {
+        return;
+    };
+    let shown = preview
+        .page
+        .entries
+        .iter()
+        .flat_map(|entry| &entry.routes)
+        .filter(|route| {
+            route
+                .award
+                .as_ref()
+                .is_some_and(|a| a.receipt.spell.is_some())
+        })
+        .map(|route| &route.id)
+        .collect::<std::collections::BTreeSet<_>>();
+    if shown.is_empty() {
+        return;
+    }
+    page.record_routes.retain_mut(|entry| {
+        if entry.routes.is_empty() {
+            return true;
+        }
+        entry.routes.retain(|route| !shown.contains(&route.id));
+        !entry.routes.is_empty() || !entry.witnesses.is_empty()
+    });
+}
+
 fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
     if let Some(rank) = view.record.identity.as_ref().and_then(|i| i.spell_rank) {
         line(0, &format!("{} · Rank {rank}", view.record.title));
@@ -1742,6 +1887,22 @@ mod tests {
             command(filter.clone()).unwrap(),
             r#"atlas search --kind cantrip --where 'spell.focus == false && "arcane" in spell.traditions && rarity == "common"' '--index=/tmp/my index'"#
         );
+        let mut ranked = filter.clone();
+        ranked["children"][0]["values"] = json!(["spell"]);
+        ranked["children"][3] = json!({"kind":"compare","field":"spell.rank","op":"lte","value":2});
+        let mut grouped = json!({"kind":"all_of","children":[{"kind":"any_of","children":[
+            ranked,
+            {"kind":"in","field":"record.key","values":["spells-srd:PrlR2sLWeiuTcPF2"]}
+        ]}]});
+        let union = command(grouped.clone()).unwrap();
+        assert!(!union.contains("--kind"));
+        assert!(union.contains(r#"kind in ["spell"]"#));
+        assert!(
+            union.contains(r#"spell.rank <= 2) || record.key in ["spells-srd:PrlR2sLWeiuTcPF2"]"#)
+        );
+        grouped["children"][0]["children"][1]["field"] = json!("unknown");
+        assert!(command(grouped).is_none());
+
         let mut unknown = filter;
         unknown["children"][3]["field"] = json!("unknown");
         assert!(command(unknown).is_none());

@@ -1,0 +1,9 @@
+# Ghost-Path Epiphany
+owner = "feats-srd:G96zcEKvxtWLn701"
+
+[spells]
+kind = "learn_ritual"
+level = 10
+description = "9766ba87bdd1564174c401d59d46e46f86aaf7b2b63f7119dfec47c0b067d7f0"
+targets = ["spells-srd:gsYEuWv04XTDxe91", "spells-srd:7DN13ILADW2N9Z1t"]
+restriction = "Contact only undead or entities from the Void or the Netherworld."

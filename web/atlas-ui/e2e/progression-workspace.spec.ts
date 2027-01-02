@@ -1864,6 +1864,8 @@ test("the wide standalone graph fills the page and scrolls long routes inside it
     .toBeGreaterThan(0);
   expect(await pane.evaluate((element) => element.scrollTop)).toBe(0);
 
+  // Release inspector focus so resize recovery doesn't compete with scrolling to the legend.
+  await inspector.getByRole("heading", { name: "Inventive Offensive" }).blur();
   await page.setViewportSize({ width: 1024, height: 380 });
   const shortCanvas = (await canvas.boundingBox())!;
   expect(shortCanvas.height).toBeGreaterThanOrEqual(230);

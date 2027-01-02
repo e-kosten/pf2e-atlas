@@ -187,7 +187,7 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
                 };
                 BoundField {
                     value,
-                    state: if matches!(*column, "level" | "earliest_level") {
+                    state: if matches!(*column, "level" | "earliest_level" | "spell_benefit") {
                         format!("CASE WHEN c.{column} IS NULL THEN 'missing' ELSE 'value' END")
                     } else {
                         "'value'".into()
@@ -597,6 +597,61 @@ impl<'a> CompiledTruth<'a> {
         }
     }
 }
+/// Return the shared columns and corresponding membership expressions for
+/// a batch of root spell predicates. The caller materializes the columns
+/// with records as r and their unique spell projection as s.
+pub(crate) fn compile_spell_domains<'a>(
+    predicates: impl Iterator<Item = &'a QueryPredicate>,
+    reader: &crate::SqliteIndexReader,
+    parameters: &mut Vec<Value>,
+) -> Result<(String, String), crate::IndexError> {
+    // A rank restriction or tradition can recur inside dozens of mixed
+    // gift alternatives. Project each distinct Search clause once, then
+    // combine the nullable results with the original SQL operators.
+    fn project(p: &QueryPredicate, clauses: &mut Vec<QueryPredicate>) -> String {
+        let (children, op) = match &p.expression {
+            QueryExpression::AllOf { children } => (children, " AND "),
+            QueryExpression::AnyOf { children } => (children, " OR "),
+            _ => {
+                let i = clauses.iter().position(|q| q == p).unwrap_or_else(|| {
+                    clauses.push(p.clone());
+                    clauses.len() - 1
+                });
+                return format!("c{i}");
+            }
+        };
+        let terms = children
+            .iter()
+            .map(|child| project(child, clauses))
+            .collect::<Vec<_>>();
+        format!("({})", terms.join(op))
+    }
+    let mut clauses = Vec::new();
+    let mut domains = Vec::new();
+    for predicate in predicates {
+        let query =
+            super::validate_query(predicate).map_err(|e| crate::IndexError::Invalid(e.message))?;
+        domains.push(format!(
+            "{} IS TRUE",
+            project(query.predicate(), &mut clauses)
+        ));
+    }
+    let mut columns = Vec::new();
+    for (i, clause) in clauses.iter().enumerate() {
+        // Spell rank is NULL exactly when unavailable. Use the joined
+        // column instead of reopening a cursor for every rank bound.
+        let filter = match &clause.expression {
+            QueryExpression::Compare { field, op, value } if field == "spell.rank" => {
+                let operand = parameter(parameters, scalar(value)?);
+                format!("s.rank {} {operand}", comparison_operator(*op))
+            }
+            _ => compile_node(clause, None, Some(reader), parameters)?,
+        };
+        columns.push(format!("({filter}) AS c{i}"));
+    }
+    Ok((columns.join(","), domains.join(",")))
+}
+
 pub(crate) fn compile_node(
     p: &QueryPredicate,
     scope: Option<&str>,

@@ -291,6 +291,7 @@ impl AtlasAppService {
                 )
             {
                 view.progression = Some(atlas_app_model::RecordProgressionHintView {
+                    spell_advancement: false,
                     inline_links: vec![],
                     archetype_rules: None,
                     has_prerequisite_dependents: false,

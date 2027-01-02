@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct SelectorTerms {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) spell: Option<atlas_record::progression::SpellSelector>,
     pub(super) source: SourceContentLocator,
     pub(super) slots: Vec<AccessMechanism>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -20,7 +22,7 @@ pub(crate) struct SelectorTerms {
 
 #[derive(Default)]
 pub(crate) struct SelectorPreparation {
-    decisions: Decisions,
+    pub(crate) decisions: Decisions,
     checked: BTreeMap<RecordKey, (Pool, u8)>,
 }
 
@@ -40,16 +42,21 @@ impl SelectorPreparation {
         }
     }
 
-    pub(crate) fn selectors(&self, rules: &RuleInputs<'_>) -> Option<SelectorTerms> {
+    pub(crate) fn selectors(
+        &self,
+        rules: &RuleInputs<'_>,
+        spell: Option<atlas_record::progression::SpellSelector>,
+    ) -> Option<SelectorTerms> {
         let key = rules.record().key();
         let decisions = self.decisions.routes(key);
         let member = decisions::member(rules);
         let checked = self.checked_slots(key);
-        if checked.is_none() && decisions.is_empty() && member.is_none() {
+        if checked.is_none() && decisions.is_empty() && member.is_none() && spell.is_none() {
             return None;
         }
         let (field, slots) = checked.unwrap_or(("system.rules", vec![]));
         Some(SelectorTerms {
+            spell,
             source: SourceContentLocator {
                 record: key.clone(),
                 owners: Vec::new(),

@@ -1,3 +1,4 @@
+import { NamedSpellChoices, namedSpellEntries } from "./NamedSpellChoices";
 import { useRouter } from "@tanstack/react-router";
 import { useAccessPages, useOptionPages } from "./useRecordProgressionPages";
 import { useListBranches } from "./useRecordProgressionView";
@@ -392,7 +393,9 @@ function AccessEntry({
   caption,
   selectionNotes,
   selectionLevelInHeading,
+  sharedSpellNotes,
 }: {
+  sharedSpellNotes?: number;
   selectionLevelInHeading?: number;
   selectionNotes?: readonly string[];
   group?: AccessGroup<ProgressionAccessEntryView>;
@@ -439,14 +442,18 @@ function AccessEntry({
     (kind === "fixed_grant" && route?.award?.receipt.spell)
       ? providerComparison(entry.routes, context.parent?.level)
       : undefined;
-  const sharedLevel = group?.level != null;
+  const groupedSpell = kind === "fixed_grant" && group?.key.startsWith("spell:");
+  const sharedLevel = group?.level != null || groupedSpell || sharedSpellNotes != null;
   const comparison = sharedLevel ? undefined : provider;
-  const detailsNotes = comparison
-    ? []
-    : (decision?.notes ??
-      (sharedLevel ? levelGroupFacts(route, provider) : undefined) ??
-      route?.notes ??
-      []);
+  const detailsNotes =
+    sharedSpellNotes != null && provider
+      ? provider.notes.slice(sharedSpellNotes)
+      : groupedSpell || comparison
+        ? []
+        : (decision?.notes ??
+          (sharedLevel ? levelGroupFacts(route, provider) : undefined) ??
+          route?.notes ??
+          []);
   const rowContext = { ...context, path: [...context.path, kind, entry.id] };
   const dedication = selector && group?.dedications?.get(selector.dedication);
   const owner =
@@ -615,6 +622,16 @@ export function AccessResults({
     ancestryRoutes ? "ancestry_routes" : pool,
     initialPage,
   );
+  const named = kind === "fixed_grant" ? namedSpellEntries(entries) : undefined;
+  const remaining = named?.size ? entries.filter((e) => !named.has(e)) : entries;
+  const sharedSpellNotes =
+    kind === "fixed_grant" && !named?.size && !partial && !query.error
+      ? query.data?.pages[0]?.page.shared_spell_notes
+      : undefined;
+  const commonSpell =
+    sharedSpellNotes != null && remaining.length
+      ? providerComparison(remaining[0].routes)
+      : undefined;
   const hasEntries = entries.length > 0;
   const captionFor = recordCaptions(
     entries.map((e) => ({ ...e, label: e.title })),
@@ -646,13 +663,34 @@ export function AccessResults({
           hasTiming={() => entries.every((e) => providerComparison(e.routes)?.timing)}
         />
       )}
-      {hasEntries && (
+      {!!named?.size && (
+        <NamedSpellChoices
+          complete={loaded && !partial && !query.error}
+          entries={[...named]}
+          generation={context.generation}
+          pages={pagesKey}
+        />
+      )}
+      {commonSpell && (
+        <div>
+          <strong>
+            {[commonSpell.role, commonSpell.timing].filter(Boolean).join(" · ")}
+          </strong>
+          {!!sharedSpellNotes && (
+            <p>{commonSpell.notes.slice(0, sharedSpellNotes).join(" ")}</p>
+          )}
+        </div>
+      )}
+      {remaining.length > 0 && (
         <ProgressionAccessRows
           className="record-progression__relations"
           pages={pagesKey}
-          items={entries}
+          items={remaining}
           state={
-            kind === "access_providers"
+            kind === "access_providers" ||
+            (kind === "fixed_grant" &&
+              !commonSpell &&
+              remaining.some((e) => e.routes.some((r) => r.award?.spell_budget)))
               ? {
                   scope: pagesKey,
                   expanded: context.expandedBranches,
@@ -678,6 +716,7 @@ export function AccessResults({
               group={group}
               selectionNotes={selectionNotes}
               selectionLevelInHeading={commonLevel}
+              sharedSpellNotes={sharedSpellNotes}
               multiclass={
                 pool?.kind === "access" && pool.access_pool === "multiclass_feats"
               }

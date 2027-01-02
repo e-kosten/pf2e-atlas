@@ -43,6 +43,7 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
   await expect(results.getByRole("link", { name: /^Memory of Skill/ })).toBeVisible();
   await expect(results).not.toContainText("daily preparations");
   await expert.press("Enter");
+  await expect(expert).toBeFocused();
   const open = page
     .getByRole("button", { name: "Progression", exact: true })
     .or(page.getByRole("link", { name: "Open progression", exact: true }))
@@ -55,7 +56,7 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
     },
   );
   await expect(explanation).toHaveCount(0);
-  await open.click();
+  await open.press("Enter");
   const section = page.getByRole("region", {
     name: "Proficiencies",
     exact: true,
@@ -69,7 +70,10 @@ test("finds a possible Expert grant and keeps its explanation in Progression", a
   await expect(browse).toHaveCount(1);
   await expect(browse).toHaveAttribute("href", "/characters/progression");
   await expect(expert).toBeVisible();
-  await expect(expert).toBeFocused();
+  await expect(expert).toHaveAttribute("aria-current", "true");
+  await expect(
+    page.getByRole("tab", { name: /Progression$/, selected: true }),
+  ).toBeFocused();
 });
 
 test("navigates from a conditional sense to both permanent and temporary providers", async ({
@@ -872,6 +876,7 @@ test("Animist keeps one reading edge across prerequisite, access, grant, schedul
   await expect(list.locator("[data-list-section]")).toHaveText([
     "Prerequisites",
     "Proficiencies",
+    "Spellcasting",
     /^Required by/,
     /^Choices/,
     /^Available through/,
@@ -885,6 +890,7 @@ test("Animist keeps one reading edge across prerequisite, access, grant, schedul
     for (const row of [
       list.getByRole("heading", { name: "Prerequisites", exact: true }),
       list.getByRole("link", { name: "Wisdom +2", exact: true }),
+      list.getByRole("heading", { name: "Spellcasting", exact: true }),
       list.getByRole("link", { name: "Choose a spellcasting archetype", exact: true }),
       list.getByRole("link", {
         name: "Multiclass dedications · Through Multitalented",

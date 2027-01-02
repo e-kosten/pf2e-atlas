@@ -130,7 +130,7 @@ test("a cold scoped Graph can compare classes across List visits and remove eith
   const source = card(page, "Choose a class feat");
   const reach = card(page, "Reach Spell");
   const charge = card(page, "Sudden Charge");
-  await expect(source).toHaveAccessibleDescription("Leads to 212 options");
+  await expect(source).toHaveAccessibleDescription("");
   await expect(
     currentPath(page).getByText("Current path", { exact: true }),
   ).toBeVisible();
@@ -361,16 +361,14 @@ for (const control of ["category and single additions", "checklist"]) {
       ]) {
         await expect(card(page, name)).toHaveCount(1);
       }
-      for (const [name, level, count] of [
-        ["First daily feat", 8, 69],
-        ["Second daily feat", 14, 102],
+      for (const [name, level] of [
+        ["First daily feat", 8],
+        ["Second daily feat", 14],
       ] as const) {
         await expect(card(page, name)).toHaveAccessibleName(
           name + ", Up to level " + level,
         );
-        await expect(card(page, name)).toHaveAccessibleDescription(
-          "Leads to " + count + " options",
-        );
+        await expect(card(page, name)).toHaveAccessibleDescription("");
         await expect(card(page, name)).not.toContainText(
           "Through Improved Flexibility",
         );
@@ -388,7 +386,7 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
   await page.goto(
     "/characters/progression?record=classfeatures%3AW2rwudMNcAxs8VoX&view=graph",
   );
-  await expect(card(page, "Improved Flexibility")).toContainText("Leads to 3 options");
+  await expect(card(page, "Improved Flexibility")).not.toContainText("Leads to");
   const pool = "Fighter class feats";
   const level = inspector(page).locator("[data-progression-input=level]");
   const limit = async (n: number, mode = "Up to") => {
@@ -415,12 +413,10 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
       level.getByText(String(n), { exact: true }).filter({ visible: true }).first(),
     ).toBeVisible();
   };
-  for (const [name, count] of [
-    ["First daily feat", 69],
-    ["Second daily feat", 102],
-  ] as const) {
+  for (const name of ["First daily feat", "Second daily feat"]) {
     await drawGraph(page, name);
-    await expect(card(page, name)).toContainText("Leads to " + count + " options");
+    await expect(card(page, name)).toBeVisible();
+    await expect(card(page, name)).not.toContainText("Leads to");
   }
   await followPeer(page, "Second daily feat");
   await expect(
@@ -452,9 +448,7 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
     (await openQuick(page)).getByRole("region", { name: /· Level 10$/ }),
   ).toHaveCount(0);
   await closeQuick(page);
-  await expect(card(page, "Second daily feat")).toContainText(
-    "Up to level 14 · Leads to 102 options",
-  );
+  await expect(card(page, "Second daily feat")).toContainText("Up to level 14");
   await card(page, "First daily feat").click();
   await limit(4);
   await card(page, "Second daily feat").click();
@@ -485,7 +479,7 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
   await expect(card(page, "Second daily feat")).toHaveCount(1);
 
   await drawGraph(page, "Sudden Charge");
-  await expect(card(page, pool)).toContainText("Leads to 117 options");
+  await expect(card(page, pool)).not.toContainText("Leads to");
   await expect(card(page, pool)).not.toContainText("Up to level");
   // An ordinary browse and the independently assigned second daily feat
   // have different selection purposes even when they name the same feat.
@@ -599,7 +593,7 @@ test("Elf draws two genuine collections and the adopted ancestry trace has an in
   await page.goto(
     "/characters/progression?record=ancestries%3APgKmsA2aKdbLU6O0&view=graph",
   );
-  await expect(card(page, "Elf")).toHaveAccessibleDescription("Leads to 58 options");
+  await expect(card(page, "Elf")).toHaveAccessibleDescription("");
   await expectNoQuickEntry(page, "Adopted Ancestry");
   await closeQuick(page);
   await (
@@ -607,12 +601,8 @@ test("Elf draws two genuine collections and the adopted ancestry trace has an in
   )
     .getByRole("button", { name: "Add 2 for Choices" })
     .click();
-  await expect(card(page, "Elf heritages")).toHaveAccessibleDescription(
-    "Leads to 8 options",
-  );
-  await expect(card(page, "Elf feats")).toHaveAccessibleDescription(
-    "Leads to 50 options",
-  );
+  await expect(card(page, "Elf heritages")).toHaveAccessibleDescription("");
+  await expect(card(page, "Elf feats")).toHaveAccessibleDescription("");
   await expect(card(page, "Ancient Elf")).toHaveCount(0);
   await expect(card(page, "Elven Lore")).toHaveCount(0);
   await followPeer(page, "Elf feats");
@@ -680,9 +670,7 @@ test("Explore draws the restricted Elf feats card as one adopted ancestry answer
   await expect(book).toBeFocused();
   const before = await page.locator("[data-graph-node]").count();
   await drawGraph(page, "Elf");
-  await expect(card(page, "Elf feats")).toHaveAccessibleDescription(
-    "Leads to 50 options",
-  );
+  await expect(card(page, "Elf feats")).toHaveAccessibleDescription("");
   await expect(card(page, "Elf")).toHaveCount(0);
   await expect(page.locator("[data-graph-node]")).toHaveCount(before + 1);
   await expectPeer(page, "Elf feats");
@@ -700,10 +688,12 @@ test("Explore draws the restricted Elf feats card as one adopted ancestry answer
     page.getByRole("link", { name: /Open (full progression|this path in Characters)/ }),
   ).toHaveAttribute("href", destination!);
   await page.getByText("List", { exact: true }).click();
+  const list = page.locator(".progression-list-reading");
   await expect(
-    page
-      .locator(".progression-list-reading")
-      .getByRole("link", { name: "Browse all Elf feats", exact: true }),
+    list.getByRole("button", { name: "Show Adopted Ancestry in Available through" }),
+  ).toBeVisible();
+  await expect(
+    list.getByRole("link", { name: "Browse all Elf feats", exact: true }),
   ).toHaveCount(0);
   await page.getByText("Graph", { exact: true }).click();
   await expect(card(page, "Elf feats")).toHaveAttribute("aria-pressed", "true");
@@ -871,7 +861,9 @@ for (const ordered of [
         ).click();
         await expect(card(page, provider)).toBeVisible();
       }
-      await card(page, "Choose a deity").filter({ hasText: "458 options" }).click();
+      const shared = card(page, "Choose a deity").filter({ hasText: "Avenger" });
+      await expect(shared).toContainText("Vindicator");
+      await shared.click();
       await expect(
         inspector(page).getByRole("group", { name: "Drawn paths" }).getByRole("button"),
       ).toHaveCount(2);
@@ -1006,7 +998,7 @@ async function sharedHumanFeats(page: Page, reverse = false) {
   await expect(card(page, "Human")).toBeVisible();
   await expectPeer(page, "Choose an ancestry");
   await expect(card(page, "Human feats")).toHaveCount(1);
-  await expect(card(page, "Human feats")).toContainText("Leads to 42 options");
+  await expect(card(page, "Human feats")).not.toContainText("Leads to");
   await expectPeer(page, "Natural Ambition");
   await page.getByRole("button", { name: "Fit View" }).click();
   await card(page, "Natural Ambition").click();

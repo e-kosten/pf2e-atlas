@@ -357,6 +357,24 @@ atlas search --where 'feat.skill_prerequisites.exists(p, p.skill == "medicine" &
 atlas search --trait dedication --where 'feat.attribute_prerequisites.exists(p, p.attribute == "charisma" && p.minimum == 2)' --json
 ```
 
+To match specific root records, use `record.key in ["spells-srd:b515AZlB0sridKSq"]`
+in `--where`. The keys are case sensitive. Check the source of an off-list
+spell on the choice in Progression.
+
+For a spell choice, use the returned generation-bound `open_args` exactly.
+For hypothetical spell paths, follow `open_args` under
+`data.path.controls[].options`. Under `data.result.page.decisions`, follow
+`open_args` on `choices` for spell pools or `direct_options.entries` for
+selected members. Use the
+latest control’s `next_args` for more options and `selected[].remove_args`
+to withdraw an answer. Spell filters apply only to spell pools.
+Insert optional `--spell-name`, `--spell-rank`, `--spell-trait` or
+`--spell-rarity` before the argument separator. Keep the offer's pick
+count separate from the candidate count and from daily slots. Check
+`step.spell` for a broad offer and `award.receipt.spell` for a named one.
+Use `progression_effects.exists` with both `target` and `spell_benefit`
+in one predicate to find providers. A tradition alone proves no receipt.
+
 The progression overview includes prerequisites, direct dependents, access routes
 and a first pool preview when available. Use `--direction prerequisites` for only the
 requirement tree or `--direction available-through` for routes to the record.

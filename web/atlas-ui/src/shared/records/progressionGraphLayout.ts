@@ -458,6 +458,9 @@ function alignSibling(
   const peers: Box[] = [];
   for (const edge of graph.relations.values()) {
     if (edge.source !== anchor || edge.reference || edge.alternative) continue;
+    // A junction can sit farther along its connector than a retained card.
+    // Aligning to it can push a reopened sibling beyond the current view.
+    if (isJoin(graph.items.get(edge.target)!)) continue;
     const peer = boxes.get(edge.target);
     if (peer && peer.y >= parent.y + parent.height) peers.push(peer);
   }

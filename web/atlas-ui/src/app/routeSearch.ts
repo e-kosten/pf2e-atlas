@@ -161,6 +161,10 @@ export function canonicalRouteSearch(
   kind: RouteSearchKind,
   search: AtlasSearchParams,
 ): AtlasSearchParams {
+  // Reject the entire retired link before another recovery path can discard
+  // the offer and run an incomplete predicate.
+  const isSearch = kind === "search" || kind === "search_record";
+  if (isSearch && search.offer !== undefined) throw new RouteSearchError("spell offer");
   if (retiredSimilaritySearch(kind, search)) return {};
   if (failedFilterTransport(kind, search)) return search;
   const result: AtlasSearchParams = {};
@@ -181,7 +185,6 @@ export function canonicalRouteSearch(
     if (state.view !== "active") result.view = state.view;
     return result;
   }
-  const isSearch = kind === "search" || kind === "search_record";
   const isList = kind === "list" || kind === "list_record";
   const reading =
     kind === "record" || kind === "search_record" || kind === "list_record";

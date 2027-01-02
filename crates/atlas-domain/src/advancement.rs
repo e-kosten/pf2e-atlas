@@ -45,6 +45,7 @@ pub enum Capability {
     ClassFeature {
         reference: String,
     },
+    SpellcastingRule,
     Spellcasting {
         tradition: SpellTradition,
     },
@@ -146,15 +147,31 @@ impl Advancement {
     pub fn target(&self) -> Capability {
         match self {
             Self::Capability(c) => c.target.clone(),
-            Self::Spell(s) => Capability::Spellcasting {
-                tradition: s.tradition,
-            },
+            Self::Spell(s) => s
+                .tradition
+                .map_or(Capability::SpellcastingRule, |tradition| {
+                    Capability::Spellcasting { tradition }
+                }),
         }
     }
     pub fn field(&self) -> &str {
         match self {
             Self::Capability(c) => &c.field,
             Self::Spell(s) => &s.field,
+        }
+    }
+    /// A schedule keeps the source threshold, even when a later provider
+    /// prevents the benefit from appearing that early. Leave acquisition-only
+    /// entries unnumbered.
+    pub fn scheduled_level(&self, timing: crate::OutcomeTiming) -> Option<u8> {
+        match self {
+            Self::Spell(s) => s
+                .level
+                .map(|level| level.max(timing.earliest_level.unwrap_or_default())),
+            Self::Capability(c) if matches!(c.target, Capability::SpellList { .. }) => {
+                timing.earliest_level
+            }
+            Self::Capability(c) => c.level,
         }
     }
     pub fn level(&self) -> Option<u8> {
@@ -181,6 +198,7 @@ impl Capability {
             Self::ClassFeature { reference } => reference
                 .trim_start_matches("Compendium.pf2e.classfeatures.Item.")
                 .to_lowercase(),
+            Self::SpellcastingRule => "spellcasting rules".into(),
             Self::Spellcasting { tradition } => format!("{} spellcasting", tradition.as_str()),
             Self::SpellList { tradition } => format!("{} spells", tradition.as_str()),
         }
@@ -207,7 +225,27 @@ impl Advancement {
                 _ => Fixed,
             },
             Self::Spell(s) => match s.effect {
-                crate::SpellAdvancementEffect::SpellSlot { .. }
+                crate::SpellAdvancementEffect::HeightenCantrips
+                | crate::SpellAdvancementEffect::PrepareKnown { .. }
+                | crate::SpellAdvancementEffect::PrepareFromList
+                | crate::SpellAdvancementEffect::LearnInto { .. }
+                | crate::SpellAdvancementEffect::SwapOnLearning { .. }
+                | crate::SpellAdvancementEffect::RetrainRepertoire { .. }
+                | crate::SpellAdvancementEffect::LearnHeightenedUnlessSignature
+                | crate::SpellAdvancementEffect::ReassignSignatureAtSameRank => Fixed,
+                crate::SpellAdvancementEffect::Contribution { rule }
+                    if rule.operation.picks().is_none() =>
+                {
+                    Fixed
+                }
+                crate::SpellAdvancementEffect::Adaptation {
+                    effect:
+                        crate::AdaptedSpell::PrepareAsClass
+                        | crate::AdaptedSpell::ReplaceSameRank
+                        | crate::AdaptedSpell::ForbidHeighteningAndSignatureAtFirstRank,
+                } => Fixed,
+                crate::SpellAdvancementEffect::FontSlots { .. }
+                | crate::SpellAdvancementEffect::SpellSlot { .. }
                 | crate::SpellAdvancementEffect::SlotCapacity { .. } => Fixed,
                 _ => Open,
             },

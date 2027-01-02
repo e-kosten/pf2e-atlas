@@ -372,7 +372,18 @@ impl PublicationSpool {
             source.record.key().pack().as_str(),
         ) {
             let rules = self.outcomes.observe(&source.record, &source.content_hash);
-            if crate::prepared_progression::Preparation::needs_links(&source.record)? {
+            if self.outcomes.needs_links(&source.record)? {
+                for outcome in &source.content {
+                    if let atlas_record::source_record::SourceContentStatus::Prepared(body) =
+                        &outcome.status
+                    {
+                        self.outcomes.observe_references(
+                            &source.record,
+                            &body.locator,
+                            &body.references,
+                        );
+                    }
+                }
                 self.outcomes
                     .observe_links(&rules, &source.content_hash, &source.relationships);
             }

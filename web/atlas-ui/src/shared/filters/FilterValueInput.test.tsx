@@ -664,6 +664,71 @@ it("retains a chosen action's label while searching and reopening its picker", a
   expect(trigger()).toHaveAttribute("aria-expanded", "false");
 });
 
+it("keeps exact mixed-case Record identities when editing same-name and missing selections", async () => {
+  const field = editorFixture([fieldFixture("record.key", "string", "Record")])
+    .groups[0].fields[0];
+  field.allow_custom_values = false;
+  const first = "spells:MixedCase";
+  const second = "spells:mixedcase";
+  const missing = "actors:Absent";
+  const onChange = vi.fn();
+  api.discoverFilterValues.mockImplementation(async (request) => {
+    if (request.kind !== "vocabulary") throw new Error("Expected vocabulary");
+    return {
+      kind: "vocabulary",
+      artifact_generation: "generation-a",
+      scope: request.scope,
+      values: {
+        field: request.field_id,
+        selected_values: request.selected_values ?? [],
+        total_values: 2,
+        basis: "product_artifact",
+        options: [
+          { value: first, label: "Mist (Core)" },
+          { value: second, label: "Mist (Legacy)" },
+          { value: missing, label: "Record unavailable (actors:Absent)" },
+        ],
+      },
+    };
+  });
+  const client = new QueryClient();
+  const editor = (value: string[]) => (
+    <RouterTestContext>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <QueryClientProvider client={client}>
+          <FilterValueInput
+            field={field}
+            operator="in"
+            value={value}
+            onChange={onChange}
+            scope={{ kind: "artifact" }}
+            countsEnabled={false}
+          />
+        </QueryClientProvider>
+      </ConfigProvider>
+    </RouterTestContext>
+  );
+  const { rerender } = render(editor([first, missing]));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Remove selected Record unavailable (actors:Absent) from Record",
+    }),
+  );
+  expect(onChange).toHaveBeenCalledWith([first]);
+  rerender(editor([first]));
+  fireEvent.click(screen.getByRole("button", { name: "Edit Record values" }));
+  const input = await screen.findByRole("textbox", { name: "Search record choices" });
+  expect(input).toHaveAttribute("autocomplete", "off");
+  expect(input).toHaveAttribute("autocorrect", "off");
+  fireEvent.change(input, { target: { value: "Mist" } });
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Record: Mist (Legacy), activate to select",
+    }),
+  );
+  expect(onChange).toHaveBeenLastCalledWith([first, second]);
+});
+
 it("selects both capability names and exact deferred record keys as progression targets", async () => {
   const field = editorFixture([
     {

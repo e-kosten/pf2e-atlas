@@ -11,7 +11,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 27;
+pub const QUERY_CAPABILITY_VERSION: u32 = 29;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -344,6 +344,7 @@ fn field(
             family_types: families.iter().map(|f| (*f).to_owned()).collect(),
             units: unit.map(str::to_owned),
             basis: match path {
+                atlas_domain::query::RECORD_KEY => "exact, case-sensitive pack:id of a standalone record",
                 "kind" => "select a standalone group, exact kind, or journal_pack/<pack-id>; discover journal packs with atlas filters values --field kind",
                 "has_prerequisites" => "at least one listed prerequisite clause, including unresolved clauses",
                 "has_progression" => "record participates in a verified progression relationship",
@@ -443,6 +444,7 @@ fn build() -> Result<Vec<Descriptor>, String> {
     use QueryFieldType::*;
     let mut fields = Vec::new();
     for (path, col) in [
+        (atlas_domain::query::RECORD_KEY, "key"),
         ("source.pack.id", "pack_id"),
         ("source.pack.label", "pack_label"),
         ("source.document_kind", "document_kind"),
@@ -1623,6 +1625,16 @@ fn build() -> Result<Vec<Descriptor>, String> {
         (PROGRESSION_EFFECTS, "contributor", String, Vec::new()),
         (
             PROGRESSION_EFFECTS,
+            "spell_benefit",
+            String,
+            atlas_domain::SpellChange::NAMES
+                .iter()
+                .copied()
+                .map(str::to_owned)
+                .collect(),
+        ),
+        (
+            PROGRESSION_EFFECTS,
             "operation",
             String,
             crate::progression_outcomes::EFFECT_OPERATIONS
@@ -1864,7 +1876,9 @@ fn build() -> Result<Vec<Descriptor>, String> {
                 "proficiency_grants[].subject" => "deception",
                 PROGRESSION_EFFECT_TARGET => "darkvision",
                 PROGRESSION_EFFECT_CONTRIBUTOR => "classfeatures:8dAm3ULUqaK4N5a7",
-                CASTING_PREREQUISITE_SPELL => "spells-srd:9WGeBwIIbbUuWKq0",
+                atlas_domain::query::RECORD_KEY | CASTING_PREREQUISITE_SPELL => {
+                    "spells-srd:9WGeBwIIbbUuWKq0"
+                }
                 _ => "example",
             });
         let quoted = serde_json::Value::String(sample.to_owned()).to_string();
