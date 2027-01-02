@@ -922,35 +922,47 @@ def check_spell_dependencies(owner, pools, issues):
                     text=f"If this selection uses the {tradition} tradition.")
             else:
                 witnesses = check.get("providers", [])
-                count = {"arcane": 1, "divine": 1, "occult": 2, "primal": 5}
+                # Independent pin witnesses. Counts alone allow an unrelated grant
+                # to be substituted for an eligible earlier ancestry feat.
+                elf = {"arcane": ["Pat4H0VbmApblZxc"], "divine": ["8aRa9VHoDKl9B1Z1"],
+                       "occult": ["G8WgbujrrnMQUQ8E", "LRBzEzpS19z3Eghd"],
+                       "primal": ["3NZSRyoulnzsi3sn", "af2fSePLvqMNNp0r", "c3FOqUTK6VJyuCzR",
+                                  "va2ftf1UpJ01LXVD", "yMfZulJcoSomQ6dO"]}
                 valid = (check.get("kind") == "prior_selection" and check.get("value") == tradition
-                         and check.get("flag") == "innate-tradition" and owner not in witnesses
-                         and (witnesses == [base] if owner == greater else
-                              len(set(witnesses)) == count.get(tradition)))
+                         and check.get("flag") == "innate-tradition" and
+                         witnesses == ([base] if owner == greater else
+                                       ["feats-srd:" + k for k in elf.get(tradition, [])]))
         elif owner in paragon:
             seen["extra_use"] += 1
             valid = check.get("family") == "feat" and check.get("value") == "dracomancer"
-        elif owner == book and change == "repertoire":
+        elif owner == book and change in ("repertoire", "signature"):
             seen[change] += 1
-            valid = (rule["pool"]["kind"] == "spellbook" and rule["limit"]["kind"] == "signature_if_known"
-                     and rule["amount"] == dict(kind="choose", minimum=1, maximum=1, distinct=True)
+            added = change == "repertoire"
+            amount = dict(kind="choose", minimum=1, maximum=1, distinct=True) if added else dict(kind="within", count=1)
+            valid = (rule["pool"]["kind"] == "spellbook" and rule["amount"] == amount
+                     and rule["limit"]["kind"] == ("missing_version" if added else "known_version")
                      and rule["duration"]["kind"] == "until_preparation")
         elif owner == expand and change == "learn_permission":
             skill = {"arcane": "Arcana", "divine": "Religion", "primal": "Nature"}[tradition]
-            valid = guard.get("kind") == "all" and any(
-                g.get("value", {}).get("subject") == dict(kind="skill", name=skill)
-                and g["value"].get("rank") == dict(kind="ranked", rank="trained")
-                for g in guard["value"])
+            valid = guard == dict(kind="all", value=[
+                dict(kind="test", value=dict(kind="prior_rank", subject=dict(kind="skill", name=skill),
+                                             comparison="at_least", rank=dict(kind="ranked", rank="trained"))),
+                dict(kind="test", value=dict(kind="option", family="feat", value="esoteric-polymath", producer=None)),
+            ])
         elif owner in {keep, expand, swap}:
             seen["modifier"] += 1
             valid = (check.get("providers") == [tinkerer if owner == swap else book]
-                     and check.get("flag") == "spell-choice" and rule["duration"]["kind"] ==
+                     and check.get("flag") == "spell-choice"
+                     and check.get("value") == ("a-cantrip" if owner == swap else "a-daily-spell")
+                     and rule["duration"]["kind"] ==
                      ("until_preparation" if owner == expand else "lasting")
                      and (owner == swap or rule["limit"]["kind"] ==
                           ("cannot_retain" if owner == expand else "retain_same_tradition")))
         elif owner == tinkerer:
             seen[tradition] += 1
             valid = (change == "casting" and rule["limit"]["kind"] == "at_will"
+                     and check.get("test", {}).get("restriction") ==
+                     dict(text=f"If this selection uses the {tradition} tradition.")
                      and rule["duration"] == dict(kind="item", condition="wayfinder"))
         else:
             continue
@@ -959,7 +971,7 @@ def check_spell_dependencies(owner, pools, issues):
     expected = {base: dict(divine=3, occult=3), greater: dict(divine=3, occult=3),
                 **{key: dict(extra_use=1) for key in paragon},
                 **{key: dict(modifier=1) for key in (keep, expand, swap)},
-                book: dict(repertoire=1), acumen: dict(arcane=1, divine=1, occult=1, primal=1)}
+                book: dict(repertoire=1, signature=1), acumen: dict(arcane=1, divine=1, occult=1, primal=1)}
     if seen != expected.get(acumen if owner == tinkerer else owner, {}):
         issues.append([owner, "wrong_choice_branches", dict(seen)])
 

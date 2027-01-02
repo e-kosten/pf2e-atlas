@@ -2678,7 +2678,8 @@ source_hash = "45aec509a08cd7a06ab31618f90007359cf36b58242ee477b5e50796369393c1"
 kind = "benefit"
 effects = [
     { change = { kind = "book" }, text = "Copy your entire repertoire to an occult spellbook. Learn additional spells through Occultism.", pool = { kind = "known" } },
-    { change = { kind = "repertoire" }, text = "Choose one spell from your occult book each day. Treat it as a signature spell if you already know it. Otherwise add it to your repertoire until your next preparations.", origin = { kind = "class", tradition = "occult" }, trigger = { kind = "daily_preparations" }, pool = { kind = "spellbook" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "signature_if_known" } },
+    { change = { kind = "repertoire" }, text = "Choose one spell from your occult book each day. If it’s missing from your repertoire, add it until your next preparations.", origin = { kind = "class", tradition = "occult" }, trigger = { kind = "daily_preparations" }, pool = { kind = "spellbook" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "missing_version" } },
+    { change = { kind = "signature" }, text = "If the chosen spell is already in your repertoire, treat it as an additional signature spell for the day.", origin = { kind = "class", tradition = "occult" }, trigger = { kind = "daily_preparations" }, pool = { kind = "spellbook" }, amount = { kind = "within", count = 1 }, limit = { kind = "known_version" } },
 ]
 
 ["feats-srd:YtfmSKoUFjnqEH0T"] # Esoteric Spellcasting

@@ -196,6 +196,7 @@ impl RecordOffers {
         // A qualified spell offer can admit members outside its tradition.
         // Follow the actual offers while keeping canonical lists unchanged.
         for (key, collection) in &self.catalog.pools {
+            let ranked = self.ranked && matches!(key, PoolKey::Spells(_));
             let mut groups = BTreeMap::<_, Vec<_>>::new();
             for offer in collection
                 .offers
@@ -215,7 +216,22 @@ impl RecordOffers {
                         }
                     }
                     Owner::Permission | Owner::Collection => {
-                        groups.entry(identity(key, offer)?).or_default().push(offer);
+                        // Graph must check the member and rank on each source before
+                        // grouping occasions. Equal domains alone are insufficient.
+                        if ranked {
+                            let mut route = Route::offer(offer)?;
+                            route.member = Some(member.clone());
+                            let visit = Visit::bind(
+                                reader,
+                                key,
+                                &self.catalog,
+                                route.scope(key)?.as_deref(),
+                            )?;
+                            let link = visit.source(reader, offer)?;
+                            ranks.add(key, offer, visit.source_route(offer)?, link)?;
+                        } else {
+                            groups.entry(identity(key, offer)?).or_default().push(offer);
+                        }
                     }
                 }
             }
@@ -253,11 +269,7 @@ impl RecordOffers {
                         link.qualifications
                             .insert(0, format!("Through {}", record_title(summary)));
                     }
-                    if self.ranked && matches!(key, PoolKey::Spells(_)) {
-                        ranks.add(key, first, trace.source_route(first)?, link)?;
-                    } else {
-                        links.push(link);
-                    }
+                    links.push(link);
                 } else {
                     route.group = Route::offer(first)?.source;
                     let mut link = visit_link(

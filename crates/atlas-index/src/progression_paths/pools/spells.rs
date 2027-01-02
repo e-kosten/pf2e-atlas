@@ -196,9 +196,9 @@ impl Lists {
 }
 
 impl SqliteIndexReader {
-    /// Collect only the checked addresses of access, lasting selection and
-    /// trigger effects. Preparation, signature spells and capacity are not
-    /// selectors. No source content or user-edited search is consulted.
+    /// An open list choice can grant a temporary use (for example a spell
+    /// stored in an item). Only lasting sources can supply access or slots.
+    /// The ledger rule below still has to describe a searchable list pick.
     fn spell_rules(
         &self,
         providers: Option<&BTreeSet<RecordKey>>,
@@ -217,7 +217,8 @@ impl SqliteIndexReader {
         };
         let sql=format!("SELECT r.key,o.grant_part,o.step_index,o.effect_index,o.operation
              FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
-             WHERE o.duration='permanent' AND (o.operation IN ('spellbook_cantrips','repertoire_cantrips','innate_cantrip',
+             WHERE (o.duration='permanent' OR (o.operation='spell_rule' AND o.selection='open'))
+             AND (o.operation IN ('spellbook_cantrips','repertoire_cantrips','innate_cantrip',
                'spellbook_additions','repertoire_additions','spell_slot','spell_rule')
                OR (o.operation='grant' AND json_extract(o.target_subject,'$.target.kind')='spell_list'))
              {filter} AND {policy} ORDER BY r.name_lookup_key,r.key,o.ordinal");

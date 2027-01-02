@@ -759,9 +759,9 @@ fn ranked(
     let ProgressionResult::Graph { page, .. } = result else {
         panic!()
     };
-    let choices = page.decisions.unwrap().choices;
-    choices
+    page.decisions
         .into_iter()
+        .flat_map(|d| d.choices)
         .filter(|l| l.step.as_ref().is_some_and(|s| s.spell.is_some()))
         .collect::<Vec<_>>()
 }
@@ -821,6 +821,39 @@ fn adaptive_adept_has_one_pick_and_two_disjoint_searchable_rank_views() {
         assert_eq!(all, union);
     }
     assert_eq!(lists, 4);
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn incoming_ranks_keep_equivalent_providers_and_omit_terminal_list_members() {
+    let atlas = Atlas::open();
+    // Ignition retains exact awards, but no outgoing prerequisite path.
+    assert!(ranked(&atlas, "spells-srd:6DfLZBl8wKIV03Iq", Incoming).is_empty());
+    let light = ranked(&atlas, "spells-srd:WBmvzNDfpwka3qT4", Incoming);
+    for provider in ["feats-srd:jNDjLsqpq13RqzD4", "feats-srd:Pat4H0VbmApblZxc"] {
+        assert!(
+            light
+                .iter()
+                .any(|l| l.step.as_ref().unwrap().provider.to_string() == provider)
+        );
+    }
+    for link in light {
+        rank(&link);
+        let view = atlas
+            .subject(
+                id(&link.subject),
+                link.visit_scope.as_deref(),
+                ProgressionSubjectRead::ChoiceOverview { paths_only: true },
+            )
+            .unwrap();
+        assert!(matches!(
+            view,
+            ProgressionSubjectResult::ChoiceOverview {
+                active: Some(_),
+                ..
+            }
+        ));
+    }
 }
 
 #[test]

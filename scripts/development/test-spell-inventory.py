@@ -253,7 +253,7 @@ class SpellInventory(unittest.TestCase):
         owner = "feats-srd:yaxf1Tpk5iwPCSpW"
         rule = dict(change=dict(kind="swap"), duration=dict(kind="lasting"),
                     limit=dict(kind="retain_same_tradition"))
-        guard = dict(kind="test", value=dict(kind="prior_selection", flag="spell-choice",
+        guard = dict(kind="test", value=dict(kind="prior_selection", flag="spell-choice", value="a-daily-spell",
                                              providers=["feats-srd:4HZTLPKPteEFsa7n"]))
         row = dict(grant=dict(effect=dict(rule=rule)), condition=guard)
         def check(rows):
@@ -263,6 +263,9 @@ class SpellInventory(unittest.TestCase):
         self.assertEqual(check([row]), [])
         self.assertEqual(check([]), ["wrong_choice_branches"])
         self.assertEqual(check([dict(row, condition=None)]), ["wrong_spell_dependency"])
+        guard["value"]["value"] = "a-cantrip"
+        self.assertEqual(check([row]), ["wrong_spell_dependency"])
+        guard["value"]["value"] = "a-daily-spell"
         rule["duration"] = dict(kind="until_preparation")
         self.assertEqual(check([row]), ["wrong_spell_dependency"])
 
