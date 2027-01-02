@@ -825,33 +825,43 @@ fn adaptive_adept_has_one_pick_and_two_disjoint_searchable_rank_views() {
 
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
-fn temporary_spells_keep_their_caster_and_use_on_replay() {
+fn selected_ranks_preserve_the_caster_and_use_conditions_on_replay() {
     let atlas = Atlas::open();
-    for (provider, count) in [
-        ("classfeatures:J2Oi9MxW2e2gjrKC", 4), // Fey Eidolon
-        ("feats-srd:UyMQ1X8KLSZvm7AT", 4),     // Wayfinder Resonance Tinkerer
+    for (provider, ranks, condition) in [
+        (
+            "classfeatures:J2Oi9MxW2e2gjrKC",
+            &[0, 1, 2, 4][..],
+            "eidolon",
+        ),
+        ("feats-srd:UyMQ1X8KLSZvm7AT", &[0, 0, 0, 0], "wayfinder"),
+        (
+            "backgrounds:X1YhwDic2ugT9RuQ",
+            &[0],
+            "cannot cast it again until",
+        ),
+        ("feats-srd:XVQ0grwx919KQ6ak", &[0], "head gem"),
+        ("heritages:Iaq8C3bbC9EzZhBJ", &[0], "yaoguai form"),
     ] {
         let offers = ranked(&atlas, provider, Outgoing);
-        assert_eq!(offers.len(), count);
+        assert_eq!(
+            offers.iter().map(|l| rank(l).rank).collect::<Vec<_>>(),
+            ranks,
+            "{provider}"
+        );
         for link in offers {
             let summary = rank(&link);
             let detail = summary.details.join(" ");
-            if summary.rank == 4 {
-                assert!(
-                    detail.contains("daily preparations")
-                        && detail.contains("eidolon")
-                        && detail.contains("Contingency"),
-                    "{detail}"
-                );
-            }
-            if provider.starts_with("classfeatures:") {
+            assert!(detail.contains(condition), "{provider}: {detail}");
+            if condition == "eidolon" {
                 assert_eq!(summary.onward, 0);
-                assert!(detail.contains("eidolon"), "{detail}");
+                if summary.rank == 4 {
+                    assert!(
+                        detail.contains("daily preparations") && detail.contains("Contingency"),
+                        "{detail}"
+                    );
+                }
             } else {
-                assert!(
-                    detail.contains("wayfinder") && detail.contains("at will"),
-                    "{detail}"
-                );
+                assert!(detail.contains("at will"), "{detail}");
             }
             let ProgressionSubjectResult::ChoiceOverview {
                 active: Some(current),
@@ -948,10 +958,10 @@ fn graph_rank_visits_preserve_the_source_and_learning_rank() {
             .any(|detail| detail.contains("at will as an innate spell"))
     );
     for (key, condition) in [
-        ("feats-srd:tY9OothqtV3vMQUe", "must deal damage"),
+        ("feats-srd:tY9OothqtV3vMQUe", "deals damage"),
         (
             "heritages:By1y7HCfVPgX2GmI",
-            "can’t deal damage or cause other direct harm",
+            "deals no damage or other direct harm",
         ),
     ] {
         let offers = read(key, Outgoing);

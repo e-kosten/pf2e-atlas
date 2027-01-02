@@ -5,7 +5,7 @@ use super::*;
 use crate::progression::steps;
 use atlas_domain::{
     Advancement, SpellAdvancementEffect as Benefit, SpellChange as Change, SpellLimit, SpellPool,
-    SpellRank, SpellRule, SpellTrigger,
+    SpellRank, SpellTrigger,
 };
 use std::collections::BTreeMap;
 
@@ -152,9 +152,6 @@ impl Occasion<'_> {
             format!(
                 "When you gain the rank-{slot} slot, add {n} {common}{noun} of rank {rank} or lower."
             )
-        } else if terms.change == Change::Innate {
-            // The reviewed terms include frequency, cast rank and any enhancement.
-            spell.source.written.clone()
         } else if terms.printed {
             let range = if rank > 1 {
                 format!("ranks 1–{rank}")
@@ -368,9 +365,8 @@ fn project(
                 continue;
             }
             let spell = o.spell()?;
-            if o.terms.change == Change::Casting
-                || (o.terms.rank == 0 && o.terms.scope == spell_paths::Scope::OtherRecipient)
-            {
+            // Keep the source's frequency, recipient and casting conditions together.
+            if matches!(o.terms.change, Change::Casting | Change::Innate) {
                 details.push(spell.source.written.clone());
             } else if !o.terms.mixed && (o.terms.rank != 0 || spell.schedule_track.is_some()) {
                 details.push(o.detail(spell, i > 0));
@@ -512,29 +508,12 @@ fn project(
                 details.insert(0, guard);
             }
         }
-        if matches!(
-            spell.source.effect,
-            Benefit::Rule {
-                rule: SpellRule {
-                    change: Change::Innate,
-                    limit: SpellLimit::AtWill | SpellLimit::AtWillDamage { .. },
-                    ..
-                }
-            }
-        ) {
-            details.push("Cast at will as an innate spell.".into());
-        }
         if rank == 0
+            && terms.change != Change::Innate
             && spell.schedule_track.is_none()
             && let Benefit::Rule { rule } = spell.source.effect
         {
             let restriction = match rule.limit {
-                SpellLimit::AtWillDamage { deals_damage: true } => {
-                    Some("The cantrip must deal damage.".to_owned())
-                }
-                SpellLimit::AtWillDamage {
-                    deals_damage: false,
-                } => Some("The cantrip can’t deal damage or cause other direct harm.".to_owned()),
                 SpellLimit::SpellAttack => {
                     Some("The cantrip must require a spell attack roll.".to_owned())
                 }
