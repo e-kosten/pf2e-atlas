@@ -19,27 +19,10 @@ function namedAward(choice: GraphChoice) {
 }
 
 function namedHeading(award: ProgressionAwardView, incoming: boolean) {
-  const spell = award.receipt.spell;
-  switch (spell?.kind) {
-    case "cleric_list":
-      return "Cleric spell list";
-    case "repertoire":
-      return "Repertoire grants";
-    case "rule":
-      if (spell.rule.change.kind === "repertoire" && award.receipt.role === "automatic")
-        return "Repertoire grants";
-      switch (spell.rule.limit.kind) {
-        case "initial_school":
-        case "advanced_school":
-          return "School spells";
-      }
-      switch (award.spell_selection?.pool.kind) {
-        case "curriculum":
-        case "curriculum_and_branch":
-        case "curriculum_and_sin":
-          return incoming ? "Curriculum choices" : "Curriculum";
-      }
-  }
+  const heading = award.spell_picker_heading;
+  return incoming && award.receipt.spell?.kind === "curriculum"
+    ? heading + " choices"
+    : heading;
 }
 
 // Partition the existing, scoped relationship stream. Keep its original key

@@ -76,7 +76,13 @@ fn pinned_written_spells_require_the_reviewed_owner_and_each_exact_target() {
     }
     let mut grants = check_grants(choices);
     assert_eq!(grants.len(), 1);
-    let mut partial: Vec<_> = (0..3).map(|i| grants[0].award(i, 0).unwrap()).collect();
+    let mut partial: Vec<_> = (0..3)
+        .map(|i| {
+            grants[0]
+                .award(atlas_domain::EffectAddress(0, i, 0))
+                .unwrap()
+        })
+        .collect();
     partial.pop();
     let mut incomplete = vec![];
     attach_receipts(&mut incomplete, partial, &[], &[]).unwrap();

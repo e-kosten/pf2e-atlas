@@ -19,14 +19,14 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
         }
         if let Some(source) = &row.adapted_from
             && !rules.get(source).is_some_and(|prior| {
-                prior.effects.iter().any(|e| {
-                    e.change == Change::LearnPermission
-                        && e.limit == Some(Limit::OtherTradition)
-                        && e.learned_rank == Some(Rank::Cantrip)
-                })
+                row.kind == Kind::Adaptation
+                    && prior.kind == Kind::Adaptation
+                    && prior.adapted_from.is_none()
             })
         {
-            return Err(format!("Missing earlier alternate cantrip on {key}"));
+            return Err(format!(
+                "Missing or ambiguous earlier alternate cantrip on {key}"
+            ));
         }
     }
     let earlier: Vec<_> = rules
@@ -216,13 +216,7 @@ impl SourceRule {
     ) -> Option<ActivationCondition> {
         let witnesses = self.indirect.get(target)?;
         if let Some(owner) = &self.exclude_from {
-            return Some(ActivationCondition::Not(Box::new(
-                ActivationCondition::Test(GuardTest::PriorSelection {
-                    providers: vec![owner.to_string()],
-                    flag: "focus-spell".into(),
-                    value: target.to_string(),
-                }),
-            )));
+            return Some(super::super::dependencies::excluded_pick(owner, target));
         }
         let owner = self
             .order_explorer

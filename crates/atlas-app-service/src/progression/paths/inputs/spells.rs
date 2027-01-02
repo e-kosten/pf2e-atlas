@@ -27,7 +27,12 @@ pub(in crate::progression) fn attunement_instruction(
     let SpellDependency::Attunement {
         stages,
         primary_limits,
-    } = reader.catalog.spell_dependency(owner)?
+    } = reader.catalog.spell_dependencies(owner).find(|d| {
+        matches!(
+            d,
+            atlas_record::progression::SpellDependency::Attunement { .. }
+        )
+    })?
     else {
         return None;
     };
@@ -51,8 +56,21 @@ pub(super) fn questions(
     answers: &Answers,
     out: &mut Vec<Question>,
 ) -> AppServiceResult<()> {
-    match reader.catalog.spell_dependency(owner) {
-        Some(SpellDependency::PriorSelection { flag, members }) => {
+    for dependency in reader.catalog.spell_dependencies(owner) {
+        ask(reader, owner, dependency, answers, out)?;
+    }
+    Ok(())
+}
+
+fn ask(
+    reader: &ChoiceProjection<'_>,
+    owner: &RecordKey,
+    dependency: &SpellDependency,
+    answers: &Answers,
+    out: &mut Vec<Question>,
+) -> AppServiceResult<()> {
+    match dependency {
+        SpellDependency::PriorSelection { flag, members } => {
             let mut choice = Question::new(flag, "Your speaker tradition", 1);
             for answer in members.values() {
                 choice
@@ -62,7 +80,7 @@ pub(super) fn questions(
             }
             out.push(choice);
         }
-        Some(SpellDependency::Preparation { pool, candidates }) => {
+        SpellDependency::Preparation { pool, candidates } => {
             let (label, mode) = match pool {
                 atlas_domain::SpellPool::DeitySpells => {
                     ("Deity from Cleric Dedication", Terms::Devotion)
@@ -81,7 +99,7 @@ pub(super) fn questions(
                 out.push(question);
             }
         }
-        Some(SpellDependency::InitialDomain { alternate, .. }) => {
+        SpellDependency::InitialDomain { alternate, .. } => {
             let deities = reader
                 .catalog
                 .members
@@ -102,11 +120,11 @@ pub(super) fn questions(
                 out.push(deity)
             }
         }
-        Some(SpellDependency::MysteryDomain {
+        SpellDependency::MysteryDomain {
             domains,
             rows,
             advanced,
-        }) => {
+        } => {
             let mut question = Question::new(MYSTERY, "Oracle mystery", 1);
             question.records(reader, &domains.keys().cloned().collect())?;
             out.push(question);
@@ -128,15 +146,15 @@ pub(super) fn questions(
                 out.push(initial);
             }
         }
-        Some(SpellDependency::AdvancedDomain(rows)) => {
+        SpellDependency::AdvancedDomain(rows) => {
             let mut initial = Question::new(INITIAL, "Initial domain spell", 1);
             initial.records(reader, &rows.iter().map(|r| r.initial.clone()).collect())?;
             out.push(initial);
         }
-        Some(SpellDependency::Attunement {
+        SpellDependency::Attunement {
             stages,
             primary_limits,
-        }) => {
+        } => {
             let Some((first, _, _)) = stages.first() else {
                 return Err(invalid());
             };
@@ -201,9 +219,8 @@ pub(super) fn questions(
                 out.push(attuned);
             }
         }
-        Some(SpellDependency::Eidolon) => eidolon::questions(reader, answers, out)?,
-        Some(other) => learning::questions(reader, other, answers, out)?,
-        None => {}
+        SpellDependency::Eidolon => eidolon::questions(reader, answers, out)?,
+        other => learning::questions(reader, other, answers, out)?,
     }
     Ok(())
 }
@@ -213,106 +230,120 @@ pub(in crate::progression::paths) fn restrict(
     owner: &RecordKey,
     answers: &Answers,
     result: &mut Resolution,
-) {
+) -> AppServiceResult<()> {
     if answers.is_empty() && reader.trace.is_empty() {
-        return;
+        return Ok(());
     }
-    let mut exclude = |key: &RecordKey| {
-        result.excluded.insert(key.clone());
-        result.contributions.exclude_spell(key.clone());
-    };
-    match reader.catalog.spell_dependency(owner) {
-        Some(SpellDependency::PriorSelection { flag, members }) => {
-            if let Some(selected) = answers.get(flag) {
-                for (spell, branch) in members {
-                    if !selected.contains(branch) {
-                        exclude(spell);
+    let mut excluded = BTreeMap::<_, Vec<_>>::new();
+    for dependency in reader.catalog.spell_dependencies(owner) {
+        let mut exclude = |key: &RecordKey| {
+            excluded.entry(key.clone()).or_default().push(dependency);
+        };
+        match dependency {
+            SpellDependency::PriorSelection { flag, members } => {
+                if let Some(selected) = answers.get(flag) {
+                    for (spell, branch) in members {
+                        if !selected.contains(branch) {
+                            exclude(spell);
+                        }
                     }
                 }
             }
-        }
-        Some(SpellDependency::Preparation { pool, .. }) => {
-            if let Some(source) = answers
-                .get(PREPARATION)
-                .and_then(|v| v.first())
-                .and_then(|s| RecordKey::parse(s).ok())
-            {
-                result.contributions.spell_input =
-                    Some(ProgressionSpellInputView::PreparationSource {
-                        source,
-                        pool: *pool,
-                    });
-            }
-        }
-        Some(SpellDependency::InitialDomain { rows, alternate }) => {
-            let Some(deity) = answers
-                .get(DEITY)
-                .and_then(|v| v.first())
-                .and_then(|s| RecordKey::parse(s).ok())
-                .and_then(|k| reader.catalog.members.get(&k))
-            else {
-                return;
-            };
-            let eligible = if *alternate {
-                &deity.alternate_spell_domains
-            } else {
-                &deity.spell_domains
-            };
-            for row in rows {
-                if !eligible.contains(&row.slug) {
-                    exclude(&row.initial);
-                }
-            }
-        }
-        Some(SpellDependency::MysteryDomain {
-            domains,
-            rows,
-            advanced,
-        }) => {
-            let current = answers
-                .get(MYSTERY)
-                .and_then(|set| set.first())
-                .and_then(|s| RecordKey::parse(s).ok())
-                .and_then(|key| domains.get(&key));
-            for row in rows {
-                if current.is_some_and(|ss| !ss.contains(&row.slug))
-                    || (*advanced
-                        && answers
-                            .get(INITIAL)
-                            .is_some_and(|v| !v.contains(&row.initial.to_string())))
+            SpellDependency::Preparation { pool, .. } => {
+                if let Some(source) = answers
+                    .get(PREPARATION)
+                    .and_then(|v| v.first())
+                    .and_then(|s| RecordKey::parse(s).ok())
                 {
-                    exclude(if *advanced {
-                        &row.advanced
-                    } else {
-                        &row.initial
-                    });
+                    result.contributions.spell_inputs.push((
+                        dependency.clone(),
+                        ProgressionSpellInputView::PreparationSource {
+                            source,
+                            pool: *pool,
+                        },
+                        None,
+                    ));
                 }
             }
-        }
-        Some(SpellDependency::AdvancedDomain(rows)) => {
-            if let Some(initial) = answers.get(INITIAL) {
+            SpellDependency::InitialDomain { rows, alternate } => {
+                let Some(deity) = answers
+                    .get(DEITY)
+                    .and_then(|v| v.first())
+                    .and_then(|s| RecordKey::parse(s).ok())
+                    .and_then(|k| reader.catalog.members.get(&k))
+                else {
+                    continue;
+                };
+                let eligible = if *alternate {
+                    &deity.alternate_spell_domains
+                } else {
+                    &deity.spell_domains
+                };
                 for row in rows {
-                    if !initial.contains(&row.initial.to_string()) {
-                        exclude(&row.advanced);
+                    if !eligible.contains(&row.slug) {
+                        exclude(&row.initial);
                     }
                 }
             }
-        }
-        Some(SpellDependency::Apparition { vessel }) => {
-            if reader
-                .trace
-                .get(PRIMARY)
-                .is_some_and(|primary| !primary.contains(&owner.to_string()))
-            {
-                exclude(vessel);
+            SpellDependency::MysteryDomain {
+                domains,
+                rows,
+                advanced,
+            } => {
+                let current = answers
+                    .get(MYSTERY)
+                    .and_then(|set| set.first())
+                    .and_then(|s| RecordKey::parse(s).ok())
+                    .and_then(|key| domains.get(&key));
+                for row in rows {
+                    if current.is_some_and(|ss| !ss.contains(&row.slug))
+                        || (*advanced
+                            && answers
+                                .get(INITIAL)
+                                .is_some_and(|v| !v.contains(&row.initial.to_string())))
+                    {
+                        exclude(if *advanced {
+                            &row.advanced
+                        } else {
+                            &row.initial
+                        });
+                    }
+                }
             }
+            SpellDependency::AdvancedDomain(rows) => {
+                if let Some(initial) = answers.get(INITIAL) {
+                    for row in rows {
+                        if !initial.contains(&row.initial.to_string()) {
+                            exclude(&row.advanced);
+                        }
+                    }
+                }
+            }
+            SpellDependency::Apparition { vessel } => {
+                if reader
+                    .trace
+                    .get(PRIMARY)
+                    .is_some_and(|primary| !primary.contains(&owner.to_string()))
+                {
+                    exclude(vessel);
+                }
+            }
+            SpellDependency::Eidolon => {
+                result.contributions.eidolon = eidolon::binding(reader, answers)
+            }
+            other => learning::restrict(owner, other, answers, result, exclude),
         }
-        Some(SpellDependency::Eidolon) => {
-            result.contributions.eidolon = eidolon::binding(reader, answers)
-        }
-        Some(other) => learning::restrict(owner, other, answers, result),
-        None => {}
     }
+    if !excluded.is_empty() {
+        let grants = reader.checked_progression_grants(
+            owner,
+            atlas_search::SourceRelationshipDirection::Outgoing,
+        )?;
+        result
+            .contributions
+            .filter_named(grants, excluded, &mut result.excluded);
+    }
+    Ok(())
 }
 
 pub(in crate::progression) fn attuned_actions(
@@ -323,10 +354,11 @@ pub(in crate::progression) fn attuned_actions(
     let Some(active) = reader.answers.get(ATTUNED) else {
         return Ok(());
     };
-    if !matches!(
-        reader.catalog.spell_dependency(owner),
-        Some(SpellDependency::Attunement { .. })
-    ) {
+    if !reader
+        .catalog
+        .spell_dependencies(owner)
+        .any(|d| matches!(d, SpellDependency::Attunement { .. }))
+    {
         return Err(invalid());
     }
     for entry in &mut page.entries {
@@ -382,10 +414,10 @@ pub(in crate::progression::paths) fn restore(
         .iter()
         .find(|route| {
             route.candidates.contains(&key)
-                && matches!(
-                    reader.catalog.spell_dependency(&route.provider),
-                    Some(SpellDependency::Attunement { .. })
-                )
+                && reader
+                    .catalog
+                    .spell_dependencies(&route.provider)
+                    .any(|d| matches!(d, SpellDependency::Attunement { .. }))
         })
         .ok_or_else(invalid)?
         .provider

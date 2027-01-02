@@ -140,7 +140,7 @@ pub(super) fn notes(offer: &PoolOffer) -> Vec<String> {
                 && let SpellAdvancementEffect::SpellSlot { rank, .. } = trigger.effect
             {
                 if let Advancement::Spell(addition) = &spell.advancement
-                    && matches!(addition.effect, SpellAdvancementEffect::Rule { .. })
+                    && addition.effect.pick().is_some()
                 {
                     // The linked Basic journal supports the supplier, not the timing of this slot.
                     notes = vec![addition.written.clone()];
@@ -317,10 +317,10 @@ impl Visit<'_> {
                 let Advancement::Spell(change) = &spell.advancement else {
                     return Ok(vec![]);
                 };
-                let picks = match change.effect {
-                    SpellAdvancementEffect::Rule { rule } => rule.picks().ok_or_else(invalid)?,
-                    _ => return Ok(vec![]),
+                let Some(pick) = change.effect.pick() else {
+                    return Ok(vec![]);
                 };
+                let picks = pick.count;
                 let id = format!("spell:{part}:{step}:{effect}");
                 let source = spell.via.as_ref().unwrap_or(provider);
                 let fields = std::iter::once(evidence(source, change.field.clone()))

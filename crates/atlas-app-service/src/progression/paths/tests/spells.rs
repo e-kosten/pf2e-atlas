@@ -380,10 +380,16 @@ fn finder_routes_use_the_actual_destination_in_both_directions() {
 fn book_filter_preserves_structural_offer_and_budget_even_for_empty_results() {
     let atlas = Atlas::open();
     let view = list(&atlas, "classfeatures:S6WW4Yyg4XonXGHD");
-    let pick = view.choices.iter().find(|link| {
-        let Some(spell) = link.step.as_ref().and_then(|s| s.spell.as_ref()) else { return false; };
-        matches!(spell.source.effect, atlas_domain::SpellAdvancementEffect::Rule {rule} if rule.picks() == Some(5))
-    }).unwrap();
+    let pick = view
+        .choices
+        .iter()
+        .find(|link| {
+            let Some(spell) = link.step.as_ref().and_then(|s| s.spell.as_ref()) else {
+                return false;
+            };
+            spell.source.effect.pick().is_some_and(|p| p.count == 5)
+        })
+        .unwrap();
     assert_eq!(pick.option_count, Some(134));
     let ProgressionSubject::Requirement { key } = &pick.subject else {
         unreachable!()
@@ -462,14 +468,15 @@ fn search_and_downstream_paths_share_the_checked_spell_domain() {
                 _ => 2,
             })
         );
+        use atlas_domain::SpellRank;
         assert_eq!(
-            offer.rank_label.as_deref(),
+            offer.learned_rank,
             Some(match (provider, index) {
-                (_, 0) => "Cantrips",
-                (_, 1) => "1",
-                (_, 20) => "1–10",
-                (p, 5) if p == bard => "3",
-                _ => "1–3",
+                (_, 0) => SpellRank::Cantrip,
+                (_, 1) => SpellRank::Exact { rank: 1 },
+                (_, 20) => SpellRank::Through { maximum: 10 },
+                (p, 5) if p == bard => SpellRank::Exact { rank: 3 },
+                _ => SpellRank::Through { maximum: 3 },
             })
         );
         let ProgressionSubject::Requirement { key } = &pick.subject else {
@@ -1406,7 +1413,12 @@ fn mixed_spell_paths_keep_off_list_candidates_in_order() {
             if checked == 0 {
                 assert_eq!(spell.structural_count, size);
             }
-            let ProgressionSubjectResult::SpellPaths { options, total, .. } = atlas
+            let ProgressionSubjectResult::SpellPaths {
+                options,
+                total,
+                ranks,
+                targets,
+            } = atlas
                 .subject(
                     id(&link.subject),
                     link.visit_scope.as_deref(),
@@ -1421,6 +1433,23 @@ fn mixed_spell_paths_keep_off_list_candidates_in_order() {
             };
             assert_eq!(options.entries.len(), total);
             assert!(options.next_offset.is_none());
+            let ordered: Vec<_> = options
+                .entries
+                .iter()
+                .map(|entry| {
+                    let id = &entry.navigation.record_key;
+                    assert!(!targets[id].is_empty());
+                    let rank = match ranks[id] {
+                        atlas_app_model::SpellPathRank::Cantrip => 0,
+                        atlas_app_model::SpellPathRank::Ranked { rank } => rank,
+                    };
+                    (rank, entry.title.to_lowercase(), id)
+                })
+                .collect();
+            assert!(
+                ordered.windows(2).all(|w| w[0] < w[1]),
+                "{branch}: {ordered:?}"
+            );
             checked += 1;
             if checked == 2 {
                 break;
@@ -1480,7 +1509,7 @@ fn one_time_innate_ranges_keep_lower_ranks_and_their_casting_terms() {
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
 fn attack_cantrips_and_existing_casting_are_entry_choices() {
-    use atlas_domain::{SpellAdvancementEffect, SpellChange, SpellTrigger};
+    use atlas_domain::{SpellChange, SpellTrigger};
     let atlas = Atlas::with_metrics(true);
     for (provider, traditions, existing) in [
         ("feats-srd:L1gD3VMD5X9JNJzE", 2, 2), // Beast Gunner
@@ -1495,10 +1524,10 @@ fn attack_cantrips_and_existing_casting_are_entry_choices() {
             let Some(summary) = spell.graph.as_ref().filter(|g| g.rank == 0) else {
                 continue;
             };
-            let SpellAdvancementEffect::Rule { rule } = spell.source.effect else {
+            let Some(rule) = spell.source.effect.pick() else {
                 continue;
             };
-            let attack = rule.limit == atlas_domain::SpellLimit::SpellAttack;
+            let attack = rule.filter == atlas_domain::SpellListFilter::SpellAttack;
             assert_eq!(
                 summary.details.iter().any(|s| s.contains("spell attack")),
                 attack
@@ -1615,6 +1644,7 @@ pub(super) fn pool_members(
         };
         entries.extend(page.entries);
         let Some(next) = page.next_offset else { break };
+        assert!(next > offset, "stalled spell options at {offset}");
         offset = next;
     }
     entries
@@ -1648,7 +1678,7 @@ pub(super) fn searched_members(
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
 fn dirge_search_and_graph_keep_initial_and_level_up_conditions_separate() {
-    use atlas_domain::{SpellAdvancementEffect, SpellChange, SpellRank, SpellTrigger};
+    use atlas_domain::{SpellChange, SpellRank, SpellTrigger};
     let atlas = Atlas::open();
     let provider = "classfeatures:1qt9KS6pCqXK8NQd";
     for links in [
@@ -1660,7 +1690,7 @@ fn dirge_search_and_graph_keep_initial_and_level_up_conditions_separate() {
             let Some(spell) = link.step.as_ref().and_then(|s| s.spell.as_ref()) else {
                 continue;
             };
-            let SpellAdvancementEffect::Rule { rule } = spell.source.effect else {
+            let Some(rule) = spell.source.effect.pick() else {
                 continue;
             };
             if rule.change != SpellChange::Dirge
@@ -1820,6 +1850,12 @@ fn search_keys(
         assert_eq!(result.page.total as usize, count);
         members.extend(result.rows.into_iter().map(|r| r.record.record_key));
     }
+    assert_eq!(members.len(), count);
+    assert_eq!(
+        members.iter().collect::<BTreeSet<_>>().len(),
+        count,
+        "repeated Search result"
+    );
     members
 }
 
@@ -1831,7 +1867,7 @@ fn every_open_spell_filter_matches_its_members_across_pages() {
     use crate::progression::{
         collections::spells::scoped_search, qualification_audit::audit_reader,
     };
-    use atlas_domain::{Advancement, SpellAdvancementEffect, SpellRank, SpellTradition::*};
+    use atlas_domain::{Advancement, SpellRank, SpellTradition::*};
     use atlas_search::{BuildCatalog, PoolKey, PoolQuery};
     let atlas = Atlas::open();
     let reader = audit_reader(std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into());
@@ -1849,7 +1885,7 @@ fn every_open_spell_filter_matches_its_members_across_pages() {
             let Advancement::Spell(source) = &spell.advancement else {
                 continue;
             };
-            let SpellAdvancementEffect::Rule { rule } = source.effect else {
+            let Some(rule) = source.effect.pick() else {
                 panic!("untyped spell offer")
             };
             let mut cases = vec![(None, offer.members.clone())];
@@ -1900,8 +1936,8 @@ fn every_open_spell_filter_matches_its_members_across_pages() {
                 assert_eq!(&expected, found, "{}", offer.provider);
                 checked += 1;
             }
-            if rule.limit.includes_repertoire_gifts() {
-                let group = format!("{:?}/{tradition:?}/{:?}", rule.limit, rule.learned_rank);
+            if rule.filter.includes_repertoire_gifts() {
+                let group = format!("{:?}/{tradition:?}/{:?}", rule.filter, rule.learned_rank);
                 let extra = spell
                     .gifts
                     .iter()

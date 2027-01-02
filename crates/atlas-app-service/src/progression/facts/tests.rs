@@ -1104,3 +1104,58 @@ fn audit_member_training() {
     }
     assert!(!incoming.links.is_empty());
 }
+
+#[test]
+fn only_a_deity_with_both_fonts_requires_a_choice() {
+    let deity = id("deities:sZrdzh0ANQnZGXJb");
+    let route = BuildRoute {
+        provider: id("classes:EizrWvUPMS67Pahd"),
+        decision: decision(Some(BuildChoice::Deity), Terms::Devotion),
+        candidates: [deity.clone()].into(),
+    };
+    let mut catalog = BuildCatalog::default();
+    let fonts = [DivineFont::Heal, DivineFont::Harm]
+        .map(|font| Target::Condition(BuildCondition::Divine(Divine::HasFont { font })));
+    for (heal, harm) in [(true, false), (false, true), (true, true)] {
+        std::sync::Arc::make_mut(&mut catalog.members).insert(
+            deity.clone(),
+            Member {
+                families: vec![BuildChoice::Deity],
+                faith: Some(Faith {
+                    kind: FaithKind::Deity,
+                    skills: vec![],
+                    heal,
+                    harm,
+                    holy: true,
+                    unholy: false,
+                    mandatory: false,
+                }),
+                ..Default::default()
+            },
+        );
+        let links = member_facts(
+            &catalog,
+            &route,
+            &deity,
+            "Deity",
+            &fonts,
+            MemberView::Detail,
+        )
+        .unwrap();
+        for (target, permitted) in fonts.iter().zip([heal, harm]) {
+            let subject = ProgressionSubject::Requirement {
+                key: key(target).unwrap(),
+            };
+            let link = links.iter().find(|link| link.subject == subject);
+            assert_eq!(link.is_some(), permitted);
+            if let Some(link) = link {
+                assert_eq!(
+                    link.qualifications
+                        .iter()
+                        .any(|q| q.contains("Choose one font")),
+                    heal && harm
+                );
+            }
+        }
+    }
+}

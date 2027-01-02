@@ -349,7 +349,7 @@ impl<'a> Visit<'a> {
             return_choice,
         };
         if let Some(rank) = visit.route.graph_rank {
-            visit.bind_rank(reader, rank)?;
+            visit.bind_rank(rank)?;
         }
         visit.filter(maximum, exact)?;
         visit.spell_filters(reader, None)?;
@@ -556,7 +556,7 @@ impl<'a> Visit<'a> {
                 .active
                 .is_some_and(|active| std::ptr::eq(active, *offer))
             {
-                provider.visit_scope = self.route.inputs.spell_scope(reader, &offer.provider)?;
+                provider.visit_scope = self.route.inputs.spell_scope(reader, offer)?;
             }
             let choice = self.source(reader, offer)?;
             let through = self.through(reader, offer)?;

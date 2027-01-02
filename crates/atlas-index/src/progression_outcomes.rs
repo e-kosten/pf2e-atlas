@@ -136,7 +136,10 @@ macro_rules! effect_operations {
     };
 }
 
-use atlas_domain::{SpellChange as Destination, SpellRank, SpellRule};
+use atlas_domain::{
+    BookStudy, RankStudy, RepertoireStudy, SpellChange as Destination, SpellRank, SpellRule,
+    StudySource,
+};
 
 effect_operations! {
     capabilities {
@@ -150,16 +153,21 @@ effect_operations! {
         ChangeOperation::Replace { .. } => "replace",
     }
     spells {
-        Spell::Rule { rule: SpellRule { change: Destination::Book, learned_rank: SpellRank::Cantrip, .. } } => "spellbook_cantrips",
+        Spell::HeightenCantrips|Spell::PrepareKnown{..}|Spell::PrepareFromList|Spell::LearnInto{..}
+        |Spell::SwapOnLearning{..}|Spell::RetrainRepertoire{..}|Spell::LearnHeightenedUnlessSignature
+        |Spell::SignaturePerRank|Spell::ReassignSignatureAtSameRank|Spell::Adaptation{..}=>"spell_rule",
+        Spell::SpellbookAdditions {store:StudySource::Spellbook|StudySource::Keepsake, study:BookStudy::Cantrips,..}
+        | Spell::Rule { rule: SpellRule { change: Destination::Book, learned_rank: SpellRank::Cantrip, .. } } => "spellbook_cantrips",
         Spell::PrepareCantrips { .. } => "prepare_cantrips",
+        Spell::RepertoireAdditions { study:RepertoireStudy::Cantrips|RepertoireStudy::WithoutSlots,..} => "repertoire_cantrips",
         Spell::Rule { rule: SpellRule { change: Destination::Repertoire, learned_rank: SpellRank::Cantrip, .. } } => "repertoire_cantrips",
-        Spell::RankAdditions { rule: atlas_domain::SpellRule { change: atlas_domain::SpellChange::Book, .. } } => "spellbook_additions",
-        Spell::RankAdditions { rule: atlas_domain::SpellRule { change: atlas_domain::SpellChange::Repertoire, .. } } => "repertoire_additions",
+        Spell::RankAdditions { study: RankStudy::Book { store:StudySource::Spellbook|StudySource::Keepsake,.. }, .. } => "spellbook_additions",
+        Spell::RankAdditions { study: RankStudy::Repertoire { .. },.. } => "repertoire_additions",
         Spell::SpellSlot { .. } => "spell_slot",
         Spell::SlotCapacity { .. } => "slot_capacity",
         Spell::Rule { rule: SpellRule { change: Destination::Innate, learned_rank: SpellRank::Cantrip, .. } } => "innate_cantrip",
         Spell::SignatureSpell { .. } => "signature_spell",
-        Spell::Rule { .. } | Spell::RankAdditions { .. } => "spell_rule",
+        Spell::SpellbookAdditions{..}|Spell::RepertoireAdditions{..}|Spell::Rule { .. } | Spell::RankAdditions { .. } | Spell::FontSlots { .. } => "spell_rule",
     }
 }
 
@@ -173,9 +181,27 @@ fn spell_role(a: &Advancement) -> Option<String> {
         }
         Advancement::Capability(_) => return None,
         Advancement::Spell(s) => match s.effect {
-            Spell::Rule { rule } | Spell::RankAdditions { rule } => rule.change,
+            Spell::HeightenCantrips | Spell::LearnHeightenedUnlessSignature => Heighten,
+            Spell::PrepareKnown { .. } | Spell::PrepareFromList => Preparation,
+            Spell::LearnInto { .. } => Learned,
+            Spell::SwapOnLearning { .. } | Spell::RetrainRepertoire { .. } => Swap,
+            Spell::SignaturePerRank | Spell::ReassignSignatureAtSameRank => Signature,
+            Spell::Adaptation { effect } => effect.change(),
+            Spell::Rule { rule } => rule.change,
+            Spell::SpellbookAdditions { store, .. }
+            | Spell::RankAdditions {
+                study: RankStudy::Book { store, .. },
+                ..
+            } => store.destination(),
+            Spell::RepertoireAdditions { .. }
+            | Spell::RankAdditions {
+                study: RankStudy::Repertoire { .. },
+                ..
+            } => Repertoire,
             Spell::PrepareCantrips { .. } => Preparation,
-            Spell::SpellSlot { .. } | Spell::SlotCapacity { .. } => Capacity,
+            Spell::SpellSlot { .. } | Spell::SlotCapacity { .. } | Spell::FontSlots { .. } => {
+                Capacity
+            }
             Spell::SignatureSpell { .. } => Signature,
             Spell::UnresolvedSchedule => return None,
         },
@@ -183,18 +209,10 @@ fn spell_role(a: &Advancement) -> Option<String> {
     role.name().map(str::to_owned)
 }
 fn receipt_role(r: &atlas_domain::Receipt) -> Option<String> {
-    use atlas_domain::{SpellBenefit as B, SpellChange::*};
     if r.role == atlas_domain::ReceiptRole::DisplayOnly {
         return None;
     }
-    let change = match r.spell? {
-        B::Rule { rule } => rule.change,
-        B::ClericList { .. } => List,
-        B::Repertoire { .. } => Repertoire,
-        B::PsiCantrip { .. } | B::Devotion { .. } => Focus,
-        B::Ritual => Learned,
-    };
-    change.name().map(str::to_owned)
+    r.spell.as_ref()?.change().name().map(str::to_owned)
 }
 fn spell_duration(d: atlas_domain::SpellDuration) -> String {
     use atlas_domain::SpellDuration::*;
@@ -290,10 +308,7 @@ impl Projection {
                                     .into(),
                                 duration: match a {
                                     Advancement::Capability(c) => duration(c.lifetime.duration()),
-                                    Advancement::Spell(s) => match s.effect {
-                                        Spell::Rule { rule } => spell_duration(rule.duration),
-                                        _ => duration(OutcomeDuration::Permanent),
-                                    },
+                                    Advancement::Spell(s) => spell_duration(s.effect.duration()),
                                 },
                                 subject: target.search_term(),
                                 target: progression::capability_key(target)?,
@@ -338,12 +353,10 @@ impl Projection {
                                             .unwrap_or(OutcomeSelection::Fixed),
                                     )
                                     .into(),
-                                    duration: match award.spell {
-                                        Some(atlas_domain::SpellBenefit::Rule { rule }) => {
-                                            spell_duration(rule.duration)
-                                        }
-                                        _ => "permanent".into(),
-                                    },
+                                    duration: award.spell.as_ref().map_or_else(
+                                        || duration(OutcomeDuration::Permanent),
+                                        |benefit| spell_duration(benefit.duration()),
+                                    ),
                                     subject: award.target.to_string(),
                                     target: award.target.to_string(),
                                     address,

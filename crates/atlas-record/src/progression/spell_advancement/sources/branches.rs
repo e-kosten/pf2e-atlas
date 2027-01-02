@@ -13,6 +13,50 @@ pub(super) struct Prompt {
     options: BTreeMap<String, SpellTradition>,
 }
 
+/// The two resolved description links are in the same order as the
+/// ChoiceSet. SpellTarget also verifies the slug against each answer.
+pub(super) fn font(rules: &RuleInputs<'_>) -> Option<Vec<(atlas_domain::DivineFont, GuardTest)>> {
+    use atlas_domain::DivineFont;
+    use atlas_foundry_model::generated::{PredicateInput, PredicateStatement};
+    let (producer, prompt) = rules.prompt("divineFont")?;
+    let Choices::Array(entries) = prompt.choices.as_value()? else {
+        return None;
+    };
+    if entries.len() != 2 {
+        return None;
+    }
+    entries
+        .iter()
+        .enumerate()
+        .map(|(option, entry)| {
+            let StringOrNumberOrObject::String(value) = entry.value.as_value()? else {
+                return None;
+            };
+            let PredicateInput::Array(atoms) = entry.predicate.as_value()? else {
+                return None;
+            };
+            let [PredicateStatement::String(atom)] = atoms.as_slice() else {
+                return None;
+            };
+            let font = [DivineFont::Heal, DivineFont::Harm][option];
+            if value != font.as_str() || *atom != format!("deity:primary:font:{value}") {
+                return None;
+            }
+            Some((
+                font,
+                GuardTest::Choice {
+                    producer,
+                    option,
+                    value: value.clone(),
+                    label_token: entry.label.as_value().cloned(),
+                    label: None,
+                    parent: None,
+                },
+            ))
+        })
+        .collect()
+}
+
 pub(super) fn prompt(rules: &RuleInputs<'_>, flag: &str) -> Option<Prompt> {
     let mut prompts = rules.indexed().filter_map(|(_, rule)| match rule {
         RuleSource::ChoiceSet(choice) if choice.roll_option.as_value()?.as_str() == flag => {

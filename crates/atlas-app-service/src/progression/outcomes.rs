@@ -8,6 +8,7 @@ use atlas_domain::{
 };
 
 pub(super) fn bound_spell_note(
+    owner: &RecordKey,
     input: &atlas_app_model::ProgressionSpellInputView,
     effect: &atlas_domain::Effect,
     records: &std::collections::BTreeMap<RecordKey, atlas_domain::SourceRecordSummary>,
@@ -20,12 +21,13 @@ pub(super) fn bound_spell_note(
     let Advancement::Spell(s) = stage.as_ref() else {
         return None;
     };
-    let SpellAdvancementEffect::Rule { rule } = s.effect else {
-        return None;
-    };
+
     let title = |key: &RecordKey| records.get(key).map(super::record_title);
     match input {
         PreparationSource { source, .. } => {
+            let SpellAdvancementEffect::Rule { rule } = s.effect else {
+                return None;
+            };
             let name = title(source)?;
             Some(match rule.change {
                 SpellChange::Capacity => format!(
@@ -41,33 +43,33 @@ pub(super) fn bound_spell_note(
             })
         }
         OtherTradition {
+            source,
             spell,
             from,
             cast_as,
             ..
         } => {
-            if rule.limit == atlas_domain::SpellLimit::SameAlternateTradition
-                && rule.change != SpellChange::LearnPermission
-            {
+            use atlas_domain::AdaptedSpell::*;
+            let SpellAdvancementEffect::Adaptation { effect } = s.effect else {
                 return None;
-            }
+            };
             let name = title(spell)?;
             let cast_as = cast_as.as_str();
-            Some(match rule.change {
-                SpellChange::LearnPermission
-                    if rule.limit == atlas_domain::SpellLimit::SameAlternateTradition =>
-                {
+            Some(match effect {
+                ChooseCantripOrFirstFromPrior => {
                     format!(
                         "Choose a cantrip or rank-1 spell from the {} list used for {name}. Cast it as {cast_as}. You can’t prepare or learn the rank-1 spell heightened or make it a signature spell.",
                         from.as_str()
                     )
                 }
-                SpellChange::LearnPermission => format!(
+                ChooseOtherCantrip => format!(
                     "Choose {name} from the {} list and cast it using the {cast_as} tradition. You can change traditions when swapping or retraining.",
                     from.as_str()
                 ),
-                SpellChange::Swap => format!("Replace one cantrip in your repertoire with {name}."),
-                SpellChange::Preparation => {
+                ReplaceSameRank if source == owner => {
+                    format!("Replace one cantrip in your repertoire with {name}.")
+                }
+                PrepareAsClass if source == owner => {
                     format!("You can prepare {name} using the {cast_as} tradition.")
                 }
                 _ => return None,
@@ -82,10 +84,13 @@ pub(super) fn bound_spell_note(
             let spell = title(spell)?;
             let source = title(source)?;
             if let Some(award) = receipt {
-                if let Some(atlas_domain::SpellBenefit::Rule { rule }) = award.spell
-                    && rule.trigger == atlas_domain::SpellTrigger::Cast
-                    && rule.picks().is_some()
-                {
+                if matches!(
+                    award.spell,
+                    Some(atlas_domain::SpellBenefit::Innate {
+                        uses: atlas_domain::InnateUses::SharedDaily,
+                        ..
+                    })
+                ) {
                     return Some(format!(
                         "{source} lets you choose {spell} when casting. Confirm whether this counts as gaining the spell before adding it to your repertoire."
                     ));
@@ -1078,7 +1083,7 @@ pub(super) fn change_notes(
                         s.written.clone()
                     }
                 }
-                Spell::PrepareCantrips { .. } => s.written.clone(),
+                Spell::FontSlots { .. } | Spell::PrepareCantrips { .. } => s.written.clone(),
                 Spell::SlotCapacity {
                     increase: 1,
                     except_highest_ranks: 2,
@@ -1098,7 +1103,19 @@ pub(super) fn change_notes(
                 {
                     "Gain one additional slot at each archetype rank except the two highest.".into()
                 }
-                Spell::RankAdditions { .. }
+                Spell::HeightenCantrips
+                | Spell::PrepareKnown { .. }
+                | Spell::PrepareFromList
+                | Spell::LearnInto { .. }
+                | Spell::SwapOnLearning { .. }
+                | Spell::RetrainRepertoire { .. }
+                | Spell::LearnHeightenedUnlessSignature
+                | Spell::SignaturePerRank
+                | Spell::ReassignSignatureAtSameRank
+                | Spell::Adaptation { .. }
+                | Spell::SpellbookAdditions { .. }
+                | Spell::RepertoireAdditions { .. }
+                | Spell::RankAdditions { .. }
                 | Spell::SlotCapacity { .. }
                 | Spell::UnresolvedSchedule => s.written.clone(),
                 Spell::SpellSlot { rank, count } => format!("{count} rank-{rank} spell slot."),
@@ -1115,6 +1132,7 @@ pub(super) fn change_notes(
             }
             match s.effect {
                 Spell::Rule { rule } => spell_change_label(rule),
+                Spell::FontSlots { .. } => "Restricted slots",
                 _ => "Spellcasting benefit",
             }
         }

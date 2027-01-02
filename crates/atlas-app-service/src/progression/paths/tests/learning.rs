@@ -38,10 +38,12 @@ fn rules(
             let Advancement::Spell(spell) = stage.as_ref() else {
                 return None;
             };
-            let SpellAdvancementEffect::Rule { rule } = spell.effect else {
-                return None;
+            let change = match spell.effect {
+                SpellAdvancementEffect::Rule { rule } => rule.change,
+                SpellAdvancementEffect::Adaptation { effect } => effect.change(),
+                _ => return None,
             };
-            Some((rule.change, outcome.spell_input.clone()))
+            Some((change, outcome.spell_input.clone()))
         })
         .collect()
 }
@@ -405,7 +407,7 @@ fn summoner_uses_the_selected_eidolon_in_search_and_on_the_return_path() {
         let (link, spell) = offers
             .clone()
             .find(|(_, s)| {
-                matches!(s.source.effect, SpellAdvancementEffect::Rule { rule }
+                matches!(s.source.effect.pick(), Some(rule)
                 if rule.learned_rank == atlas_domain::SpellRank::Exact{rank:1})
             })
             .expect("rank one");
@@ -460,7 +462,7 @@ mod innate;
 #[test]
 #[ignore = "requires pinned full index"]
 fn summoner_archetype_fey_options_share_the_primal_pick_and_require_the_initial_ability() {
-    use atlas_domain::SpellLimit;
+    use atlas_domain::SpellListFilter;
     let atlas = Atlas::open();
     for (provider, picks) in [
         ("feats-srd:YY7wmYQ9ccAO8fut", 4),
@@ -485,10 +487,10 @@ fn summoner_archetype_fey_options_share_the_primal_pick_and_require_the_initial_
                     continue;
                 };
                 assert_eq!(spell.source.tradition, Some(SpellTradition::Primal));
-                let SpellAdvancementEffect::Rule { rule } = spell.source.effect else {
+                let Some(rule) = spell.source.effect.pick() else {
                     panic!()
                 };
-                if rule.limit == SpellLimit::FeyGift {
+                if rule.filter == SpellListFilter::FeyGift {
                     assert!(
                         spell
                             .access_qualification
@@ -533,7 +535,7 @@ fn another_focus_spell_excludes_the_exact_prior_member() {
 #[test]
 #[ignore = "requires pinned full index"]
 fn ancestry_innate_keeps_shared_uses_separate_from_lasting_grants() {
-    use atlas_domain::{SpellBenefit, SpellDuration, SpellLimit};
+    use atlas_domain::{InnateUses, SpellBenefit, SpellDuration};
     let atlas = Atlas::open();
     let mage = "feats-srd:YNk0BekymS3bBvCT";
     let source = atlas
@@ -543,17 +545,16 @@ fn ancestry_innate_keeps_shared_uses_separate_from_lasting_grants() {
             Some(("innate-source", Set, "feats-srd:0UhGmal2reVQVhpQ")),
         )
         .unwrap();
-    for (target, limit, duration) in [
+    for (target, expected) in [
         (
             "spells-srd:BBvV7qoXGdw09q1C",
-            SpellLimit::AtWill,
-            SpellDuration::Lasting,
+            InnateUses::AtWill {
+                duration: SpellDuration::Lasting,
+            },
         ),
-        (
-            "spells-srd:qvwIwJ9QBihy8R0t",
-            SpellLimit::SharedDailyChoice,
-            SpellDuration::OneCast,
-        ),
+        ("spells-srd:qvwIwJ9QBihy8R0t", InnateUses::SharedDaily),
+        ("spells-srd:9F4qWQ1ITWFSNDiz", InnateUses::SharedDaily),
+        ("spells-srd:YIMampGpij4Y30yE", InnateUses::SharedDaily),
     ] {
         let chosen = atlas
             .context(
@@ -575,10 +576,35 @@ fn ancestry_innate_keeps_shared_uses_separate_from_lasting_grants() {
         else {
             panic!("{rows:?}")
         };
-        let Some(SpellBenefit::Rule { rule }) = award.spell else {
-            panic!()
-        };
-        assert_eq!((rule.limit, rule.duration), (limit, duration));
+        let cleared = atlas
+            .context(
+                mage,
+                chosen.visit_scope.as_deref(),
+                Some(("innate-source", Clear, "")),
+            )
+            .unwrap();
+        assert!(
+            rules(&atlas, mage, cleared.visit_scope.as_deref())
+                .iter()
+                .all(|(_, input)| input.is_none())
+        );
+        let resumed = atlas
+            .context(
+                mage,
+                cleared.visit_scope.as_deref(),
+                Some(("innate-source", Set, "feats-srd:0UhGmal2reVQVhpQ")),
+            )
+            .unwrap();
+        let restored = atlas
+            .context(
+                mage,
+                resumed.visit_scope.as_deref(),
+                Some(("innate-spell", Set, target)),
+            )
+            .unwrap();
+        assert_eq!(rules(&atlas, mage, restored.visit_scope.as_deref()), rows);
+        assert_eq!(award.target.to_string(), target);
+        assert!(matches!(award.spell, Some(SpellBenefit::Innate {uses,..}) if uses == expected));
     }
 }
 
@@ -786,4 +812,117 @@ fn earlier_innate_tradition_binds_every_rank_and_excludes_repeats() {
             .context(owner, None, Some(("earlier-innate-feat", Set, owner)))
             .is_err()
     );
+}
+
+#[test]
+#[ignore = "requires pinned full index"]
+fn excluding_a_focus_pick_preserves_an_independent_grant_of_the_same_spell() {
+    use atlas_record::progression::SpellDependency;
+    let reader = crate::progression::qualification_audit::audit_reader(
+        std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
+    );
+    let owner = RecordKey::parse("feats-srd:NM5a1tF0OW5mVYdR").unwrap();
+    let mut grants = reader
+        .checked_progression_grants(&owner, atlas_search::SourceRelationshipDirection::Outgoing)
+        .unwrap();
+    let prior = grants[0].award.receipt.clone();
+    let key = prior.target.clone();
+    // Same target and focus role. The second contribution belongs to a
+    // different earlier decision, so it must survive this exclusion.
+    let source = RecordKey::parse("feats-srd:tha0L3Z6608JrUwN").unwrap();
+    let mut independent = grants[0].award.clone();
+    independent.receipt.occurrence = Some("independent".into());
+    let alternate = RecordKey::parse("feats-srd:Pat4H0VbmApblZxc").unwrap();
+    independent
+        .proof
+        .spell_selection
+        .as_mut()
+        .unwrap()
+        .suppliers = vec![alternate.clone()];
+    use atlas_domain::{ActivationCondition as When, GuardTest};
+    let Some(When::Not(guard)) = &mut independent.condition else {
+        panic!()
+    };
+    let When::Test(GuardTest::PriorSelection { providers, .. }) = guard.as_mut() else {
+        panic!()
+    };
+    *providers = vec![alternate.to_string()];
+    let other = independent.receipt.clone();
+    grants[1].award = independent;
+    let input = SpellDependency::ExcludeEarlier {
+        source,
+        spells: vec![key.clone()],
+    };
+    assert!(input.governs(&grants[0].award));
+    assert!(!input.governs(&grants[1].award));
+    let mut filter = super::super::contributions::Contributions::default();
+    let mut excluded = Default::default();
+    filter.filter_named(grants, [(key.clone(), vec![&input])].into(), &mut excluded);
+    assert!(!filter.permits_receipt(&prior));
+    assert!(filter.permits_receipt(&other));
+    assert!(!excluded.contains(&key));
+}
+
+#[test]
+#[ignore = "requires pinned full index"]
+fn independent_spell_offers_consume_only_their_own_prior_answers() {
+    use super::super::offers::Inputs;
+    use crate::progression::{choices::ChoiceProjection, qualification_audit::audit_reader};
+    let db = audit_reader(std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into());
+    let owner = RecordKey::parse("feats-srd:DBWfPOYZaupwo3rz").unwrap();
+    let innate = RecordKey::parse("feats-srd:YtfmSKoUFjnqEH0T").unwrap();
+    let bard = RecordKey::parse("classfeatures:fEOj0eOBe34qYdAa").unwrap();
+    // Compose two real dependencies and one independent grant under a
+    // single provider. Only their coexistence is synthetic.
+    let mut visit = ChoiceProjection::focused(&db, Some(&owner), false).unwrap();
+    let deps = db
+        .spell_selector(&innate)
+        .unwrap()
+        .unwrap()
+        .dependencies
+        .clone();
+    std::sync::Arc::make_mut(&mut visit.catalog.spells)
+        .get_mut(&owner)
+        .unwrap()
+        .dependencies
+        .extend(deps);
+    let mut offers = db
+        .immediate_spell_offers(&[owner.clone(), innate.clone(), bard.clone()].into())
+        .unwrap();
+    let mut seen = BTreeSet::new();
+    for offer in &mut offers {
+        let original = std::mem::replace(&mut offer.provider, owner.clone());
+        let Advancement::Spell(stage) = &offer.spell.as_ref().unwrap().advancement else {
+            continue;
+        };
+        let tradition = stage.tradition.unwrap();
+        let capture =
+            |visit: &ChoiceProjection<'_>| Inputs::from_offer(visit, offer, None).unwrap();
+        visit.answers = [
+            ("class-tradition".into(), ["divine".into()].into()),
+            ("alternate-tradition".into(), ["arcane".into()].into()),
+            ("innate-tradition".into(), ["divine".into()].into()),
+        ]
+        .into();
+        let both = capture(&visit);
+        if original == owner {
+            assert_eq!(both.is_some(), tradition == SpellTradition::Arcane);
+            visit.answers.remove("innate-tradition");
+        } else if original == innate {
+            assert_eq!(both.is_some(), tradition == SpellTradition::Divine);
+            visit.answers.remove("class-tradition");
+            visit.answers.remove("alternate-tradition");
+        } else {
+            assert!(both.as_ref().unwrap().empty());
+            visit.answers.clear();
+        }
+        assert!(both == capture(&visit));
+        if let Some(actual) = both {
+            if original != bard {
+                assert!(!actual.empty())
+            }
+            seen.insert(original);
+        }
+    }
+    assert_eq!(seen, [owner, innate, bard].into());
 }

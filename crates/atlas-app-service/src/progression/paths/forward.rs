@@ -234,7 +234,7 @@ impl Destinations {
                 if earlier.record == step.provider
                     && earlier.condition.is_none()
                     && let Effect::Receive(first) = &earlier.outcome
-                    && receipt.repeats_prior_spell(first)
+                    && receipt.matches_prior_cantrip(first)
                 {
                     dependencies.consumes(&path.record, PRIOR, first.target.to_string());
                     dependencies.through(&first.target, &path.record);

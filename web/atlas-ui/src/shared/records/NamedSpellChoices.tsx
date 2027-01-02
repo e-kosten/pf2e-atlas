@@ -11,7 +11,7 @@ function isNamedSpellChoice(entry: Entry) {
   const award = entry.routes[0]?.award;
   return (
     entry.routes.length === 1 &&
-    !!award?.spell_group &&
+    !!award?.spell_display_group &&
     ((!!award.spell_budget && !!award.spell_selection) ||
       (!award.spell_budget && !award.spell_selection && simpleGrant(entry))) &&
     !entry.actions?.length
@@ -27,34 +27,8 @@ function simpleGrant(entry: Entry) {
   );
 }
 
-// A fixed-grant page belongs to one provider. Keep its automatic spells
-// beside choices of the same kind, without sharing the choice allowance.
 export function namedSpellEntries(entries: readonly Entry[]) {
-  const grouped = new Set(entries.filter(isNamedSpellChoice));
-  const choices = new Set<string>();
-  for (const entry of grouped) {
-    const award = entry.routes[0].award!;
-    const spell = award.receipt.spell;
-    if (spell?.kind === "rule" && award.spell_selection?.pool.kind === "named")
-      choices.add(spell.rule.change.kind);
-  }
-  if (!choices.size) return grouped;
-  for (const entry of entries) {
-    const award = entry.routes[0]?.award;
-    const spell = award?.receipt.spell;
-    if (
-      spell?.kind === "rule" &&
-      choices.has(spell.rule.change.kind) &&
-      award?.receipt.role === "automatic" &&
-      !award.receipt.contributor &&
-      !award.condition &&
-      entry.routes.length === 1 &&
-      !entry.actions?.length &&
-      simpleGrant(entry)
-    )
-      grouped.add(entry);
-  }
-  return grouped;
+  return new Set(entries.filter(isNamedSpellChoice));
 }
 
 type Props = { complete: boolean; entries: Entry[]; generation: string; pages: string };
@@ -112,11 +86,9 @@ function ExtendedChoices({ owner, ...props }: Props & { owner: string }) {
 function Choices({ entries, pages, complete }: Props) {
   const groups = new Map<string, Entry[]>();
   function isCantrip(entry: Entry) {
-    const award = entry.routes[0].award!;
-    const spell = award.receipt.spell;
     return (
-      award.spell_selection?.rank.kind === "cantrip" ||
-      (spell?.kind === "rule" && spell.rule.listed_rank.kind === "cantrip")
+      entry.routes[0].award?.spell_selection?.rank.kind === "cantrip" ||
+      entry.identity?.spell_rank === 0
     );
   }
   const award = (entry: Entry) => entry.routes[0].award!;

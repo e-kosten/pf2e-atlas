@@ -2,7 +2,7 @@
 //! A pool bookmark rechecks them against the same source as a fresh edit.
 use super::learning::{TRADITION, answer, tradition_question};
 use super::*;
-use atlas_domain::{Advancement, SpellAdvancementEffect, SpellLimit, SpellTradition};
+use atlas_domain::{Advancement, SpellListFilter, SpellTradition};
 use atlas_record::progression::SpellDependency;
 
 const EIDOLON: &str = "eidolon";
@@ -31,13 +31,12 @@ impl Binding {
             return false;
         }
         if s.tradition == Some(SpellTradition::Primal)
-            && let SpellAdvancementEffect::Rule { rule } = s.effect
-            && rule.is_list_pick()
+            && let Some(rule) = s.effect.pick()
         {
             // The dedication omits the initial eidolon ability. A fey
             // archetype can always use ordinary primal picks and may add
             // fey options if Initial Eidolon Ability supplies the benefit.
-            return if rule.limit == SpellLimit::FeyGift {
+            return if rule.filter == SpellListFilter::FeyGift {
                 self.fey
             } else {
                 !self.fey || s.archetype.is_some()
@@ -50,7 +49,13 @@ fn choices<'a>(
     reader: &'a ChoiceProjection<'_>,
     source: &RecordKey,
 ) -> Option<&'a [SpellTradition]> {
-    if let Some(SpellDependency::TraditionChoice(options)) = reader.catalog.spell_dependency(source)
+    if let Some(SpellDependency::TraditionChoice(options)) =
+        reader.catalog.spell_dependencies(source).find(|d| {
+            matches!(
+                d,
+                atlas_record::progression::SpellDependency::TraditionChoice(_)
+            )
+        })
     {
         Some(options)
     } else {
@@ -119,10 +124,11 @@ pub(in crate::progression::paths) fn consumed(
     owner: &RecordKey,
     answers: &Answers,
 ) -> Answers {
-    if !matches!(
-        reader.catalog.spell_dependency(owner),
-        Some(SpellDependency::Eidolon)
-    ) {
+    if !reader
+        .catalog
+        .spell_dependencies(owner)
+        .any(|d| matches!(d, SpellDependency::Eidolon))
+    {
         return Answers::new();
     }
     answers

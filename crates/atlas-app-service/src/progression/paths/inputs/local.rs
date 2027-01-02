@@ -170,9 +170,6 @@ pub(super) fn restrict(
             return true;
         }
         result.excluded.insert(candidate.clone());
-        if matches!(rule, Restriction::Spells(_)) {
-            result.contributions.exclude_spell(candidate.clone());
-        }
         false
     });
 }

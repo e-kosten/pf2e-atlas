@@ -153,18 +153,63 @@ pub struct SpellUse {
     pub minutes: Option<u16>,
 }
 
+// Only restrictions which affect the selectable list or its qualification.
+// Per-spell uses and other consequences belong to the grant itself.
+terms!(SpellListFilter {
+    Ordinary, SpellAttack, MinimumSpellAttacks { count:u8 }, Cold, FeyGift,
+    BloodlineGiftPool, ConsciousMindGiftPool, MysteryGiftPool,
+    IllusionOrMental, Damage { deals_damage:bool }
+});
+// The list used for the pick differs from the class tradition used to cast.
+// All consequences refer to the same selection within this grant.
+terms!(AdaptedSpell {
+    ChooseOtherCantrip,
+    ChooseCantripOrFirstFromPrior,
+    PrepareAsClass,
+    ReplaceSameRank,
+    ForbidHeighteningAndSignatureAtFirstRank
+});
+impl AdaptedSpell {
+    pub fn change(self) -> SpellChange {
+        match self {
+            Self::ChooseOtherCantrip | Self::ChooseCantripOrFirstFromPrior => {
+                SpellChange::LearnPermission
+            }
+            Self::PrepareAsClass => SpellChange::Preparation,
+            Self::ReplaceSameRank => SpellChange::Swap,
+            Self::ForbidHeighteningAndSignatureAtFirstRank => SpellChange::Restriction,
+        }
+    }
+}
+terms!(StudySource {
+    Spellbook,
+    Dirge,
+    Familiar,
+    Keepsake
+});
+terms!(BookStudy {
+    Cantrips, FirstRank, Level { maximum:u8 },
+    Slot { rank:u8 }, UpToSlot { rank:u8 }, Keepsake { slot:u8, maximum:u8 }
+});
+terms!(RepertoireStudy {
+    Cantrips, WithoutSlots, FirstRank, OrdinarySlot { rank:u8 },
+    Slot { rank:u8 }, TenthRank
+});
+terms!(RankStudy {
+    Book { store:StudySource, lower:bool }, Repertoire { filter:SpellListFilter }
+});
 terms!(SpellLimit {
     OptionalExtension { minutes:u8, reuse_minutes:u8 }, EffectDuration { minutes:u8 }, OptionalEffects { rank:u8 },
-    CannotRetain, RetainSameTradition, SelectedSpells, SameAlternateTradition, NoHeighteningOrSignature,
+    CannotRetain, RetainSameTradition, SelectedSpells,
     FocusAccess, OnDeath, CurriculumAccess, ConvertedFocus, TemporaryRepertoire, HeightenedGrant,
     DailyRoll { rolls:u8, sides:u8, face:u8 }, FrequencyChoice { daily:u8 }, TurnReplacement,
-    None, InitialSchool, AdvancedSchool, CurriculumSlot, NewCurriculumRank,
+    None, InitialSchool, AdvancedSchool, CurriculumSlot,
     Muse, Composition, ProtectedCantrip, OncePerDayEach, AtWill, AtWillDamage { deals_damage: bool }, NewRituals, ReplacedSpell { class_grant: bool },
     PerDay { count:u8 }, OncePerHour, PerWeek { count:u8 }, EveryTenMinutes, SingleUse,
     SharedDailyChoice, PreparedDailyChoice, PreparedCantripChoice, DailyChoice, FocusChoice,
     RepertoireRequired, UnspecifiedFrequency, RepertoireChoice, RepertoireAddition, ApparitionAddition, DailyCast, SlotFreeChoice, SlotFreeAlternative, Fervor, FervorFocus, AccessibleFocusChoice,
     ExcludeHighest { count: u8 }, RankTen, OncePerRank, InterruptedRetainsOriginal,
-    SameRankIncludingCantrip, ProtectedRepertoire { origin: ProtectedSpellOrigin }, DistinctRanks, BloodlineGiftPool, ConsciousMindGiftPool, MysteryGiftPool,
+    ProtectedRepertoire { origin: ProtectedSpellOrigin }, DistinctRanks,
     PermanentSelfChoice { lower:SpellUse, higher:SpellUse }, SharedInnateChoice { daily:u8 },
     MythicInnateChoice { school_maximum:u8 }, BattleFont, ReplacementSlots { next_lower:u8 },
     SignatureBattleForm { daily:u8 }, TwoPreparedOneCast, NoDuration, CriticalFailureAsFailure,
@@ -176,8 +221,8 @@ terms!(SpellLimit {
     // Take the greater of the focus spell count and the attuned apparition
     // count (optionally only primaries), then apply the maximum.
     FocusByApparitions { maximum: u8, primary_only: bool },
-    FocusBySpells { maximum: u8 }, FocusCap { maximum: u8 }, RequiresAttunement, Creed, Channel, BothFonts, Combination, Reservoir, KnownVersion, MissingVersion, Halcyon, EvenLevel, Cold, SpellAttack, MinimumSpellAttacks { count: u8 }, IllusionOrMental, PetSpell { hourly:bool }, MentalNotKnown { daily:u8, minutes:u8 }, InnateChoice, ListOnly, RestrictedCast, Medic, FocusGrant,
-    AncestryInnate, LizardfolkTradition, OtherTradition, AtMost, RetrainingOnly,
+    FocusBySpells { maximum: u8 }, FocusCap { maximum: u8 }, RequiresAttunement, Creed, Channel, BothFonts, Combination, Reservoir, KnownVersion, MissingVersion, Halcyon, EvenLevel, SpellAttack, IllusionOrMental, PetSpell { hourly:bool }, MentalNotKnown { daily:u8, minutes:u8 }, InnateChoice, ListOnly, RestrictedCast, Medic, FocusGrant,
+    AncestryInnate, LizardfolkTradition, AtMost, RetrainingOnly,
     MindOnly, FlexibleCollection, FixedCantrip, CantripChoice, Order, Conflux, StudiousSpell, Grave, Link, HexChoice, Hex, FamiliarChoice, Gift, Bloodline, AdvancedBloodline, GreaterBloodline, Dirge, Familiar, FeyGift, DestroyThrall,
     PrimaryApparition, PsiRecovery, AttunedSignature, MysteryGift, InitialRevelation,
     AdvancedRevelation, GreaterRevelation, DivineAccess, FontPermission, MysterySlot,
@@ -203,7 +248,134 @@ pub struct SpellRule {
     pub limit: SpellLimit,
 }
 
-impl SpellRule {
+/// A query projection of one resolved opportunity. It never gets stored or
+/// used as a grant, and cannot turn an unresolved slot trigger into a pick.
+#[derive(Clone, Copy, Debug)]
+pub struct SpellPick {
+    pub change: SpellChange,
+    pub pool: SpellPool,
+    pub recipient: SpellRecipient,
+    pub learned_rank: SpellRank,
+    pub trigger: SpellTrigger,
+    pub filter: SpellListFilter,
+    pub count: u8,
+}
+impl StudySource {
+    pub fn destination(self) -> SpellChange {
+        match self {
+            Self::Spellbook | Self::Keepsake => SpellChange::Book,
+            Self::Familiar => SpellChange::Familiar,
+            Self::Dirge => SpellChange::Dirge,
+        }
+    }
+}
+impl crate::SpellAdvancementEffect {
+    pub fn pick(&self) -> Option<SpellPick> {
+        use SpellListFilter as Filter;
+        use SpellRank as Rank;
+        use SpellTrigger as When;
+        let (change, pool, count, learned_rank, trigger, filter, recipient) = match *self {
+            Self::SpellbookAdditions {
+                store,
+                study,
+                pool,
+                count,
+            } => {
+                let (rank, trigger) = match study {
+                    BookStudy::Cantrips => (Rank::Cantrip, When::Acquisition),
+                    BookStudy::FirstRank => (Rank::Exact { rank: 1 }, When::Acquisition),
+                    BookStudy::Level { maximum } => (Rank::Through { maximum }, When::Level),
+                    BookStudy::Slot { rank } => (Rank::Exact { rank }, When::NewRank),
+                    BookStudy::UpToSlot { rank } => {
+                        (Rank::Through { maximum: rank }, When::NewRank)
+                    }
+                    BookStudy::Keepsake { maximum, .. } => {
+                        (Rank::Through { maximum }, When::NewRank)
+                    }
+                };
+                let recipient = if store == StudySource::Familiar {
+                    SpellRecipient::Familiar
+                } else {
+                    SpellRecipient::Caster
+                };
+                (
+                    store.destination(),
+                    pool,
+                    count,
+                    rank,
+                    trigger,
+                    Filter::Ordinary,
+                    recipient,
+                )
+            }
+            Self::RepertoireAdditions {
+                study,
+                pool,
+                count,
+                filter,
+            } => {
+                let (rank, trigger) = match study {
+                    RepertoireStudy::Cantrips => (Rank::Cantrip, When::Acquisition),
+                    RepertoireStudy::WithoutSlots => (Rank::Cantrip, When::WithoutSlotCasting),
+                    RepertoireStudy::FirstRank => (Rank::Exact { rank: 1 }, When::Acquisition),
+                    RepertoireStudy::TenthRank => (Rank::Exact { rank: 10 }, When::Acquisition),
+                    RepertoireStudy::OrdinarySlot { rank } => {
+                        (Rank::Exact { rank }, When::OrdinarySlot)
+                    }
+                    RepertoireStudy::Slot { rank } => (Rank::Exact { rank }, When::NewRank),
+                };
+                (
+                    SpellChange::Repertoire,
+                    pool,
+                    count,
+                    rank,
+                    trigger,
+                    filter,
+                    SpellRecipient::Caster,
+                )
+            }
+            Self::Adaptation {
+                effect: AdaptedSpell::ChooseCantripOrFirstFromPrior,
+            } => (
+                SpellChange::LearnPermission,
+                SpellPool::CommonOrAccess,
+                1,
+                Rank::CantripOrFirst,
+                When::Acquisition,
+                Filter::Ordinary,
+                SpellRecipient::Caster,
+            ),
+            Self::Rule { rule } if rule.is_list_pick() => {
+                let filter = match rule.limit {
+                    SpellLimit::FeyGift => Filter::FeyGift,
+                    SpellLimit::AtWillDamage { deals_damage } => Filter::Damage { deals_damage },
+                    SpellLimit::IllusionOrMental => Filter::IllusionOrMental,
+                    _ => Filter::Ordinary,
+                };
+                (
+                    rule.change,
+                    rule.pool,
+                    rule.picks()?,
+                    rule.learned_rank,
+                    rule.trigger,
+                    filter,
+                    rule.recipient,
+                )
+            }
+            _ => return None,
+        };
+        Some(SpellPick {
+            change,
+            pool,
+            count,
+            learned_rank,
+            trigger,
+            filter,
+            recipient,
+        })
+    }
+}
+impl SpellPick {
     /// These additions recur each level, sharing one allowance across ranks.
     pub fn adds_each_level(self) -> bool {
         self.trigger == SpellTrigger::Level
@@ -215,7 +387,7 @@ impl SpellRule {
 
     /// A spontaneous caster can learn a heightened version at the new slot rank.
     pub fn candidate_rank(self) -> SpellRank {
-        if (self.trigger == SpellTrigger::OrdinarySlot || self.limit == SpellLimit::Cold)
+        if (self.trigger == SpellTrigger::OrdinarySlot || self.filter == SpellListFilter::Cold)
             && let SpellRank::Exact { rank } = self.learned_rank
         {
             SpellRank::Through { maximum: rank }
@@ -223,6 +395,19 @@ impl SpellRule {
             self.learned_rank
         }
     }
+    /// A rank on the graph is an acquisition rank. Only mixed choices and
+    /// recurring book additions split their ordinary domain by printed rank.
+    pub fn graph_rank(self) -> Option<(u8, bool)> {
+        Some(match self.learned_rank {
+            SpellRank::Cantrip => (0, false),
+            SpellRank::CantripOrFirst => (1, true),
+            SpellRank::Exact { rank } => (rank, false),
+            SpellRank::Through { maximum } => (maximum, self.adds_each_level()),
+            _ => return None,
+        })
+    }
+}
+impl SpellRule {
     pub fn picks(self) -> Option<u8> {
         if let SpellAmount::Choose { maximum, .. } = self.amount {
             Some(maximum)
@@ -237,7 +422,6 @@ impl SpellRule {
             SpellLimit::TemporaryRepertoire
             | SpellLimit::DailyRoll { .. }
             | SpellLimit::NewRituals
-            | SpellLimit::SharedDailyChoice
             | SpellLimit::PreparedDailyChoice
             | SpellLimit::DailyChoice
             | SpellLimit::SlotFreeChoice
@@ -258,7 +442,7 @@ impl SpellRule {
                 | SpellPool::CommonOrLearnedOrAccess
         ) && self.picks().is_some()
             && matches!(
-                self.candidate_rank(),
+                self.learned_rank,
                 SpellRank::Exact { .. }
                     | SpellRank::Through { .. }
                     | SpellRank::Cantrip
@@ -266,16 +450,21 @@ impl SpellRule {
             )
     }
     pub fn tradition(self) -> Option<SpellTradition> {
-        match self.origin {
-            SpellOrigin::Class { tradition }
-            | SpellOrigin::Granted { tradition }
-            | SpellOrigin::Archetype { tradition }
-            | SpellOrigin::Innate { tradition } => Some(tradition),
+        self.origin.tradition()
+    }
+}
+impl SpellOrigin {
+    pub fn tradition(self) -> Option<SpellTradition> {
+        match self {
+            Self::Class { tradition }
+            | Self::Granted { tradition }
+            | Self::Archetype { tradition }
+            | Self::Innate { tradition } => Some(tradition),
             _ => None,
         }
     }
 }
-impl SpellLimit {
+impl SpellListFilter {
     pub fn includes_repertoire_gifts(self) -> bool {
         matches!(
             self,
@@ -397,16 +586,7 @@ pub struct SpellSelection {
     pub field: String,
     pub pool: SpellPool,
     pub rank: SpellRank,
-    pub amount: SpellAmount,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub extension: Option<crate::RecordKey>,
-}
-
-impl SpellSelection {
-    /// The provider's allowance is shared by every witness and extension.
-    /// A character binding this rule must also identify the occurrence of the provider.
-    pub fn budget(&self) -> (&crate::RecordKey, &str, SpellPool, SpellRank, SpellAmount) {
-        (&self.owner, &self.field, self.pool, self.rank, self.amount)
-    }
 }

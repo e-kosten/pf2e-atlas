@@ -18,6 +18,31 @@ struct Benefits<'a> {
     unresolved: &'a mut Vec<SpellAdvancement>,
 }
 impl Benefits<'_> {
+    fn fixed(
+        &mut self,
+        level: Option<u8>,
+        effect: Effect,
+        affected_spell: Option<RecordKey>,
+        written: String,
+    ) {
+        let stage = SpellAdvancement {
+            affected_spell,
+            field: description().into(),
+            level,
+            tradition: self.source.tradition,
+            varies_by_tradition: false,
+            mode: self.source.mode,
+            archetype: None,
+            journal: None,
+            effect,
+            written,
+        };
+        self.grants.push(schedule(
+            self.provider,
+            vec![(Advancement::Spell(stage), None)],
+        ));
+    }
+
     fn add(&mut self, level: Option<u8>, terms: SpellRule, text: impl Into<String>) {
         self.qualified(
             level,
@@ -32,7 +57,7 @@ impl Benefits<'_> {
     fn qualified(
         &mut self,
         level: Option<u8>,
-        mut terms: SpellRule,
+        terms: SpellRule,
         text: impl Into<String>,
         condition: Option<atlas_domain::ActivationCondition>,
         selector: Option<atlas_domain::ClassTraditionSource>,
@@ -59,18 +84,6 @@ impl Benefits<'_> {
                         CastingMode::Repertoire
                     })
                 }
-                Kind::Benefit
-                    if matches!(
-                        terms.limit,
-                        Limit::OtherTradition | Limit::SameAlternateTradition
-                    ) =>
-                {
-                    match terms.change {
-                        Change::Swap => Some(CastingMode::Repertoire),
-                        Change::Preparation => Some(CastingMode::Prepared),
-                        _ => None,
-                    }
-                }
                 Kind::Expansion => Some(if terms.change == Change::Capacity {
                     CastingMode::Prepared
                 } else {
@@ -87,14 +100,29 @@ impl Benefits<'_> {
             self.unresolved.push(stage);
             return;
         }
+        self.emit(stage, condition, selector);
+    }
+    fn emit(
+        &mut self,
+        stage: SpellAdvancement,
+        condition: Option<atlas_domain::ActivationCondition>,
+        selector: Option<atlas_domain::ClassTraditionSource>,
+    ) {
+        let tradition = stage.tradition;
         let spell_stage = stage.clone();
         let mut grant = schedule(self.provider, vec![(Advancement::Spell(stage), None)]);
         use atlas_domain::ActivationCondition as When;
         let mut conditions = condition.into_iter().collect::<Vec<_>>();
-        if self.source.alternatives
+        if (self.source.alternatives || matches!(spell_stage.effect, Effect::Adaptation { .. }))
             && let Some(t) = tradition
         {
-            let branch = if self.source.innate_sources.is_empty()
+            let branch = if let Some(provider) = &self.source.adapted_from {
+                When::Test(atlas_domain::GuardTest::PriorSelection {
+                    providers: vec![provider.to_string()],
+                    flag: "alternate-tradition".into(),
+                    value: t.as_str().into(),
+                })
+            } else if self.source.innate_sources.is_empty()
                 || (self.source.different_tradition_on_repeat && self.source.innate_from.is_none())
             {
                 atlas_domain::ActivationCondition::Test(atlas_domain::GuardTest::Capability {
@@ -136,7 +164,7 @@ impl Benefits<'_> {
         };
         if selector == Some(atlas_domain::ClassTraditionSource::Eidolon)
             && tradition == Some(SpellTradition::Primal)
-            && terms.is_list_pick()
+            && matches!(spell_stage.effect, Effect::RepertoireAdditions { .. })
         {
             use atlas_domain::{ActivationCondition as When, GrantOption};
             let fey = sources::guard(GrantOption::Feature, "fey-eidolon");
@@ -146,9 +174,10 @@ impl Benefits<'_> {
                     When::Not(Box::new(fey.clone())),
                 ]));
                 let alternate = When::All(vec![guard, fey]);
-                terms.limit = Limit::FeyGift;
                 let mut stage = spell_stage;
-                stage.effect = Effect::Rule { rule: terms };
+                if let Effect::RepertoireAdditions { filter, .. } = &mut stage.effect {
+                    *filter = atlas_domain::SpellListFilter::FeyGift;
+                }
                 let mut branch = schedule(self.provider, vec![(Advancement::Spell(stage), None)]);
                 branch.steps[0].condition = Some(alternate);
                 self.grants.push(branch);
@@ -170,6 +199,72 @@ impl Benefits<'_> {
                 if count == 1 { "Point" } else { "Points" }
             ),
         );
+    }
+    fn adaptation(&mut self) {
+        use atlas_domain::{AdaptedSpell::*, SpellTradition::*};
+        let prior = self.source.adapted_from.is_some();
+        let first = self.grants.len();
+        let mut add = |effect, tradition: Option<SpellTradition>, mode, text: &str| {
+            self.emit(
+                SpellAdvancement {
+                    affected_spell: None,
+                    varies_by_tradition: tradition.is_some(),
+                    field: description().into(),
+                    level: None,
+                    tradition,
+                    mode,
+                    archetype: None,
+                    effect: Effect::Adaptation { effect },
+                    journal: None,
+                    written: text.to_owned(),
+                },
+                None,
+                None,
+            );
+        };
+        if prior {
+            for tradition in [Arcane, Divine, Occult, Primal] {
+                add(
+                    ChooseCantripOrFirstFromPrior,
+                    Some(tradition),
+                    None,
+                    "Choose one cantrip or rank-1 spell from the same tradition as Adapted Cantrip. Cast it using your class tradition.",
+                );
+            }
+        } else {
+            add(
+                ChooseOtherCantrip,
+                None,
+                None,
+                "Choose a cantrip from another tradition. Cast it using your class tradition. When swapping or retraining, you can change the alternate tradition.",
+            );
+        }
+        add(
+            PrepareAsClass,
+            None,
+            Some(CastingMode::Prepared),
+            "If you prepare spells, you can prepare this spell using your class tradition.",
+        );
+        add(
+            ReplaceSameRank,
+            None,
+            Some(CastingMode::Repertoire),
+            "If you have a repertoire, replace one spell of the same rank with this one.",
+        );
+        if prior {
+            add(
+                ForbidHeighteningAndSignatureAtFirstRank,
+                None,
+                None,
+                "For a rank-1 choice, you cannot prepare or learn heightened versions or select it as a signature spell.",
+            );
+        }
+        self.combine_steps(first);
+    }
+    fn combine_steps(&mut self, first: usize) {
+        for branch in self.grants.split_off(first + 1) {
+            self.grants[first].steps.extend(branch.steps);
+        }
     }
     fn prepare(&mut self, table: Option<&ClassCasting>) {
         use Kind::*;
@@ -211,11 +306,9 @@ impl Benefits<'_> {
         }
         for event in &src.effects {
             let terms = event.terms(src.origin());
-            if (terms.limit == Limit::SameAlternateTradition
-                && terms.change == Change::LearnPermission)
-                || (src.alternatives && terms.is_list_pick() && terms.tradition().is_none())
-            {
+            if src.alternatives && terms.is_list_pick() && terms.tradition().is_none() {
                 use SpellTradition::*;
+                let first = self.grants.len();
                 for tradition in [Arcane, Divine, Occult, Primal] {
                     self.add(
                         event.level,
@@ -226,6 +319,9 @@ impl Benefits<'_> {
                         event.text.clone(),
                     );
                 }
+                // The earlier answer selects one branch of this grant. It
+                // does not award independent picks from four spell lists.
+                self.combine_steps(first);
                 continue;
             }
             self.qualified(
@@ -239,6 +335,7 @@ impl Benefits<'_> {
         }
         match src.kind {
             Path | Benefit => {}
+            Adaptation=>self.adaptation(),
             TraditionChoice => self.tradition_choice(),
             Casting => {
                 if let Some(table) = table {

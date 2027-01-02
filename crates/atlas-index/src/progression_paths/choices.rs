@@ -92,11 +92,14 @@ pub struct BuildCatalog {
 }
 
 impl BuildCatalog {
-    pub fn spell_dependency(
+    pub fn spell_dependencies(
         &self,
         key: &RecordKey,
-    ) -> Option<&atlas_record::progression::SpellDependency> {
-        self.spells.get(key)?.dependency.as_ref()
+    ) -> impl Iterator<Item = &atlas_record::progression::SpellDependency> {
+        self.spells
+            .get(key)
+            .into_iter()
+            .flat_map(|s| &s.dependencies)
     }
     pub fn direction_probe(&self, owner: &RecordKey) -> Option<&DirectionProbe> {
         self.direction

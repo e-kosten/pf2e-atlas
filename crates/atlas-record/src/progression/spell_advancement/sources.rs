@@ -10,9 +10,9 @@ use crate::progression::{
     awards::{Award, spell_award},
 };
 use atlas_domain::{
-    ActivationCondition, GrantOption, GuardTest, ReceiptRole, SpellAmount as Amount, SpellBenefit,
-    SpellChange as Change, SpellDuration, SpellLimit as Limit, SpellOrigin, SpellPool as Pool,
-    SpellRank as Rank, SpellRecipient, SpellRule, SpellTrigger as Trigger,
+    ActivationCondition, GrantOption, GuardTest, InnateUses, ReceiptRole, SpellAmount as Amount,
+    SpellBenefit, SpellChange as Change, SpellDuration, SpellLimit as Limit, SpellOrigin,
+    SpellPool as Pool, SpellRank as Rank, SpellRecipient, SpellRule, SpellTrigger as Trigger,
 };
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::LazyLock};
@@ -70,6 +70,7 @@ pub(super) enum Kind {
     Incarnation,
     PreparedTenth,
     Path,
+    Adaptation,
     Benefit,
 }
 #[derive(Clone, Deserialize)]
@@ -78,6 +79,8 @@ pub(super) enum Kind {
 pub(in crate::progression) struct SourceRule {
     #[serde(skip)]
     lengths: Vec<usize>,
+    #[serde(skip)]
+    font: Vec<(atlas_domain::DivineFont, GuardTest)>,
     #[serde(skip)]
     pub(super) domains_by_spell: BTreeMap<RecordKey, atlas_domain::SpellDomain>,
     pub(super) path: Option<super::paths::Path>,
@@ -97,7 +100,7 @@ pub(in crate::progression) struct SourceRule {
     #[serde(default)]
     pub(super) different_tradition_on_repeat: bool,
     #[serde(skip)]
-    pub(super) benefit_dependency: Option<super::SpellDependency>,
+    pub(super) benefit_dependencies: Vec<super::SpellDependency>,
     #[serde(skip)]
     pub(super) innate_sources: BTreeMap<RecordKey, Vec<SpellTradition>>,
     pub(super) roster_source: Option<RecordKey>,
@@ -109,6 +112,9 @@ pub(in crate::progression) struct SourceRule {
     pub(super) indirect: BTreeMap<RecordKey, Vec<RecordKey>>,
     #[serde(default)]
     pub(super) effects: Vec<Supplement>,
+    pub(super) sacrifice: Option<Sacrifice>,
+    #[serde(skip)]
+    pub(super) action: Option<RecordKey>,
     pub(super) focus_pool: Option<FocusPool>,
     #[serde(default)]
     pub alternatives: bool,
@@ -209,6 +215,13 @@ pub(super) enum FocusPool {
     Increase,
     Refocus,
 }
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Sacrifice {
+    pub minimum_remaining_slot: u8,
+    pub minimum_prepared_rank: u8,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Supplement {
@@ -690,35 +703,66 @@ impl SourceRule {
         Some(guard)
     }
 
-    pub(super) fn member(&self, key: &RecordKey) -> Option<(SpellRule, u8)> {
-        if let Some(rank) = self.curriculum.iter().position(|r| r.contains(key)) {
-            let rank = u8::try_from(rank).ok()?;
-            let listed = if rank == 0 {
+    fn curriculum_option(&self, key: &RecordKey) -> Option<(SpellBenefit, u8)> {
+        let position = self.curriculum.iter().position(|r| r.contains(key))?;
+        let rank = u8::try_from(position).ok()?;
+        let benefit = SpellBenefit::Curriculum {
+            tradition: self.tradition?,
+            pool: self.pool(),
+            rank: if rank == 0 {
                 Rank::Cantrip
             } else {
                 Rank::Exact { rank }
-            };
-            return Some((
-                SpellRule {
-                    listed_rank: listed,
-                    learned_rank: listed,
-                    pool: self.pool(),
-                    amount: choose(if rank == 1 { 2 } else { 1 }),
-                    trigger: if rank > 1 {
-                        Trigger::NewRank
-                    } else {
-                        Trigger::Acquisition
-                    },
-                    limit: if rank > 1 {
-                        Limit::NewCurriculumRank
-                    } else {
-                        Limit::None
-                    },
-                    ..rule(self.origin(), Change::Book)
-                },
-                (rank * 2).saturating_sub(1).max(1),
-            ));
-        }
+            },
+        };
+        Some((benefit, (rank * 2).saturating_sub(1).max(1)))
+    }
+
+    fn innate(&self, key: &RecordKey) -> Option<(SpellBenefit, u8)> {
+        let i = self.spells.iter().position(|s| s == key)?;
+        let uses = match self.roles.get(i)? {
+            Limit::AtWill => InnateUses::AtWill {
+                duration: self.benefit_duration.unwrap_or(SpellDuration::Lasting),
+            },
+            Limit::SharedDailyChoice if self.benefit_duration.is_none() => InnateUses::SharedDaily,
+            _ => return None,
+        };
+        let member = self.members.get(key);
+        let level = if uses.duration().requires_item() {
+            1
+        } else {
+            self.threshold?
+        };
+        let printed = *self.printed_ranks.get(i)?;
+        let listed_rank = if printed == 0 {
+            Rank::Cantrip
+        } else {
+            Rank::Exact { rank: printed }
+        };
+        let cast_rank = member.and_then(|m| m.cast_rank).unwrap_or_else(|| {
+            match self.ranks.get(i).copied().unwrap_or(printed) {
+                0 => Rank::HalfLevelUp,
+                rank => Rank::Exact { rank },
+            }
+        });
+        let origin = self.benefit_origin.unwrap_or_else(|| {
+            self.member_tradition(key).or(self.tradition).map_or_else(
+                || self.origin(),
+                |tradition| SpellOrigin::Innate { tradition },
+            )
+        });
+        Some((
+            SpellBenefit::Innate {
+                origin,
+                listed_rank,
+                cast_rank,
+                uses,
+            },
+            level,
+        ))
+    }
+
+    pub(super) fn member(&self, key: &RecordKey) -> Option<(SpellRule, u8)> {
         let index = self.spells.iter().position(|s| s == key)?;
         let printed = *self.printed_ranks.get(index)?;
         let listed = if printed == 0 {
@@ -810,11 +854,7 @@ impl SourceRule {
             }
             if matches!(
                 role,
-                Limit::Creed
-                    | Limit::BattleFont
-                    | Limit::FontPermission
-                    | Limit::BothFonts
-                    | Limit::Channel
+                Limit::Creed | Limit::BattleFont | Limit::BothFonts | Limit::Channel
             ) {
                 let level = if role == Limit::Creed {
                     match index {
@@ -869,7 +909,6 @@ impl SourceRule {
                     | Limit::DailyRoll { .. }
                     | Limit::OncePerDayEach
                     | Limit::ConvertedFocusCantrip
-                    | Limit::AtWill
                     | Limit::PerDay { .. }
                     | Limit::OncePerHour
                     | Limit::PerWeek { .. }
@@ -879,7 +918,6 @@ impl SourceRule {
                     | Limit::DailyChoice
                     | Limit::PreparedCantripChoice
                     | Limit::PreparedDailyChoice
-                    | Limit::SharedDailyChoice
                     | Limit::InnateChoice
                     | Limit::PermanentSelfChoice { .. }
                     | Limit::PetSpell { .. }
@@ -993,7 +1031,6 @@ impl SourceRule {
                             | Limit::SharedInnateChoice { .. }
                             | Limit::PreparedCantripChoice
                             | Limit::PreparedDailyChoice
-                            | Limit::SharedDailyChoice
                             | Limit::FocusChoice
                             | Limit::AccessibleFocusChoice
                     )
@@ -1037,7 +1074,6 @@ impl SourceRule {
                     Limit::SlotPermission => {
                         (Trigger::DailyPreparations, SpellDuration::UntilPreparation)
                     }
-                    Limit::SharedDailyChoice => (Trigger::Cast, SpellDuration::OneCast),
                     Limit::DailyRoll { .. }
                     | Limit::PreparedDailyChoice
                     | Limit::PreparedCantripChoice => {
@@ -1201,10 +1237,6 @@ impl SourceRule {
     ) -> Result<Vec<Award>, String> {
         let mut result = vec![];
         for target in self.curriculum.iter().flatten().chain(&self.spells) {
-            let (rule, level) = self
-                .member(target)
-                .ok_or_else(|| format!("Invalid spell member on {key}"))?;
-            let benefit = SpellBenefit::Rule { rule };
             let occurrence = if self.indirect_member(target) {
                 // The verified journal or referenced roster owns the spell link.
                 None
@@ -1229,21 +1261,98 @@ impl SourceRule {
                 };
                 link.occurrence.clone()
             };
-            if !permits(target, benefit) {
+            let mut award = if let Some((benefit, level)) = self.curriculum_option(target) {
+                let mut award = spell_award(key, target, benefit, level);
+                award.receipt.role = ReceiptRole::Offer;
+                award.timing = curriculum_timing(level);
+                award.condition = self.award_condition(key, target, Limit::None);
+                award
+            } else if let Some((benefit @ SpellBenefit::Innate { uses, .. }, level)) =
+                self.innate(target)
+            {
+                let mut award = spell_award(key, target, benefit, level);
+                award.timing = innate_timing(uses, level);
+                award.condition = self.award_condition(key, target, Limit::None);
+                if uses == InnateUses::SharedDaily {
+                    award.receipt.role = ReceiptRole::Offer;
+                }
+                award
+            } else if self.kind == Kind::Font {
+                let position = self
+                    .spells
+                    .iter()
+                    .position(|k| k == target)
+                    .ok_or("Missing font spell")?;
+                let (font, choice) = self.font.get(position).ok_or("Missing font choice")?;
+                let level = self.threshold.ok_or("Missing font level")?;
+                let mut award = spell_award(
+                    key,
+                    target,
+                    SpellBenefit::FontPreparation { font: *font },
+                    level,
+                );
+                award.timing = crate::progression::timing::spell(
+                    Trigger::DailyPreparations,
+                    Some(level),
+                    Some(level),
+                );
+                award.receipt.role = ReceiptRole::Conditional;
+                award.condition = Some(ActivationCondition::All(vec![
+                    self.condition(Limit::None)
+                        .ok_or("Missing cleric condition")?,
+                    ActivationCondition::Test(choice.clone()),
+                ]));
+                award
+            } else if let Some(s) = &self.sacrifice {
+                let level = self.threshold.ok_or("Missing substitution level")?;
+                let benefit = SpellBenefit::SacrificePreparation {
+                    action: self
+                        .action
+                        .clone()
+                        .ok_or("Missing action for preparation substitution")?,
+                    minimum_remaining_slot: s.minimum_remaining_slot,
+                    minimum_prepared_rank: s.minimum_prepared_rank,
+                };
+                let mut award = spell_award(key, target, benefit, level);
+                award.timing = crate::progression::timing::spell(Trigger::Cast, Some(level), None);
+                award.condition = self.award_condition(key, target, Limit::None);
+                award
+            } else {
+                let (rule, level) = self
+                    .member(target)
+                    .ok_or_else(|| format!("Invalid spell member on {key}"))?;
+                let mut award = spell_award(key, target, SpellBenefit::Rule { rule }, level);
+                award.timing = named_timing(&rule, level);
+                award.condition = self.award_condition(key, target, rule.limit);
+                if rule.picks().is_some() {
+                    award.receipt.role = ReceiptRole::Offer;
+                }
+                award
+            };
+            if !award
+                .receipt
+                .spell
+                .as_ref()
+                .is_some_and(|b| permits(target, b.clone()))
+            {
                 return Err(format!("Spell target changed on {key} to {target}"));
             }
-            let mut award = spell_award(key, target, benefit, level);
-            award.timing = named_timing(&rule, level);
             award.receipt.occurrence = occurrence;
-            award.condition = self.award_condition(key, target, rule.limit);
-
-            if rule.picks().is_some() {
-                award.receipt.role = ReceiptRole::Offer;
-            }
             result.push(award);
         }
         Ok(result)
     }
+}
+fn innate_timing(uses: InnateUses, level: u8) -> atlas_domain::OutcomeTiming {
+    let trigger = match uses {
+        InnateUses::AtWill { .. } => Trigger::Acquisition,
+        InnateUses::SharedDaily => Trigger::Cast,
+    };
+    let start = (!uses.duration().requires_item()).then_some(level);
+    crate::progression::timing::spell(trigger, start, start)
+}
+fn curriculum_timing(level: u8) -> atlas_domain::OutcomeTiming {
+    crate::progression::timing::spell(Trigger::NewRank, Some(1), Some(level))
 }
 fn named_timing(rule: &SpellRule, level: u8) -> atlas_domain::OutcomeTiming {
     let earliest = (!rule.duration.requires_item()).then_some(level);
@@ -1257,19 +1366,65 @@ pub(in crate::progression) fn valid(
     grant: &Grant,
     step: &atlas_domain::Step,
 ) -> bool {
-    let Some(SpellBenefit::Rule { rule }) = receipt.spell else {
+    let Some(benefit) = &receipt.spell else {
         return false;
+    };
+    let level = step.timing.earliest_level.unwrap_or(1);
+    let expected = match benefit {
+        SpellBenefit::Curriculum {
+            rank,
+            pool: Pool::Curriculum | Pool::CurriculumAndBranch | Pool::CurriculumAndSin,
+            ..
+        } => curriculum_timing(match rank {
+            Rank::Cantrip => 1,
+            Rank::Exact {
+                rank: rank @ 1..=10,
+            } => rank * 2 - 1,
+            _ => return false,
+        }),
+        SpellBenefit::FontPreparation { font } => {
+            let Some(ActivationCondition::All(guards)) = &step.condition else {
+                return false;
+            };
+            let [
+                ActivationCondition::Test(GuardTest::Option {
+                    family: GrantOption::Class,
+                    value: class,
+                    ..
+                }),
+                ActivationCondition::Test(GuardTest::Choice { value, .. }),
+            ] = guards.as_slice()
+            else {
+                return false;
+            };
+            if class != "cleric" || value != font.as_str() {
+                return false;
+            }
+            crate::progression::timing::spell(Trigger::DailyPreparations, Some(1), Some(1))
+        }
+        SpellBenefit::Innate { uses, .. } => innate_timing(*uses, level),
+        SpellBenefit::Rule { rule } => named_timing(rule, level),
+        _ => return false,
     };
     if key == &receipt.target
         || receipt.field != description()
         || grant.key != receipt.field
         || receipt.lane != atlas_domain::ReceiptLane::Fixed
         || receipt.declaration.is_some()
-        || step.timing != named_timing(&rule, step.timing.earliest_level.unwrap_or(1))
+        || step.timing != expected
     {
         return false;
     }
-    if let Some(count) = rule.picks() {
+    if let Some((
+        pool,
+        _,
+        Amount::Choose {
+            maximum: count,
+            distinct,
+            ..
+        },
+    )) = benefit.choice_terms()
+    {
         let Some(choice) = &grant.choice else {
             return false;
         };
@@ -1283,11 +1438,12 @@ pub(in crate::progression) fn valid(
             return false;
         };
         option.picks == count
+            && option.distinct == distinct
             && keys.contains(&receipt.target)
             // A shared curriculum can have fewer members on this one
             // supplier than the allowance over the combined roster.
             && (keys.len() >= usize::from(count)
-                || matches!(rule.pool, Pool::CurriculumAndBranch | Pool::CurriculumAndSin))
+                || matches!(pool, Pool::CurriculumAndBranch | Pool::CurriculumAndSin))
             && step.slot == Some(0)
             && step.option == Some(0)
             && receipt.role == ReceiptRole::Offer
@@ -1295,7 +1451,12 @@ pub(in crate::progression) fn valid(
         grant.choice.is_none()
             && step.slot.is_none()
             && step.option.is_none()
-            && receipt.role == ReceiptRole::Automatic
+            && receipt.role
+                == if matches!(benefit, SpellBenefit::FontPreparation { .. }) {
+                    ReceiptRole::Conditional
+                } else {
+                    ReceiptRole::Automatic
+                }
     }
 }
 
@@ -1304,6 +1465,37 @@ mod tests {
     use super::*;
     fn key(value: &str) -> RecordKey {
         RecordKey::parse(value).unwrap()
+    }
+
+    #[test]
+    fn independent_earlier_sources_are_preserved_for_their_own_effects() {
+        use super::super::SpellDependency;
+        let mut row = review(&key("feats-srd:DBWfPOYZaupwo3rz")).unwrap().clone();
+        let mage = review(&key("feats-srd:YNk0BekymS3bBvCT")).unwrap();
+        row.effects.extend_from_slice(&mage.effects);
+        assert_eq!(
+            row.benefit_dependencies(),
+            [
+                SpellDependency::SameAlternateTradition(key("feats-srd:X9tKWtQrAcmn26Nv")),
+                SpellDependency::AncestryInnate,
+            ]
+        );
+    }
+
+    #[test]
+    fn alternate_tradition_requires_one_earlier_decision() {
+        let adapted = key("feats-srd:X9tKWtQrAcmn26Nv");
+        let adept = key("feats-srd:DBWfPOYZaupwo3rz");
+        let mut rows = BTreeMap::from([
+            (adapted.clone(), review(&adapted).unwrap().clone()),
+            (adept.clone(), review(&adept).unwrap().clone()),
+        ]);
+        rosters::expand(&mut rows).unwrap();
+        let earlier = rows.get_mut(&adapted).unwrap();
+        earlier.adapted_from = Some(adept.clone());
+        assert!(rosters::expand(&mut rows).is_err());
+        rows.remove(&adapted);
+        assert!(rosters::expand(&mut rows).is_err());
     }
 
     #[test]
@@ -1322,7 +1514,7 @@ mod tests {
                 targets.insert(source.key().clone(), target);
             }
         });
-        let mut mismatches = vec![];
+        let mut substitutions = 0;
         for (owner, row) in &pinned().evidence.rows {
             let mut parts = vec![];
             let mut links = Vec::new();
@@ -1344,23 +1536,67 @@ mod tests {
                 }
             }
             let awards = row
-                .awards(owner, &links, |_, _| true)
+                .awards(owner, &links, |target, benefit| {
+                    targets.get(target).is_some_and(|t| t.permits(benefit))
+                })
                 .unwrap_or_else(|err| panic!("{owner}: {err}"));
-            crate::progression::awards::attach_receipts(&mut parts, awards, &[], &[]).unwrap();
-            for part in parts {
-                assert!(part.valid(), "Invalid grant on {owner}: {:?}", part.grant);
-            }
-            for key in row.spells.iter().chain(row.curriculum.iter().flatten()) {
-                let (rule, _) = row.member(key).unwrap();
-                if !targets
-                    .get(key)
-                    .is_some_and(|target| target.permits(SpellBenefit::Rule { rule }))
-                {
-                    mismatches.push((owner, key, rule.change, rule.listed_rank));
+            if owner.to_string() == "feats-srd:mCXoiMLAbGHGsZS3" {
+                let [award] = awards.as_slice() else {
+                    panic!("one substitution")
+                };
+                assert_eq!(award.timing.earliest_level, Some(18));
+                assert_eq!(award.timing.trigger, atlas_domain::OutcomeTrigger::Event);
+                assert_eq!(award.receipt.target, key("spells-srd:bay4AfSu2iIozNNW"));
+                assert_eq!(
+                    award.receipt.spell,
+                    Some(SpellBenefit::SacrificePreparation {
+                        action: key("feats-srd:t3unBu3PX6AO0uIW"),
+                        minimum_remaining_slot: 5,
+                        minimum_prepared_rank: 5,
+                    })
+                );
+                let benefit = award.receipt.spell.as_ref().unwrap();
+                let action = key("feats-srd:t3unBu3PX6AO0uIW");
+                // Check the independently specified boundaries against the
+                // actual published terms, without executing a character action.
+                let SpellBenefit::SacrificePreparation {
+                    action: required,
+                    minimum_remaining_slot,
+                    minimum_prepared_rank,
+                } = benefit
+                else {
+                    panic!()
+                };
+                let result = |used: &RecordKey, slot: u8, prepared: u8| {
+                    (used == required
+                        && slot >= *minimum_remaining_slot
+                        && prepared >= *minimum_prepared_rank)
+                        .then_some(prepared)
+                };
+                assert_eq!(result(owner, 5, 5), None);
+                for (slot, sacrifice, cast) in [
+                    (4, 5, None),
+                    (5, 4, None),
+                    (5, 5, Some(5)),
+                    (5, 8, Some(8)),
+                    (8, 5, Some(5)),
+                ] {
+                    assert_eq!(result(&action, slot, sacrifice), cast);
                 }
             }
+            crate::progression::awards::attach_receipts(&mut parts, awards, &[], &[]).unwrap();
+            for mut part in parts {
+                assert!(part.valid(), "Invalid grant on {owner}: {:?}", part.grant);
+                if let Some(choice) = &mut part.grant.choice {
+                    choice.options[0].distinct ^= true;
+                    assert!(!part.valid(), "lost distinctness on {owner}");
+                }
+            }
+            if row.sacrifice.is_some() {
+                substitutions += 1;
+            }
         }
-        assert!(mismatches.is_empty(), "{mismatches:?}");
+        assert_eq!(substitutions, 1);
     }
 
     #[test]
@@ -1368,17 +1604,25 @@ mod tests {
     fn all_named_benefits_have_valid_members_and_sufficient_choices() {
         for (owner, row) in &pinned().evidence.rows {
             check(pinned(), owner, &row.source_hash).unwrap();
-            if row.kind != Kind::Benefit {
+            if row.kind != Kind::Benefit || row.sacrifice.is_some() {
                 continue;
             }
             for target in &row.spells {
+                if let Some((benefit, level)) = row.innate(target) {
+                    assert!((1..=20).contains(&level), "{owner}");
+                    if let Some(terms) = benefit.choice_terms() {
+                        assert!(row.spells.iter().filter_map(|s| row.innate(s)).any(|(other,l)|
+                            l == level && other.choice_terms() == Some(terms)), "{owner}");
+                    }
+                    continue;
+                }
                 let (terms, level) = row.member(target).unwrap();
                 assert!((1..=20).contains(&level), "{owner}");
                 if let Some(picks) = terms.picks() {
                     let peers = row
                         .spells
                         .iter()
-                        .map(|k| row.member(k).unwrap())
+                        .filter_map(|k| row.member(k))
                         .filter(|(r, _)| {
                             r.selection_rank() == terms.selection_rank()
                                 && (r.limit == terms.limit
@@ -1408,19 +1652,30 @@ mod tests {
     #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
     fn a_shared_daily_use_survives_different_printed_ranks() {
         let row = pinned().source(&key("feats-srd:0UhGmal2reVQVhpQ")).unwrap();
-        let (independent, level) = row.member(&row.spells[0]).unwrap();
-        assert_eq!(level, 17);
-        assert_eq!(independent.limit, Limit::AtWill);
-        assert_eq!(independent.picks(), None);
-        for (target, rank) in row.spells[1..].iter().zip([3, 5, 6]) {
-            let (rule, _) = row.member(target).unwrap();
-            assert_eq!(rule.limit, Limit::SharedDailyChoice);
-            assert_eq!(rule.picks(), Some(1));
-            assert_eq!(rule.selection_rank(), Rank::Unspecified);
-            assert_eq!(rule.cast_rank, Rank::Exact { rank });
+        assert_eq!(row.spells.len(), 4);
+        for (i, rank) in [2, 3, 5, 6].into_iter().enumerate() {
+            let (benefit, level) = row.innate(&row.spells[i]).unwrap();
+            assert_eq!(level, 17);
             assert_eq!(
-                (rule.trigger, rule.duration),
-                (Trigger::Cast, SpellDuration::OneCast)
+                benefit,
+                SpellBenefit::Innate {
+                    origin: SpellOrigin::Innate {
+                        tradition: SpellTradition::Occult
+                    },
+                    listed_rank: Rank::Exact { rank },
+                    cast_rank: Rank::Exact { rank },
+                    uses: if i == 0 {
+                        InnateUses::AtWill {
+                            duration: SpellDuration::Lasting,
+                        }
+                    } else {
+                        InnateUses::SharedDaily
+                    },
+                }
+            );
+            assert_eq!(
+                benefit.choice_terms(),
+                (i != 0).then_some((Pool::Named, Rank::Unspecified, choose(1)))
             );
         }
     }
@@ -1560,7 +1815,10 @@ mod tests {
             );
         }
         assert_ne!(plea[0].occurrences[0], plea[0].occurrences[1]);
-        assert_eq!(plea[0].budget(), plea[7].budget());
+        assert_eq!(
+            (&plea[0].owner, plea[0].pool, plea[0].rank),
+            (&plea[7].owner, plea[7].pool, plea[7].rank)
+        );
         assert_eq!(plea[0].occurrences[1], plea[7].occurrences[0]);
         assert_eq!(plea[8].occurrences[0].heighten_all_to, Some(7));
         let dreams = picks("feats-srd:lH8FwUM9bX9rpVsa");
@@ -1591,27 +1849,28 @@ mod tests {
             for (rank, roster) in row.curriculum.iter().enumerate() {
                 for target in roster {
                     assert!(unique.insert(target), "{owner} repeats an option");
-                    let (terms, level) = row.member(target).unwrap();
+                    let (terms, level) = row.curriculum_option(target).unwrap();
                     assert_eq!(level, ((rank * 2).saturating_sub(1)).max(1) as u8);
-                    let receipt =
-                        spell_award(owner, target, SpellBenefit::Rule { rule: terms }, level)
-                            .receipt;
+                    let receipt = spell_award(owner, target, terms, level).receipt;
                     let pick = pinned().selection(owner, &receipt).unwrap();
                     if let Some(parent) = parent {
                         let combined = parent.curriculum[rank]
                             .iter()
                             .chain(roster)
                             .collect::<std::collections::BTreeSet<_>>();
-                        assert!(combined.len() >= usize::from(terms.picks().unwrap()));
+                        assert!(combined.len() >= if rank == 1 { 2 } else { 1 });
                         if let Some(first) = parent.curriculum[rank].first() {
-                            let (rule, level) = parent.member(first).unwrap();
-                            let root =
-                                spell_award(&pick.owner, first, SpellBenefit::Rule { rule }, level)
-                                    .receipt;
-                            assert!(
-                                pick.budget()
-                                    == pinned().selection(&pick.owner, &root).unwrap().budget()
-                            )
+                            let (benefit, level) = parent.curriculum_option(first).unwrap();
+                            let root = spell_award(&pick.owner, first, benefit, level).receipt;
+                            let base = pinned().selection(&pick.owner, &root).unwrap();
+                            assert_eq!(
+                                (&pick.owner, pick.pool, pick.rank),
+                                (&base.owner, base.pool, base.rank)
+                            );
+                            assert_eq!(
+                                root.spell.unwrap().choice_terms(),
+                                receipt.spell.unwrap().choice_terms()
+                            );
                         }
                     }
                     named += 1;

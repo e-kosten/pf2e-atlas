@@ -28,6 +28,13 @@ impl AtlasRetrievalService {
     ) -> Result<BTreeMap<RecordKey, SpellFacets>, SearchError> {
         Ok(self.index.spell_facets(keys)?)
     }
+    pub fn spell_list_choice(
+        &self,
+        owner: &RecordKey,
+    ) -> Result<atlas_index::OutcomePath, SearchError> {
+        Ok(self.index.spell_list_choice(owner)?)
+    }
+
     pub fn selection_receipts(
         &self,
         owner: &RecordKey,

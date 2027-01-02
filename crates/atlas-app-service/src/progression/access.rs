@@ -1130,7 +1130,7 @@ fn shared_spell_notes(entries: &[ProgressionAccessEntryView]) -> Option<usize> {
     }
     let [first, _, ..] = entries else { return None };
     let source = terms(first)?;
-    let SpellBenefit::Rule { rule } = source.receipt.spell? else {
+    let SpellBenefit::Rule { rule } = source.receipt.spell.as_ref()? else {
         return None;
     };
     let (count, list) = match (rule.change, rule.limit) {
@@ -1148,11 +1148,12 @@ fn shared_spell_notes(entries: &[ProgressionAccessEntryView]) -> Option<usize> {
     let prefix = first.routes[0].notes.get(..count)?;
     for entry in entries {
         let award = terms(entry)?;
-        let SpellBenefit::Rule { rule: mut other } = award.receipt.spell? else {
+        let SpellBenefit::Rule { rule: other } = award.receipt.spell.as_ref()? else {
             return None;
         };
+        let mut other = *other;
         other.listed_rank = rule.listed_rank;
-        if other != rule
+        if other != *rule
             || entry.routes[0].provider != first.routes[0].provider
             || (list && award.condition != source.condition)
             || award.spell_budget != source.spell_budget

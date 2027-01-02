@@ -56,6 +56,30 @@ impl SpellAdvancementPreparation {
                 .or_default()
                 .extend_from_slice(references);
         }
+        if locator.field == description()
+            && locator.owners.is_empty()
+            && let Some(row) = self.evidence.rows.get_mut(record.key())
+            && row.sacrifice.is_some()
+        {
+            let mut actions =
+                references.iter().filter_map(|reference| {
+                    if let ContentReferenceResolution::Resolved(ContentReferenceTarget::Record {
+                        key,
+                    }) = &reference.resolution
+                        && key.pack().as_str() == "feats-srd"
+                    {
+                        Some(key.clone())
+                    } else {
+                        None
+                    }
+                });
+            row.action = actions.next();
+            if actions.next().is_some() {
+                self.evidence
+                    .errors
+                    .push(format!("Ambiguous sacrifice action on {}", record.key()));
+            }
+        }
         let spells = references
             .iter()
             .filter_map(|reference| {
@@ -151,6 +175,14 @@ impl Evidence {
             self.errors.push(format!("Spell source changed for {key}"));
             return;
         }
+        if row.kind == Kind::Font {
+            let Some(options) = branches::font(rules) else {
+                self.errors
+                    .push(format!("Invalid deity font choice on {key}"));
+                return;
+            };
+            row.font = options;
+        }
         if row.role == Some(Limit::TemporaryRepertoire) {
             use atlas_foundry_model::generated::AbilitySystemSourceFrequencyPer::PT1H;
             row.per_hour = access::feat_source(record)
@@ -215,6 +247,15 @@ impl Evidence {
         let mut names = BTreeMap::new();
         for (key, row) in &mut self.rows {
             names.insert(key.clone(), row.name.clone());
+            if let Some(s) = &row.sacrifice
+                && (row.action.is_none()
+                    || row.requirement.as_ref().is_none_or(String::is_empty)
+                    || row.spells.len() != 1
+                    || !(1..=10).contains(&s.minimum_remaining_slot)
+                    || !(1..=10).contains(&s.minimum_prepared_rank))
+            {
+                return Err(format!("Incomplete preparation sacrifice on {key}"));
+            }
             for mention in row.unlinked.drain(..) {
                 if let Some(name) = mention.name {
                     row.written_names.insert(mention.target.clone(), name);
@@ -224,6 +265,7 @@ impl Evidence {
             if row.references.is_some() && row.spells.is_empty()
                 || row.spells.len() < row.positions.len()
                 || row.school() && row.curriculum.len() != 10
+                || row.kind == Kind::Font && row.spells.len() != row.font.len()
             {
                 return Err(format!("Missing spell references on {key}"));
             }
@@ -540,7 +582,7 @@ pub(super) fn reviews() -> Result<BTreeMap<RecordKey, SourceRule>, String> {
         );
     }
     for row in rows.values_mut() {
-        row.benefit_dependency = row.benefit_dependency()?;
+        row.benefit_dependencies = row.benefit_dependencies();
         use SpellTradition::*;
         let (class, tradition, mode) = match row.kind {
             Kind::Muse => ("Bard", Occult, CastingMode::Repertoire),

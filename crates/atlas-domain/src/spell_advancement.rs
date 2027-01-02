@@ -46,6 +46,40 @@ pub struct SpellScheduleEvidence {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SpellAdvancementEffect {
+    /// Automatically use half the class level rounded up.
+    HeightenCantrips,
+    /// Use a known spell at its printed rank or higher until the next preparations.
+    PrepareKnown {
+        store: crate::StudySource,
+    },
+    /// Common list, or both prior access and successful learning.
+    PrepareFromList,
+    /// Successful instruction adds a spell independently of level.
+    LearnInto {
+        store: crate::StudySource,
+    },
+    /// One same-rank swap (including cantrips) on a level with learning.
+    SwapOnLearning {
+        #[cfg_attr(feature = "openapi", schema(required))]
+        protected: Option<crate::ProtectedSpellOrigin>,
+    },
+    RetrainRepertoire {
+        #[cfg_attr(feature = "openapi", schema(required))]
+        protected: Option<crate::ProtectedSpellOrigin>,
+    },
+    LearnHeightenedUnlessSignature,
+    /// One per available repertoire rank, heightenable down to printed rank.
+    SignaturePerRank,
+    ReassignSignatureAtSameRank,
+    Adaptation {
+        effect: crate::AdaptedSpell,
+    },
+    /// Total additional highest-rank cleric slots. Their allowed spells
+    /// belong to the source's named receipts, independently of capacity.
+    FontSlots {
+        count: u8,
+        permission: FontPermission,
+    },
     Rule {
         rule: crate::SpellRule,
     },
@@ -57,7 +91,21 @@ pub enum SpellAdvancementEffect {
     },
     /// At each new spell rank granted by the same archetype.
     RankAdditions {
-        rule: crate::SpellRule,
+        study: crate::RankStudy,
+        count: u8,
+        pool: crate::SpellPool,
+    },
+    SpellbookAdditions {
+        store: crate::StudySource,
+        study: crate::BookStudy,
+        count: u8,
+        pool: crate::SpellPool,
+    },
+    RepertoireAdditions {
+        study: crate::RepertoireStudy,
+        count: u8,
+        pool: crate::SpellPool,
+        filter: crate::SpellListFilter,
     },
     SpellSlot {
         rank: u8,
@@ -71,4 +119,52 @@ pub enum SpellAdvancementEffect {
         ordinal: u8,
     },
     UnresolvedSchedule,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FontPermission {
+    /// Choose once if the deity permits both. Divine intervention can change the decision.
+    DeityChoice,
+    BattleAura,
+}
+
+impl SpellAdvancementEffect {
+    /// A lasting permission and the result of exercising it are distinct.
+    pub fn duration(&self) -> crate::SpellDuration {
+        use crate::{AdaptedSpell as Adapt, SpellDuration::*};
+        use SpellAdvancementEffect::*;
+        match self {
+            Rule { rule } => rule.duration,
+            PrepareKnown { .. }
+            | PrepareFromList
+            | Adaptation {
+                effect: Adapt::PrepareAsClass,
+            } => UntilPreparation,
+            Adaptation {
+                effect:
+                    Adapt::ChooseOtherCantrip
+                    | Adapt::ChooseCantripOrFirstFromPrior
+                    | Adapt::ReplaceSameRank
+                    | Adapt::ForbidHeighteningAndSignatureAtFirstRank,
+            }
+            | HeightenCantrips
+            | LearnInto { .. }
+            | SwapOnLearning { .. }
+            | RetrainRepertoire { .. }
+            | LearnHeightenedUnlessSignature
+            | SignaturePerRank
+            | ReassignSignatureAtSameRank
+            | FontSlots { .. }
+            | PrepareCantrips { .. }
+            | RankAdditions { .. }
+            | SpellbookAdditions { .. }
+            | RepertoireAdditions { .. }
+            | SpellSlot { .. }
+            | SlotCapacity { .. }
+            | SignatureSpell { .. } => Lasting,
+            UnresolvedSchedule => Unknown,
+        }
+    }
 }

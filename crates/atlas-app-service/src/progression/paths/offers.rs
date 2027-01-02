@@ -11,7 +11,12 @@ fn offer_input<'a>(
     if decision.mode == Terms::Literal
         && decision.choice.is_none()
         && let Some(atlas_record::progression::SpellDependency::PriorSelection { flag, .. }) =
-            reader.catalog.spell_dependency(owner)
+            reader.catalog.spell_dependencies(owner).find(|d| {
+                matches!(
+                    d,
+                    atlas_record::progression::SpellDependency::PriorSelection { .. }
+                )
+            })
     {
         return Some(flag);
     }
@@ -54,20 +59,10 @@ impl Inputs {
         bound: Option<&ChoiceScope>,
     ) -> AppServiceResult<Option<Self>> {
         let mut result = Self::default();
-        if let Some(spell) = &offer.spell {
-            result.answers =
-                inputs::learning::spell_answers(reader, &offer.provider, &reader.answers)?;
-            if !result.answers.is_empty()
-                && !inputs::learning::permits_spell(
-                    reader,
-                    &offer.provider,
-                    &result.answers,
-                    &spell.advancement,
-                )
-            {
-                return Ok(None);
-            }
-        }
+        let Some(answers) = inputs::learning::spell_answers(reader, offer, &reader.answers)? else {
+            return Ok(None);
+        };
+        result.answers = answers;
         if matches!(offer.source, PoolSource::Archetype)
             && let Some((origin, answers)) = forward::start(reader, &offer.provider)?
         {
@@ -93,9 +88,11 @@ impl Inputs {
     pub(in crate::progression) fn spell_scope(
         &self,
         reader: &ChoiceProjection<'_>,
-        owner: &RecordKey,
+        offer: &PoolOffer,
     ) -> AppServiceResult<Option<String>> {
-        let answers = inputs::learning::spell_answers(reader, owner, &self.answers)?;
+        let owner = &offer.provider;
+        let answers =
+            inputs::learning::spell_answers(reader, offer, &self.answers)?.ok_or_else(invalid)?;
         if answers.is_empty() {
             return Ok(None);
         }
@@ -120,15 +117,10 @@ impl Inputs {
             return Ok(None);
         }
         let owner = &offer.provider;
-        if let Some(spell) = &offer.spell {
+        if offer.spell.is_some() {
             if self.decision.is_some()
-                || inputs::learning::spell_answers(reader, owner, &self.answers)? != self.answers
-                || !inputs::learning::permits_spell(
-                    reader,
-                    &offer.provider,
-                    &self.answers,
-                    &spell.advancement,
-                )
+                || inputs::learning::spell_answers(reader, offer, &self.answers)?.as_ref()
+                    != Some(&self.answers)
             {
                 return Err(invalid());
             }

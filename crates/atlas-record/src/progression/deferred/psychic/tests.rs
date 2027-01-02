@@ -540,7 +540,7 @@ fn pinned_class_awards_follow_conscious_mind_only() {
                     OutcomeTrigger::Level
                 }
             );
-            match receipt.spell.unwrap() {
+            match receipt.spell.clone().unwrap() {
                 SpellBenefit::PsiCantrip { role } => roles.push((role, level)),
                 SpellBenefit::Repertoire { rank } => ranks.push((rank, level)),
                 other => panic!("Unexpected benefit {other:?}"),
@@ -566,6 +566,7 @@ fn pinned_class_awards_follow_conscious_mind_only() {
             .unwrap()
             .receipt
             .spell
+            .clone()
             .unwrap()
     };
     for (spell, role) in [

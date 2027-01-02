@@ -329,6 +329,12 @@ pub struct DeclarationProof {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReceiptEvidence {
+    /// Recovered from the owning grant at read time, never serialized per member.
+    #[serde(skip)]
+    pub spell_option: Option<(usize, usize, u8, bool)>,
+    /// A separate grant alongside a named choice for the same operation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alongside_choice: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spell_selection: Option<atlas_domain::SpellSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

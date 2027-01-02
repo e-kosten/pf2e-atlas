@@ -99,6 +99,31 @@ impl SpellTarget {
                 && rule.listed_rank == (atlas_domain::SpellRank::Exact { rank:self.rank }));
         }
         match benefit {
+            SpellBenefit::FontPreparation { font } => {
+                !self.focus && !self.cantrip && self.rank == 1 && self.slug == font.as_str()
+            }
+            SpellBenefit::Innate {
+                listed_rank: atlas_domain::SpellRank::Cantrip,
+                cast_rank: atlas_domain::SpellRank::Arcana { base, .. },
+                ..
+            } => self.cantrip && !self.focus && base == self.rank,
+            SpellBenefit::Innate {
+                listed_rank: rank, ..
+            }
+            | SpellBenefit::Curriculum { rank, .. } => {
+                !self.focus
+                    && match rank {
+                        atlas_domain::SpellRank::Cantrip => self.cantrip,
+                        atlas_domain::SpellRank::Exact { rank } => {
+                            !self.cantrip && self.rank == rank
+                        }
+                        _ => false,
+                    }
+            }
+            SpellBenefit::SacrificePreparation {
+                minimum_prepared_rank,
+                ..
+            } => !self.focus && !self.cantrip && self.rank <= minimum_prepared_rank,
             SpellBenefit::Rule { rule } => match rule.change {
                 atlas_domain::SpellChange::List
                     if rule.limit == atlas_domain::SpellLimit::FocusAccess =>
@@ -183,14 +208,6 @@ impl SpellTarget {
                         }
                 }
                 atlas_domain::SpellChange::Innate
-                    if matches!(rule.cast_rank, atlas_domain::SpellRank::Arcana { .. }) =>
-                {
-                    self.cantrip
-                        && !self.focus
-                        && rule.listed_rank == atlas_domain::SpellRank::Cantrip
-                        && matches!(rule.cast_rank,atlas_domain::SpellRank::Arcana{base,..} if base==self.rank)
-                }
-                atlas_domain::SpellChange::Innate
                 | atlas_domain::SpellChange::Casting
                 | atlas_domain::SpellChange::Preparation
                 | atlas_domain::SpellChange::Substitution
@@ -273,7 +290,7 @@ pub(in crate::progression) fn spell_award(
             occurrence: None,
             lane: ReceiptLane::Fixed,
             role: ReceiptRole::Automatic,
-            spell: Some(benefit),
+            spell: Some(benefit.clone()),
             contributor: None,
             declaration: None,
             substitution: None,
@@ -337,7 +354,7 @@ pub(super) fn written(
         else {
             return;
         };
-        if !admitted(target, benefit) {
+        if !admitted(target, benefit.clone()) {
             return;
         }
         let mut award = spell_award(record.key(), target, benefit, review.level);
@@ -369,7 +386,7 @@ pub(super) fn written(
             }
             existing.receipt.role = ReceiptRole::Automatic;
             existing.receipt.lane = ReceiptLane::Fixed;
-            existing.receipt.spell = Some(benefit);
+            existing.receipt.spell = award.receipt.spell;
             existing.condition = award.condition;
             existing.receipt.occurrence = award.receipt.occurrence;
             existing.proof.supporting.push(award.receipt.field);
@@ -424,7 +441,10 @@ impl DeityLists {
                 continue;
             };
             let benefit = SpellBenefit::ClericList { rank: *rank };
-            if !spells.get(&key).is_some_and(|spell| spell.permits(benefit)) {
+            if !spells
+                .get(&key)
+                .is_some_and(|spell| spell.permits(benefit.clone()))
+            {
                 continue;
             }
             let mut entry = spell_award(owner, &key, benefit, 1);
@@ -473,8 +493,8 @@ impl SpellProof {
     pub(super) fn valid(&self, r: &Receipt, grant: &Grant, step: &Step) -> bool {
         if self.target != r.target
             || self.prior_slug.is_some()
-            || self.psychic
-                != r.spell.filter(|s| {
+            || self.psychic.as_ref()
+                != r.spell.as_ref().filter(|s| {
                     matches!(
                         s,
                         SpellBenefit::PsiCantrip { .. } | SpellBenefit::Repertoire { .. }
@@ -486,7 +506,35 @@ impl SpellProof {
         {
             return false;
         }
-        if matches!(r.spell, Some(SpellBenefit::Rule { .. })) {
+        if let Some(SpellBenefit::SacrificePreparation {
+            action,
+            minimum_remaining_slot,
+            minimum_prepared_rank,
+        }) = &r.spell
+        {
+            return action != &self.owner
+                && action.pack().as_str() == "feats-srd"
+                && (1..=10).contains(minimum_remaining_slot)
+                && (1..=10).contains(minimum_prepared_rank)
+                && step.timing.trigger == OutcomeTrigger::Event
+                && step.condition.is_some()
+                && grant.choice.is_none()
+                && step.slot.is_none()
+                && step.option.is_none()
+                && r.field == access::description()
+                && r.field == grant.key
+                && r.role == ReceiptRole::Automatic
+                && r.lane == ReceiptLane::Fixed;
+        }
+        if matches!(
+            r.spell,
+            Some(
+                SpellBenefit::Rule { .. }
+                    | SpellBenefit::Innate { .. }
+                    | SpellBenefit::Curriculum { .. }
+                    | SpellBenefit::FontPreparation { .. }
+            )
+        ) {
             return crate::progression::spell_advancement::sources::valid(
                 &self.owner,
                 r,
@@ -518,7 +566,7 @@ impl SpellProof {
                 && step.timing.earliest_level.is_none()
                 && unpicked;
         }
-        if let Some(benefit) = self.psychic {
+        if let Some(benefit) = &self.psychic {
             let level = match benefit {
                 SpellBenefit::PsiCantrip {
                     role: PsiCantripRole::Standard | PsiCantripRole::Surface,

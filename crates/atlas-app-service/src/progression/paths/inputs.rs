@@ -281,10 +281,12 @@ pub(super) fn restrict(
     answers: &Answers,
     result: &mut Resolution,
 ) {
-    let prior = matches!(
-        reader.catalog.spell_dependency(owner),
-        Some(atlas_record::progression::SpellDependency::PriorSelection { .. })
-    );
+    let prior = reader.catalog.spell_dependencies(owner).any(|d| {
+        matches!(
+            d,
+            atlas_record::progression::SpellDependency::PriorSelection { .. }
+        )
+    });
     for route in reader
         .catalog
         .routes

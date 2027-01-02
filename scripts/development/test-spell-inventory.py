@@ -137,6 +137,29 @@ class SpellInventory(unittest.TestCase):
         catalog[FEAT]["description"] = "changed"
         self.assertIn([FEAT, audit.DESCRIPTION, "changed_reviewed_wording"], self.snapshot(catalog)["issues"])
 
+    def test_domain_requires_a_positive_matching_domain(self):
+        event = dict(proposed="domain", target=SPELL, listed=1, level=1,
+                     conditions="fire", limit="domain_spell")
+        rule = dict(listed_rank=dict(kind="exact", rank=1), limit=dict(kind="domain_spell"),
+                    change=dict(kind="focus"), amount=dict(kind="choose", minimum=1, maximum=1, distinct=True))
+        guard = dict(kind="test", value=dict(kind="capability", test=dict(
+            restriction=dict(text="fire · Choose a Player Core domain or another you have access to."))))
+        receipt = dict(target=SPELL, field=audit.DESCRIPTION, role="offer", condition=guard,
+                       timing=dict(earliest_level=1), benefit=dict(kind="rule", rule=rule))
+        self.assertTrue(audit.compatible(event, receipt))
+        self.assertFalse(audit.compatible(event, dict(receipt, condition=dict(kind="not", value=guard))))
+        self.assertFalse(audit.compatible(dict(event, conditions="ire"), receipt))
+
+    def test_hex_is_an_automatic_focus_grant(self):
+        event = dict(proposed="named_hex", target=SPELL, listed=0, level=1, limit=dict(kind="hex"))
+        rule = dict(listed_rank=dict(kind="cantrip"), limit=dict(kind="hex"),
+                    change=dict(kind="focus"), amount=dict(kind="add", count=1))
+        receipt = dict(target=SPELL, field=audit.DESCRIPTION, role="automatic",
+                       timing=dict(earliest_level=1), benefit=dict(kind="rule", rule=rule))
+        self.assertTrue(audit.compatible(event, receipt))
+        rule["change"] = dict(kind="swap")
+        self.assertFalse(audit.compatible(event, receipt))
+
     def test_named_spells_check_member_timing_and_the_full_limit(self):
         limit = dict(kind="daily_choice")
         source = dict(kind="benefit", roles=[limit], picks=2, threshold=4, printed_ranks=[3],
@@ -224,25 +247,25 @@ class SpellInventory(unittest.TestCase):
             issues = []
             audit.check_effects(owner, "", declaration, rows, audit.Counter(), issues)
             return issues
-        same = dict(kind="same_alternate_tradition")
         rows = []
+        def adaptation(name):
+            return dict(kind="adaptation", effect=dict(kind=name))
         for tradition in ("arcane", "divine", "occult", "primal"):
-            rule = dict(change=dict(kind="learn_permission"), trigger=dict(kind="acquisition"),
-                        limit=same, amount=dict(kind="choose", minimum=1, maximum=1, distinct=True),
-                        learned_rank=dict(kind="cantrip_or_first"))
-            restriction = dict(text=f"If this selection uses the {tradition} tradition.")
-            rows.append(dict(grant=dict(effect=dict(rule=rule), tradition=tradition, level=None),
+            effect = adaptation("choose_cantrip_or_first_from_prior")
+            prior = dict(kind="prior_selection", providers=["feats-srd:X9tKWtQrAcmn26Nv"],
+                         flag="alternate-tradition", value=tradition)
+            rows.append(dict(grant=dict(effect=effect, tradition=tradition, level=None),
                              timing=dict(trigger="acquisition", earliest_level=5),
-                             condition=dict(value=dict(test=dict(restriction=restriction)))))
-        for change, mode in (("preparation", "prepared"), ("swap", "repertoire"), ("restriction", None)):
-            limit = dict(kind="no_heightening_or_signature") if not mode else same
-            rule = dict(change=dict(kind=change), limit=limit)
-            rows.append(dict(grant=dict(effect=dict(rule=rule), mode=mode)))
+                             address=[0, len(rows), 0], condition=dict(kind="test", value=prior)))
+        for op, mode in (("prepare_as_class", "prepared"), ("replace_same_rank", "repertoire"),
+                         ("forbid_heightening_and_signature_at_first_rank", None)):
+            rows.append(dict(grant=dict(effect=adaptation(op), mode=mode), address=[0, len(rows), 0]))
         self.assertFalse(check())
         for obj, field, wrong in ((declaration, "adapted_from", FEAT),
                                   (rows[0], "condition", rows[1]["condition"]),
+                                  (rows[2], "address", [1, 2, 0]),
                                   (rows[1]["timing"], "earliest_level", 1),
-                                  (rows[2]["grant"]["effect"]["rule"]["amount"], "maximum", 2)):
+                                  (rows[5]["grant"], "mode", "prepared")):
             original, obj[field] = obj[field], wrong
             self.assertEqual(check(), [[owner, "wrong_adapted_spell_choice"]])
             obj[field] = original

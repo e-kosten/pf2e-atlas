@@ -240,16 +240,13 @@ it("uses one prerequisite section for current members even at different printed 
 
 function award(
   target: string,
-  limit:
-    | "initial_school"
-    | "advanced_school"
-    | "new_curriculum_rank" = "new_curriculum_rank",
+  limit: "initial_school" | "advanced_school" | "curriculum" = "curriculum",
   rank = 3,
 ) {
-  const selection = limit === "new_curriculum_rank";
+  const selection = limit === "curriculum";
   const level = selection ? 5 : limit === "initial_school" ? 1 : 8;
   const rule: SpellRule = {
-    limit: { kind: limit },
+    limit: { kind: selection ? "none" : limit },
     pool: { kind: selection ? "curriculum" : "named" },
     origin: { kind: "class", tradition: "arcane" },
     change: { kind: selection ? "book" : "focus" },
@@ -281,8 +278,16 @@ function award(
         lane: "fixed",
         field: "school",
         target,
-        spell: { kind: "rule", rule },
+        spell: selection
+          ? {
+              kind: "curriculum",
+              tradition: "arcane",
+              pool: rule.pool,
+              rank: rule.listed_rank,
+            }
+          : { kind: "rule", rule },
       },
+      spell_picker_heading: selection ? "Curriculum" : "School spells",
       spell_class: "Wizard",
       timing: { trigger: "acquisition", earliest_level: level },
       ...(selection
@@ -293,7 +298,6 @@ function award(
               owner: "school",
               field: "school",
               pool: rule.pool,
-              amount: rule.amount,
               rank: rule.listed_rank,
             },
           }
@@ -347,6 +351,7 @@ it("distinguishes incoming curriculum choices, repertoire grants and cleric list
   const deity = award("Deity");
   wave.choice.route.label = "Psychic repertoire · Rank 3";
   wave.choice.route.award = {
+    spell_picker_heading: "Repertoire grants",
     spell_class: "Psychic",
     timing: { trigger: "level", earliest_level: 5 },
     receipt: {
@@ -362,6 +367,7 @@ it("distinguishes incoming curriculum choices, repertoire grants and cleric list
   deity.choice.route.mechanism = { kind: "declared_grant" };
   delete deity.choice.route.route_level;
   deity.choice.route.award = {
+    spell_picker_heading: "Cleric spell list",
     timing: { trigger: "acquisition", earliest_level: null },
     receipt: {
       role: "offer",

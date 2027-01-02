@@ -4,8 +4,8 @@
 use super::*;
 use crate::progression::steps;
 use atlas_domain::{
-    Advancement, SpellAdvancementEffect as Benefit, SpellChange as Change, SpellLimit, SpellPool,
-    SpellRank, SpellTrigger,
+    Advancement, SpellAdvancementEffect as Benefit, SpellChange as Change, SpellListFilter,
+    SpellPool, SpellRank, SpellTrigger,
 };
 use std::collections::BTreeMap;
 
@@ -27,36 +27,19 @@ impl Terms {
         let Advancement::Spell(s) = &spell.advancement else {
             return Err(invalid());
         };
-        let mut printed = false;
-        let mut mixed = false;
-        let (rank, rule, count, common) = match s.effect {
-            Benefit::Rule { rule } => {
-                let rank = match rule.learned_rank {
-                    SpellRank::Cantrip => 0,
-                    SpellRank::CantripOrFirst => {
-                        mixed = true;
-                        printed = true;
-                        1
-                    }
-                    SpellRank::Exact { rank } => rank,
-                    SpellRank::Through { maximum } => {
-                        // Only a recurring book schedule has parallel offers
-                        // for earlier printed ranks. A one-time innate or tier
-                        // pick must keep its entire eligible range.
-                        printed = rule.adds_each_level();
-                        maximum
-                    }
-                    _ => return Err(invalid()),
-                };
-                (
-                    rank,
-                    rule,
-                    rule.picks().ok_or_else(invalid)?,
-                    rule.pool == SpellPool::Common,
-                )
-            }
-            _ => return Err(invalid()),
+        let Some(rule) = s.effect.pick() else {
+            return Err(invalid());
         };
+        let (rank, printed) = rule.graph_rank().ok_or_else(invalid)?;
+        let mixed = rule.learned_rank == SpellRank::CantripOrFirst;
+        if printed
+            && (!spell.rank_members.contains_key(&rank)
+                || (mixed && !spell.rank_members.contains_key(&0)))
+        {
+            return Err(invalid());
+        }
+        let count = rule.count;
+        let common = rule.pool == SpellPool::Common;
         Ok(Self {
             rank,
             change: rule.change,
@@ -75,14 +58,12 @@ impl Terms {
         self.rank = rank;
         Some(self)
     }
-    fn includes(self, printed: &BTreeMap<RecordKey, SpellPathRank>, key: &RecordKey) -> bool {
-        !self.printed
-            || printed.get(key)
-                == Some(&if self.rank == 0 {
-                    SpellPathRank::Cantrip
-                } else {
-                    SpellPathRank::Ranked { rank: self.rank }
-                })
+    fn members(self, offer: &PoolOffer) -> &BTreeSet<RecordKey> {
+        offer
+            .spell
+            .as_ref()
+            .and_then(|s| s.rank_members.get(&self.rank))
+            .map_or(&offer.members, |members| members.as_ref())
     }
 }
 
@@ -112,11 +93,8 @@ impl Occasion<'_> {
         // additions share the same candidates, but have separate quantities.
         // Keep both as explicit occurrences in the inspector.
         if spell.schedule_track.is_some()
-            && let Benefit::Rule { mut rule } = source.effect
+            && let Some(rule) = source.effect.pick()
         {
-            rule.amount = atlas_domain::SpellAmount::Permission;
-            rule.learned_rank = SpellRank::Unspecified;
-            rule.trigger = SpellTrigger::Acquisition;
             return steps::key((
                 &self.offer.provider,
                 self.key,
@@ -126,7 +104,7 @@ impl Occasion<'_> {
                 &source.archetype,
                 source.mode,
                 &source.journal,
-                rule,
+                (rule.change, rule.recipient, rule.pool, rule.filter),
                 &spell.condition,
                 &spell.trigger,
                 &self.offer.members,
@@ -147,7 +125,7 @@ impl Occasion<'_> {
             format!("Choose {n} {common}{cantrip}.")
         } else if let Some(trigger) = &spell.trigger
             && let Benefit::SpellSlot { rank: slot, .. } = trigger.effect
-            && matches!(spell.source.effect, Benefit::Rule { rule } if matches!(rule.learned_rank,SpellRank::Through{..}))
+            && matches!(spell.source.effect.pick(),Some(rule) if matches!(rule.learned_rank,SpellRank::Through{..}))
         {
             format!(
                 "When you gain the rank-{slot} slot, add {n} {common}{noun} of rank {rank} or lower."
@@ -222,23 +200,16 @@ impl<'a> Ranks<'a> {
 }
 
 impl Visit<'_> {
-    pub(super) fn bind_rank(
-        &mut self,
-        reader: &ChoiceProjection<'_>,
-        rank: u8,
-    ) -> AppServiceResult<()> {
+    pub(super) fn bind_rank(&mut self, rank: u8) -> AppServiceResult<()> {
         if !matches!(self.key, PoolKey::Spells(_)) {
             return Err(invalid());
         }
-        let terms = Terms::read(self.active.ok_or_else(invalid)?)?
-            .slice(rank)
-            .ok_or_else(invalid)?;
+        let offer = self.active.ok_or_else(invalid)?;
+        let terms = Terms::read(offer)?.slice(rank).ok_or_else(invalid)?;
         if terms.printed {
-            let ranks = spell_paths::printed_ranks(reader, self.domain())?;
             self.qualified = Some(
                 self.domain()
-                    .iter()
-                    .filter(|key| terms.includes(&ranks, key))
+                    .intersection(terms.members(offer))
                     .cloned()
                     .collect(),
             );
@@ -312,12 +283,6 @@ fn project(
     }
     occasions.sort_by_key(|o| (o.terms.rank, o.terms.level));
     let providers = record_summaries(reader, occasions.iter().map(|o| &o.offer.provider))?;
-    let keys = occasions
-        .iter()
-        .filter(|o| o.terms.printed)
-        .flat_map(|o| o.offer.members.iter().cloned())
-        .collect();
-    let printed = spell_paths::printed_ranks(reader, &keys)?;
     let mut scopes = vec![];
     let mut groups: Vec<Vec<Occasion<'_>>> = vec![];
     let mut index = BTreeMap::new();
@@ -325,7 +290,7 @@ fn project(
         if o.route
             .member
             .as_ref()
-            .is_some_and(|m| !o.terms.includes(&printed, m))
+            .is_some_and(|m| !o.terms.members(o.offer).contains(m))
         {
             continue;
         }
@@ -344,7 +309,7 @@ fn project(
             g[0].filtered
                 .unwrap_or(&g[0].offer.members)
                 .iter()
-                .filter(|k| g[0].terms.includes(&printed, k))
+                .filter(|k| g[0].terms.members(g[0].offer).contains(*k))
                 .cloned()
         })
         .collect();
@@ -381,12 +346,7 @@ fn project(
             mut link,
             filtered,
         } = group.remove(0);
-        let domain: BTreeSet<_> = offer
-            .members
-            .iter()
-            .filter(|k| terms.includes(&printed, k))
-            .cloned()
-            .collect();
+        let domain = terms.members(offer);
         let eligible = &paths[scopes
             .iter()
             .position(|c| *c == terms.scope)
@@ -398,7 +358,7 @@ fn project(
         {
             continue;
         }
-        let onward = filtered.unwrap_or(&domain).intersection(eligible).count();
+        let onward = filtered.unwrap_or(domain).intersection(eligible).count();
         route.graph_rank = Some(terms.rank);
         link.visit_scope = route.scope(key)?;
         link.witness = encode("collection:", &(key, &route))?;
@@ -407,7 +367,7 @@ fn project(
         }
         let member = route.member.take();
         let step = link.step.as_mut().ok_or_else(invalid)?;
-        steps::bind_collection(step, offer, &domain, levels::maximum(offer))?;
+        steps::bind_collection(step, offer, domain, levels::maximum(offer))?;
         let spell = step.spell.as_mut().ok_or_else(invalid)?;
         spell.offer_scope = route.scope(key)?;
         spell.structural_count = domain.len();
@@ -449,13 +409,13 @@ fn project(
             format!("Choose {} {common}{tradition} {noun}", terms.count)
         } else if !terms.printed
             && rank > 1
-            && matches!(spell.source.effect, Benefit::Rule { rule } if matches!(rule.learned_rank, SpellRank::Through { .. }))
+            && matches!(spell.source.effect.pick(),Some(rule) if matches!(rule.learned_rank, SpellRank::Through { .. }))
         {
             format!("Ranks 1–{rank} {tradition} spells")
         } else {
             format!("Rank {rank} {tradition} spells")
         };
-        let label = if matches!(spell.source.effect, Benefit::Rule { rule } if rule.limit == SpellLimit::FeyGift)
+        let label = if matches!(spell.source.effect.pick(),Some(rule) if rule.filter == SpellListFilter::FeyGift)
         {
             format!("{label} · Fey")
         } else {
@@ -511,16 +471,16 @@ fn project(
         if rank == 0
             && terms.change != Change::Innate
             && spell.schedule_track.is_none()
-            && let Benefit::Rule { rule } = spell.source.effect
+            && let Some(rule) = spell.source.effect.pick()
         {
-            let restriction = match rule.limit {
-                SpellLimit::SpellAttack => {
+            let restriction = match rule.filter {
+                SpellListFilter::SpellAttack => {
                     Some("The cantrip must require a spell attack roll.".to_owned())
                 }
-                SpellLimit::IllusionOrMental => {
+                SpellListFilter::IllusionOrMental => {
                     Some("Only illusion or mental cantrips qualify.".to_owned())
                 }
-                SpellLimit::MinimumSpellAttacks { count } => Some(format!(
+                SpellListFilter::MinimumSpellAttacks { count } => Some(format!(
                     "At least {count} of your choices must require a spell attack roll."
                 )),
                 _ => None,
@@ -540,11 +500,11 @@ fn project(
         };
         if terms.change == Change::Repertoire
             && rank > 1
-            && matches!(spell.source.effect,Benefit::Rule{rule} if rule.trigger==SpellTrigger::OrdinarySlot)
+            && matches!(spell.source.effect.pick(),Some(rule) if rule.trigger==SpellTrigger::OrdinarySlot)
         {
             details.push("You can learn lower-rank spells heightened to this rank.".into());
         }
-        if matches!(spell.source.effect, Benefit::Rule { rule } if rule.limit == SpellLimit::Cold) {
+        if matches!(spell.source.effect.pick(),Some(rule) if rule.filter == SpellListFilter::Cold) {
             details.push("Only cold spells qualify. You may learn a lower-rank spell heightened to this rank.".into());
         }
         if let Some(access) = &spell.access_qualification {
@@ -578,7 +538,7 @@ fn project(
         });
 
         let mut provider = graph::record_node(reader, summary);
-        provider.visit_scope = route.inputs.spell_scope(reader, &offer.provider)?;
+        provider.visit_scope = route.inputs.spell_scope(reader, offer)?;
         rows.push(ProgressionChoiceSourceView {
             provider,
             choice: link,

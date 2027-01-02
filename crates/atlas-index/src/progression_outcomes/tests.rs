@@ -143,7 +143,9 @@ fn mixed_options_and_schedules_share_their_stored_decision() {
         let rank = background[0].grant.rank(step, skill).unwrap();
         assert!(rank.activation.is_none());
         assert!(receipt.declaration.is_some());
-        let award = background[0].award(index, 1).unwrap();
+        let award = background[0]
+            .award(atlas_domain::EffectAddress(0, index, 1))
+            .unwrap();
         assert_eq!(&award.receipt, receipt.as_ref());
         assert_eq!(award.condition, step.condition);
         assert_eq!(award.timing, step.timing);
@@ -165,7 +167,7 @@ fn mixed_options_and_schedules_share_their_stored_decision() {
     assert!(
         matches!(&bard[0].grant.steps[0].effects[0], atlas_domain::Effect::Advancement(effect)
         if matches!(effect.as_ref(), atlas_domain::Advancement::Spell(spell)
-            if matches!(spell.effect, atlas_domain::SpellAdvancementEffect::RankAdditions { rule } if rule.change == atlas_domain::SpellChange::Repertoire)))
+            if matches!(spell.effect, atlas_domain::SpellAdvancementEffect::RankAdditions { study:atlas_domain::RankStudy::Repertoire{..},.. })))
     );
     assert_eq!(
         bard[0]
@@ -411,10 +413,11 @@ fn contributed_decisions_are_atomic_in_every_direction() {
 #[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
 fn archetype_spell_benefit_facet_uses_the_declared_destination() {
     let reader = open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
-    for (provider, operation) in [
-        ("feats-srd:oQ6EZRFXbHWCx08C", "spellbook_cantrips"),
-        ("feats-srd:dIH771mt4PcVTyAs", "repertoire_cantrips"),
-        ("feats-srd:Pat4H0VbmApblZxc", "innate_cantrip"),
+    for (provider, operation, expected) in [
+        ("feats-srd:oQ6EZRFXbHWCx08C", "spellbook_cantrips", 1),
+        ("feats-srd:dIH771mt4PcVTyAs", "repertoire_cantrips", 1),
+        ("feats-srd:Pat4H0VbmApblZxc", "innate_cantrip", 1),
+        ("feats-srd:R8yrfP6GDYT7gb0z", "spellbook_cantrips", 4),
     ] {
         let count: usize = reader
             .native()
@@ -427,7 +430,7 @@ fn archetype_spell_benefit_facet_uses_the_declared_destination() {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(count, 1, "{provider}: {operation}");
+        assert_eq!(count, expected, "{provider}: {operation}");
     }
     let mut roles = reader
         .native()
@@ -454,4 +457,66 @@ fn archetype_spell_benefit_facet_uses_the_declared_destination() {
             .unwrap();
         assert_eq!(actual, expected, "{provider}");
     }
+    let mut limited = reader
+        .native()
+        .unwrap()
+        .prepare(
+            "SELECT DISTINCT o.spell_benefit, o.duration, o.timing FROM progression_outcomes o
+         JOIN records r ON r.record_id=o.owner_record_id
+         WHERE r.key=?1 AND o.spell_benefit IN ('learn_permission','preparation')
+         ORDER BY o.spell_benefit",
+        )
+        .unwrap();
+    for provider in ["feats-srd:DBWfPOYZaupwo3rz", "feats-srd:X9tKWtQrAcmn26Nv"] {
+        let terms = limited
+            .query_map([provider], |r| {
+                Ok([r.get::<_, String>(0)?, r.get(1)?, r.get(2)?])
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(
+            terms,
+            [
+                ["learn_permission", "permanent", "acquisition"],
+                ["preparation", "temporary", "daily_preparations"]
+            ],
+            "{provider}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
+fn improved_swift_banishment_has_only_a_one_cast_substitution() {
+    let reader = open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
+    let outcomes = reader
+        .native()
+        .unwrap()
+        .prepare(
+            "SELECT o.target_subject,o.spell_benefit,o.timing,o.duration
+         FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
+         WHERE r.key='feats-srd:mCXoiMLAbGHGsZS3' AND o.spell_benefit IS NOT NULL",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok([
+                row.get::<_, String>(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+            ])
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(
+        outcomes,
+        [[
+            "spells-srd:bay4AfSu2iIozNNW",
+            "substitution",
+            "event",
+            "temporary"
+        ]]
+    );
 }

@@ -143,24 +143,12 @@ cast_rank = 5
 
 ["feats-srd:X9tKWtQrAcmn26Nv"] # Adapted Cantrip
 source_hash = "6253fc9556bca0e9b45e934f2af94bde9640685b27d9b16f72db31f9bfa163b8"
-kind = "benefit"
-effects = [
-    { change = { kind = "learn_permission" }, text = "Choose a cantrip from another tradition. Cast it using your class tradition. When swapping or retraining, you can change the alternate tradition.", limit = { kind = "other_tradition" }, pool = { kind = "chosen_source" }, learned_rank = { kind = "cantrip" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true } },
-    { change = { kind = "preparation" }, text = "You may prepare the cantrip chosen from another tradition using your own tradition.", learned_rank = { kind = "cantrip" }, limit = { kind = "other_tradition" }, pool = { kind = "chosen_source" }, trigger = { kind = "daily_preparations" } },
-    { change = { kind = "swap" }, text = "If you use a repertoire, replace one cantrip with that same off-list choice.", learned_rank = { kind = "cantrip" }, limit = { kind = "other_tradition" }, amount = { kind = "replace", count = 1 }, pool = { kind = "chosen_source" } },
-]
+kind = "adaptation"
 
 ["feats-srd:DBWfPOYZaupwo3rz"] # Adaptive Adept
-kind = "benefit"
+kind = "adaptation"
 adapted_from = "feats-srd:X9tKWtQrAcmn26Nv"
-alternatives = true
 source_hash = "301ff7e793fc6d5df69a121751c2007f0aa936ee9aa627b0175bc96573a96173"
-effects = [
-    { change = { kind = "learn_permission" }, learned_rank = { kind = "cantrip_or_first" }, text = "Choose one cantrip or rank-1 spell from the same tradition as Adapted Cantrip. Use that feat’s rules to add it to your class’s spell options and cast it in your class tradition.", amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, pool = { kind = "common_or_access" }, limit = { kind = "same_alternate_tradition" } },
-    { change = { kind = "preparation" }, text = "If you prepare spells, you can prepare the selected spell using your class tradition.", learned_rank = { kind = "cantrip_or_first" }, limit = { kind = "same_alternate_tradition" }, pool = { kind = "chosen_source" }, trigger = { kind = "daily_preparations" } },
-    { change = { kind = "swap" }, text = "If you use a repertoire, replace one spell of the same rank with the selected spell.", learned_rank = { kind = "cantrip_or_first" }, limit = { kind = "same_alternate_tradition" }, amount = { kind = "replace", count = 1 }, pool = { kind = "chosen_source" } },
-    { change = { kind = "restriction" }, limit = { kind = "no_heightening_or_signature" }, text = "For a rank-1 choice, you cannot prepare or learn heightened versions or select it as a signature spell.", pool = { kind = "chosen_source" }, listed_rank = { kind = "exact", rank = 1 }, cast_rank = { kind = "exact", rank = 1 } },
-]
 at_provider_level = true
 
 ["feats-srd:NM5a1tF0OW5mVYdR"] # Additional Shadow Magic
@@ -3840,13 +3828,9 @@ at_provider_level = true
 source_hash = "a264b8c80fb62fdfe0840da1a01e7d846b4f9fb509c4077d5cd7bc7e648e1680"
 kind = "benefit"
 requirement = "For Swift Banishment only. With a slot of rank 5 or higher left, sacrifice a prepared rank-5 or higher spell even without preparing Banishment. Use the sacrificed spell’s rank."
-effects = [
-    { change = { kind = "substitution" }, text = "Sacrifice a prepared spell of rank 5 or higher for Swift Banishment at its rank.", slot_rank = { kind = "same_as_replaced" }, trigger = { kind = "cast" }, duration = { kind = "one_cast" }, pool = { kind = "prepared" }, amount = { kind = "replace", count = 1 }, limit = { kind = "prior_selection" } },
-]
+sacrifice = { minimum_remaining_slot = 5, minimum_prepared_rank = 5 }
 at_provider_level = true
 references = "all"
-overrides = [{ position = 1, cast_rank = { kind = "unspecified" } }]
-role = { kind = "restricted_cast" }
 
 ["equipment-srd:nv1OBtriMXhjQdmk"] # In the Shadows of Toil
 kind = "benefit"
@@ -9266,7 +9250,6 @@ tradition = "divine"
 mode = "prepared"
 at_provider_level = true
 references = "all"
-role = { kind = "font_permission" }
 
 ["classfeatures:1MHXjNczVZfVvDP6"] # Supreme Incarnation
 source_hash = "1b0694d7995c435c9fcabde786ff12914f299cd0cac2414475fcd4bc272eab7c"

@@ -1,8 +1,7 @@
 //! Named prerequisite paths for spell lists and checked choices.
 use super::*;
 use atlas_domain::{
-    Advancement, CastingRequirement, NamedSpellAccess, SpellAdvancementEffect as Benefit,
-    SpellChange, SpellRecipient, SpellRule,
+    Advancement, CastingRequirement, NamedSpellAccess, SpellChange, SpellPick, SpellRecipient,
 };
 use std::collections::BTreeMap;
 
@@ -43,7 +42,7 @@ pub(super) enum Scope {
 }
 
 impl Scope {
-    pub(super) fn for_rule(rule: SpellRule) -> Self {
+    pub(super) fn for_rule(rule: SpellPick) -> Self {
         // A witch prepares from the familiar. An eidolon casting its
         // own spell does not satisfy the character’s prerequisites.
         match (rule.recipient, rule.change) {
@@ -163,8 +162,8 @@ pub(super) fn paths(
     let Advancement::Spell(s) = &offer.spell.as_ref().ok_or_else(invalid)?.advancement else {
         return Err(invalid());
     };
-    let scope = match s.effect {
-        Benefit::Rule { rule } => Scope::for_rule(rule),
+    let scope = match s.effect.pick() {
+        Some(rule) => Scope::for_rule(rule),
         _ => return Err(invalid()),
     };
     matches_page(reader, visit, offset, scope, display)

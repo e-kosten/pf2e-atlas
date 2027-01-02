@@ -225,8 +225,23 @@ impl Advancement {
                 _ => Fixed,
             },
             Self::Spell(s) => match s.effect {
+                crate::SpellAdvancementEffect::HeightenCantrips
+                | crate::SpellAdvancementEffect::PrepareKnown { .. }
+                | crate::SpellAdvancementEffect::PrepareFromList
+                | crate::SpellAdvancementEffect::LearnInto { .. }
+                | crate::SpellAdvancementEffect::SwapOnLearning { .. }
+                | crate::SpellAdvancementEffect::RetrainRepertoire { .. }
+                | crate::SpellAdvancementEffect::LearnHeightenedUnlessSignature
+                | crate::SpellAdvancementEffect::ReassignSignatureAtSameRank => Fixed,
                 crate::SpellAdvancementEffect::Rule { rule } if rule.picks().is_none() => Fixed,
-                crate::SpellAdvancementEffect::SpellSlot { .. }
+                crate::SpellAdvancementEffect::Adaptation {
+                    effect:
+                        crate::AdaptedSpell::PrepareAsClass
+                        | crate::AdaptedSpell::ReplaceSameRank
+                        | crate::AdaptedSpell::ForbidHeighteningAndSignatureAtFirstRank,
+                } => Fixed,
+                crate::SpellAdvancementEffect::FontSlots { .. }
+                | crate::SpellAdvancementEffect::SpellSlot { .. }
                 | crate::SpellAdvancementEffect::SlotCapacity { .. } => Fixed,
                 _ => Open,
             },

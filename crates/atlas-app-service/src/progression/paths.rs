@@ -333,8 +333,11 @@ fn resolve_edits(
             .unwrap_or(("", 0));
         let mut view = question.view(&path.answers, text, offset)?;
         if let Some(input) = &question.spell_input {
-            result.contributions.spell_input = Some(input.as_ref().clone());
-            result.contributions.prior_spell_terms = view.origin.clone();
+            result.contributions.spell_inputs.push((
+                atlas_record::progression::SpellDependency::AncestryInnate,
+                input.as_ref().clone(),
+                view.origin.clone(),
+            ));
         }
         if let Some((key, name)) = &origin
             && *key == view.key
@@ -348,7 +351,7 @@ fn resolve_edits(
         .contributions
         .filter(receipts, &path.answers, &mut result.excluded);
     result.select(&domains, &path.answers);
-    inputs::spells::restrict(reader, &owner, &path.answers, &mut result);
+    inputs::spells::restrict(reader, &owner, &path.answers, &mut result)?;
 
     forward::bind(reader, &owner, &path.answers, &mut result.excluded);
     inputs::restrict(reader, &owner, &questions, &path.answers, &mut result);
@@ -620,7 +623,7 @@ pub(super) fn read_context(
     // the provider has no earlier spell selection in its prepared terms.
     if replay.is_some()
         && !root.as_ref().is_some_and(|key| {
-            reader.catalog.spell_dependency(key).is_some()
+            reader.catalog.spell_dependencies(key).next().is_some()
                 || reader.catalog.from_provider(key).any(|route| {
                     route.decision.mode == Terms::Literal
                         && !route.candidates.is_empty()
@@ -718,13 +721,14 @@ pub(super) fn read_context(
         // answers of its own and must keep its identity on a cold graph.
         if !context.controls.is_empty() || !resolved.inherited.is_empty() {
             let mut spells = reader.immediate_spell_offers(&BTreeSet::from([key.clone()]))?;
-            let answers = inputs::learning::spell_answers(&reader, &key, &path.answers)?;
-            if !answers.is_empty() {
-                spells.retain(|o| {
-                    o.spell.as_ref().is_none_or(|s| {
-                        inputs::learning::permits_spell(&reader, &key, &answers, &s.advancement)
-                    })
-                });
+            if !path.answers.is_empty() {
+                let mut eligible = Vec::new();
+                for offer in spells {
+                    if inputs::learning::spell_answers(&reader, &offer, &path.answers)?.is_some() {
+                        eligible.push(offer);
+                    }
+                }
+                spells = eligible;
             }
             let destinations =
                 reader.record_destinations(&key, resolved.binding.as_ref(), &spells)?;

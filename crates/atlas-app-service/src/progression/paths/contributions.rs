@@ -5,6 +5,7 @@ use atlas_domain::{
     ActivationCondition, Condition, ContributionMember, Contributor, DeferredGrantScope as Scope,
     Effect, GuardTest, Receipt,
 };
+use atlas_record::progression::SpellDependency;
 pub(super) type Receipts = Vec<(Receipt, Option<ActivationCondition>)>;
 pub(super) const PRIOR: &str = "first-cantrip";
 
@@ -207,7 +208,7 @@ pub(super) fn questions(
             if guard.is_none()
                 && possible
                     .iter()
-                    .any(|(_, later)| later.repeats_prior_spell(&earlier))
+                    .any(|(_, later)| later.matches_prior_cantrip(&earlier))
             {
                 keys.insert(earlier.target);
             }
@@ -225,12 +226,10 @@ pub(super) fn questions(
 #[derive(Default)]
 pub(in crate::progression) struct Contributions {
     excluded_receipts: Vec<Receipt>,
-    excluded_spells: BTreeSet<RecordKey>,
     pub(super) tradition: Option<atlas_domain::SpellTradition>,
-    pub(super) spell_lists: Option<Vec<atlas_domain::SpellTradition>>,
-    pub(super) mode: Option<atlas_domain::CastingMode>,
-    pub(super) spell_input: Option<ProgressionSpellInputView>,
-    pub(in crate::progression) prior_spell_terms: Option<String>,
+    pub(super) spell_lists: Vec<(SpellDependency, Vec<atlas_domain::SpellTradition>)>,
+    pub(super) mode: Option<(SpellDependency, atlas_domain::CastingMode)>,
+    pub(super) spell_inputs: Vec<(SpellDependency, ProgressionSpellInputView, Option<String>)>,
     pub(super) eidolon: Option<inputs::eidolon::Binding>,
 }
 impl Contributions {
@@ -266,15 +265,33 @@ impl Contributions {
         }
         excluded.retain(|key| !surviving.contains(key));
     }
-    pub(super) fn exclude_spell(&mut self, key: RecordKey) {
-        self.excluded_spells.insert(key);
+    /// A hidden alternative may share its destination with an independent
+    /// grant. Only remove the destination when its last witness disappears.
+    pub(super) fn filter_named(
+        &mut self,
+        grants: Vec<atlas_search::ProgressionAward>,
+        rejected: BTreeMap<RecordKey, Vec<&SpellDependency>>,
+        excluded: &mut BTreeSet<RecordKey>,
+    ) {
+        let mut surviving = BTreeSet::new();
+        for grant in grants {
+            let award = grant.award;
+            let Some(inputs) = rejected.get(&award.receipt.target) else {
+                continue;
+            };
+            if inputs.iter().any(|d| d.governs(&award)) {
+                self.excluded_receipts.push(award.receipt);
+            } else {
+                surviving.insert(award.receipt.target);
+            }
+        }
+        excluded.extend(rejected.into_keys().filter(|k| !surviving.contains(k)));
     }
     pub(in crate::progression) fn permits_receipt(&self, receipt: &Receipt) -> bool {
-        !(self.excluded_receipts.contains(receipt)
-            || receipt.spell.is_some() && self.excluded_spells.contains(&receipt.target))
+        !self.excluded_receipts.contains(receipt)
     }
     pub(in crate::progression) fn include_spell_input(&self, records: &mut BTreeSet<RecordKey>) {
-        if let Some(input) = &self.spell_input {
+        for (_, input, _) in &self.spell_inputs {
             match input {
                 ProgressionSpellInputView::PreparationSource { source, .. } => {
                     records.insert(source.clone());
@@ -291,37 +308,22 @@ impl Contributions {
     pub(in crate::progression) fn spell_input(
         &self,
         effect: &Effect,
-    ) -> Option<ProgressionSpellInputView> {
-        use atlas_domain::{Advancement, SpellAdvancementEffect, SpellLimit};
-        let binding = self.spell_input.as_ref()?;
+    ) -> Option<(ProgressionSpellInputView, Option<String>)> {
         let Effect::Advancement(stage) = effect else {
             return None;
         };
-        let Advancement::Spell(spell) = stage.as_ref() else {
+        let atlas_domain::Advancement::Spell(spell) = stage.as_ref() else {
             return None;
         };
-        let SpellAdvancementEffect::Rule { rule } = spell.effect else {
-            return None;
-        };
-        if let ProgressionSpellInputView::PreparationSource { pool, .. } = binding {
-            return (*pool == rule.pool
-                && matches!(
-                    rule.change,
-                    atlas_domain::SpellChange::Preparation | atlas_domain::SpellChange::Capacity
-                ))
-            .then(|| binding.clone());
-        }
-        matches!(
-            (binding, rule.limit),
-            (
-                ProgressionSpellInputView::OtherTradition { .. },
-                SpellLimit::OtherTradition | SpellLimit::SameAlternateTradition
-            ) | (
-                ProgressionSpellInputView::AncestryInnate { .. },
-                SpellLimit::AncestryInnate
-            )
-        )
-        .then(|| binding.clone())
+        let mut applicable = self
+            .spell_inputs
+            .iter()
+            .filter(|(source, _, _)| source.applies_to(spell));
+        let (_, input, note) = applicable.next()?;
+        applicable
+            .next()
+            .is_none()
+            .then(|| (input.clone(), note.clone()))
     }
 
     pub(in crate::progression) fn permits(&self, effect: &Effect) -> bool {
@@ -350,12 +352,13 @@ impl Contributions {
                     self.tradition
                         .zip(spell.tradition)
                         .is_none_or(|(a, b)| a == b)
-                        && self
-                            .spell_lists
-                            .as_ref()
-                            .zip(spell.tradition)
-                            .is_none_or(|(lists, t)| lists.contains(&t))
-                        && self.mode.zip(spell.mode).is_none_or(|(a, b)| a == b)
+                        && self.spell_lists.iter().all(|(source, lists)| {
+                            !source.applies_to(spell)
+                                || spell.tradition.is_none_or(|t| lists.contains(&t))
+                        })
+                        && self.mode.as_ref().is_none_or(|(source, mode)| {
+                            !source.applies_to(spell) || spell.mode.is_none_or(|m| *mode == m)
+                        })
                 }
                 _ => true,
             },

@@ -265,6 +265,7 @@ impl<'a> ResolvedVisit<'a> {
         let binding = self.binding();
         graph::Options {
             choices: self.projection.as_ref().map(|reader| &reader.catalog),
+            spell_source: binding.filter(|b| b.is_spell_source()),
             contributions: self
                 .resolution
                 .as_ref()

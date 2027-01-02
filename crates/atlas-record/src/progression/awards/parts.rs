@@ -182,17 +182,25 @@ impl GrantPart {
         pending.next().is_none()
     }
 
-    pub fn award(&self, step: usize, effect: usize) -> Option<Award> {
+    pub fn award(
+        &self,
+        atlas_domain::EffectAddress(part, step, effect): atlas_domain::EffectAddress,
+    ) -> Option<Award> {
         let body = self.grant.steps.get(step)?;
         let Effect::Receive(receipt) = body.effects.get(effect)? else {
             return None;
         };
-        let proof = self
+        let mut proof = self
             .evidence
             .iter()
             .find(|(s, e, _)| (*s, *e) == (step, effect))?
             .2
             .clone();
+        if proof.spell_selection.is_some() {
+            let index = body.option?;
+            let terms = self.grant.choice.as_ref()?.options.get(index)?;
+            proof.spell_option = Some((part, index, terms.picks, terms.distinct));
+        }
         Some(Award {
             prompts: self.grant.prompts.clone(),
             receipt: *receipt.clone(),
@@ -243,7 +251,8 @@ pub fn attach_receipts(
     #[derive(PartialEq, Eq, PartialOrd, Ord)]
     enum Group {
         Prompt(usize),
-        Written(Option<u8>),
+        Written,
+        RankedSpell(u8),
         SharedSpell,
         Contributed(atlas_domain::DeferredGrantScope, Option<usize>, bool),
     }
@@ -291,17 +300,10 @@ pub fn attach_receipts(
             part.evidence.sort_by_key(|(s, e, _)| (*s, *e));
             continue;
         }
-        let curriculum = match receipt.spell {
-            Some(atlas_domain::SpellBenefit::Rule { rule }) if rule.picks().is_some() => Some((
-                match rule.listed_rank {
-                    atlas_domain::SpellRank::Cantrip => 0,
-                    atlas_domain::SpellRank::Exact { rank } => rank,
-                    _ => return Err("invalid curriculum rank"),
-                },
-                rule.picks().unwrap_or(1),
-            )),
-            _ => None,
-        };
+        let spell_choice = receipt
+            .spell
+            .as_ref()
+            .and_then(atlas_domain::SpellBenefit::choice_terms);
         let written = receipt.role == ReceiptRole::Offer && proof.spell.is_some();
         let list = matches!(
             receipt.spell,
@@ -310,7 +312,7 @@ pub fn attach_receipts(
         let offer = if receipt.role == ReceiptRole::Offer && !list {
             Some(match (&receipt.contributor, &condition) {
                 (Some(b), _) => (b.selector, None),
-                (None, _) if written && (condition.is_none() || curriculum.is_some()) => {
+                (None, _) if written && (condition.is_none() || spell_choice.is_some()) => {
                     (None, None)
                 }
                 (
@@ -330,13 +332,13 @@ pub fn attach_receipts(
                 input.selector,
                 offer.is_some(),
             )),
-            None if written
-                && !list
-                && matches!(receipt.spell,Some(atlas_domain::SpellBenefit::Rule{rule}) if rule.selection_rank()==atlas_domain::SpellRank::Unspecified && rule.picks().is_some()) =>
-            {
-                Some(Group::SharedSpell)
-            }
-            None if written && !list => Some(Group::Written(curriculum.map(|(rank, _)| rank))),
+            None if written && !list => Some(match spell_choice {
+                None => Group::Written,
+                Some((_, atlas_domain::SpellRank::Unspecified, _)) => Group::SharedSpell,
+                Some((_, atlas_domain::SpellRank::Cantrip, _)) => Group::RankedSpell(0),
+                Some((_, atlas_domain::SpellRank::Exact { rank }, _)) => Group::RankedSpell(rank),
+                _ => return Err("invalid named choice rank"),
+            }),
             None => offer.and_then(|(i, _)| i.map(Group::Prompt)),
         };
         let index = group.map_or(grants.len(), |disc| {
@@ -359,8 +361,18 @@ pub fn attach_receipts(
                             Domain::Records(vec![])
                         };
                         let mut choice = Choice::record_slot(producer, domain);
-                        if let Some((_, picks)) = curriculum {
-                            choice.options[0].picks = picks
+                        if let Some((
+                            _,
+                            _,
+                            atlas_domain::SpellAmount::Choose {
+                                maximum: picks,
+                                distinct,
+                                ..
+                            },
+                        )) = spell_choice
+                        {
+                            choice.options[0].picks = picks;
+                            choice.options[0].distinct = distinct;
                         }
                         choice
                     }),

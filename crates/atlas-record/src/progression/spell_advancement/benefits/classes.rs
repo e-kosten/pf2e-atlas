@@ -1,7 +1,33 @@
 //! Scheduled class acquisitions and replacements. Keep ordinary slots, extra slots and repertoire picks separate.
 use super::*;
+use atlas_domain::{BookStudy, RepertoireStudy, SpellListFilter as Filter, StudySource};
 
 impl Benefits<'_> {
+    fn class_effect(
+        &mut self,
+        tradition: SpellTradition,
+        level: Option<u8>,
+        effect: Effect,
+        written: String,
+    ) {
+        let stage = SpellAdvancement {
+            affected_spell: None,
+            varies_by_tradition: self.source.alternatives || self.source.selector.is_some(),
+            field: description().into(),
+            level,
+            tradition: Some(tradition),
+            mode: self.source.mode,
+            archetype: None,
+            effect,
+            journal: None,
+            written,
+        };
+        self.emit(
+            stage,
+            self.source.condition(Limit::None),
+            self.source.selector,
+        );
+    }
     pub(super) fn class(&mut self, table: &ClassCasting, tradition: SpellTradition) {
         let origin = SpellOrigin::Class { tradition };
         let list = tradition.as_str();
@@ -17,16 +43,7 @@ impl Benefits<'_> {
             Some("Oracle") => (Change::Repertoire, "repertoire", 5, 3),
             Some("Psychic") => (Change::Repertoire, "repertoire", 3, 1),
             Some("Cleric" | "Animist" | "Druid") => {
-                self.add(
-                    None,
-                    SpellRule {
-                        trigger: Trigger::DailyPreparations,
-                    duration: atlas_domain::SpellDuration::UntilPreparation,
-                        pool: Pool::CommonOrAccessAndLearned,
-                        slot_rank: Rank::EachAvailable,
-                        learned_rank: Rank::Printed,
-                        ..rule(origin, Change::Preparation)
-                    },
+                self.class_effect(tradition,None,Effect::PrepareFromList,
                     format!("Prepare common {list} spells in slots of their rank or higher. Other {list} spells require both access and successful use of Learn a Spell."),
                 );
                 if owner == Some("Animist") {
@@ -48,71 +65,68 @@ impl Benefits<'_> {
             }
             _ => return,
         };
-        let pick = |count, rank, trigger| SpellRule {
-            // Starting dirge picks need only access. Later additions also
-            // require learning, even when the eligible rank has not changed.
-            pool: if destination == Change::Dirge && trigger == Trigger::Level {
-                Pool::CommonOrAccessAndLearned
-            } else {
-                Pool::CommonOrAccess
-            },
-            recipient: if destination == Change::Familiar {
-                atlas_domain::SpellRecipient::Familiar
-            } else {
-                atlas_domain::SpellRecipient::Caster
-            },
-            amount: choose(count),
-            learned_rank: rank,
-            trigger,
-            ..rule(origin, destination)
+        let store = match destination {
+            Change::Book => Some(StudySource::Spellbook),
+            Change::Dirge => Some(StudySource::Dirge),
+            Change::Familiar => Some(StudySource::Familiar),
+            _ => None,
         };
-
-        self.add(
+        let start = |count, cantrip| match store {
+            Some(store) => Effect::SpellbookAdditions {
+                store,
+                count,
+                pool: Pool::CommonOrAccess,
+                study: if cantrip {
+                    BookStudy::Cantrips
+                } else {
+                    BookStudy::FirstRank
+                },
+            },
+            None => Effect::RepertoireAdditions {
+                count,
+                pool: Pool::CommonOrAccess,
+                filter: Filter::Ordinary,
+                study: if cantrip {
+                    RepertoireStudy::Cantrips
+                } else {
+                    RepertoireStudy::FirstRank
+                },
+            },
+        };
+        self.class_effect(
+            tradition,
             None,
-            pick(cantrips, Rank::Cantrip, Trigger::Acquisition),
+            start(cantrips, true),
             format!("Choose {cantrips} {list} cantrips for your {book}."),
         );
         let noun = if first == 1 { "spell" } else { "spells" };
-        self.add(
+        self.class_effect(
+            tradition,
             None,
-            pick(first, Rank::Exact { rank: 1 }, Trigger::Acquisition),
+            start(first, false),
             format!("Choose {first} rank-1 {list} {noun} for your {book}."),
         );
-        self.add(
+        self.class_effect(
+            tradition,
             None,
-            SpellRule {
-                learned_rank: Rank::Cantrip,
-                cast_rank: Rank::HalfLevelUp,
-                ..rule(origin, Change::Heighten)
-            },
-            "Cantrips automatically heighten to half your level, rounded up.",
+            Effect::HeightenCantrips,
+            "Cantrips automatically heighten to half your level, rounded up.".into(),
         );
-        if destination != Change::Repertoire {
-            self.add(
+        if let Some(store) = store {
+            self.class_effect(
+                tradition,
                 None,
-                SpellRule {
-                    pool: Pool::Known,
-                    trigger: Trigger::DailyPreparations,
-                    duration: atlas_domain::SpellDuration::UntilPreparation,
-                    slot_rank: Rank::EachAvailable,
-                    learned_rank: Rank::Printed,
-                    ..rule(origin, Change::Preparation)
-                },
+                Effect::PrepareKnown { store },
                 format!(
                     "Prepare spells from your {book} in available slots of their rank or higher."
                 ),
             );
-            // Familiar (Witch) owns both independent learning methods.
-            // Preparing from that familiar never teaches the caster a spell.
-            if destination != Change::Familiar {
-                self.add(
+            // A witch teaches the familiar through its own learning methods.
+            if store != StudySource::Familiar {
+                self.class_effect(
+                    tradition,
                     None,
-                    SpellRule {
-                        trigger: Trigger::LearningSuccess,
-                        pool: Pool::ChosenSource,
-                        limit: Limit::SuccessfulCheckAndInstruction,
-                        ..rule(origin, Change::Learned)
-                    },
+                    Effect::LearnInto { store },
                     format!(
                         "Learn a Spell can add a spell to your {book} independently of leveling."
                     ),
@@ -120,76 +134,45 @@ impl Benefits<'_> {
             }
         } else {
             use atlas_domain::ProtectedSpellOrigin;
-            let (limit, exception) = match owner {
+            let (protected, exception) = match owner {
                 Some("Sorcerer") => (
-                    Limit::ProtectedRepertoire {
-                        origin: ProtectedSpellOrigin::Bloodline,
-                    },
+                    Some(ProtectedSpellOrigin::Bloodline),
                     " You can’t swap out bloodline spells.",
                 ),
                 Some("Summoner") => (
-                    Limit::ProtectedRepertoire {
-                        origin: ProtectedSpellOrigin::Link,
-                    },
+                    Some(ProtectedSpellOrigin::Link),
                     " You can’t swap out link spells.",
                 ),
-                _ => (Limit::SameRankIncludingCantrip, ""),
+                _ => (None, ""),
             };
-            self.add(
+            self.class_effect(tradition,None,Effect::SwapOnLearning{protected},
+                format!("When gaining a level and learning spells, you may swap one eligible repertoire spell for another of the same rank, including a cantrip.{exception}"));
+            self.class_effect(
+                tradition,
                 None,
-                SpellRule {
-                    pool: Pool::Known,
-                    trigger: Trigger::LevelWithLearning,
-                    amount: Amount::Replace {
-                        count: 1,
-                    },
-                    learned_rank: Rank::SameAsReplaced,
-                    limit,
-                    ..rule(origin, Change::Swap)
-                },
-                format!("When gaining a level and learning spells, you may swap one eligible repertoire spell for another of the same rank, including a cantrip.{exception}"),
+                Effect::RetrainRepertoire { protected },
+                "You can also retrain repertoire spells during downtime.".into(),
             );
-            self.add(
+            self.class_effect(
+                tradition,
                 None,
-                SpellRule {
-                    pool: Pool::Known,
-                    trigger: Trigger::Retraining,
-                    limit: match limit {
-                        Limit::ProtectedRepertoire { .. } => limit,
-                        _ => Limit::None,
-                    },
-                    ..rule(origin, Change::Swap)
-                },
-                "You can also retrain repertoire spells during downtime.",
-            );
-            self.add(
-                None,
-                SpellRule {
-                    pool: Pool::Known,
-                    limit: Limit::SignatureVersions,
-                    ..rule(origin, Change::Heighten)
-                },
-                "Learn a heightened version at its own rank unless signature rules apply.",
+                Effect::LearnHeightenedUnlessSignature,
+                "Learn a heightened version at its own rank unless signature rules apply.".into(),
             );
         }
         for pair in table.levels.windows(2) {
             let [before, now] = pair else {
                 continue;
             };
-            if destination != Change::Repertoire {
+            if let Some(store) = store {
                 let Some(i) = now.slots.iter().rposition(|s| s.count > 0) else {
                     continue;
                 };
                 let maximum = (i + 1) as u8;
-                self.add(
-                    Some(now.level),
-                    pick(
-                        2,
-                        Rank::Through {
-                            maximum,
-                        },
-                        Trigger::Level,
-                    ),
+                self.class_effect(tradition,Some(now.level),Effect::SpellbookAdditions {
+                    store, count:2, study: BookStudy::Level{maximum},
+                    pool:if store==StudySource::Dirge {Pool::CommonOrAccessAndLearned} else {Pool::CommonOrAccess}
+                },
                     format!("Add 2 {list} spells to your {book} from ranks with slots, up to rank {maximum}."),
                 );
             } else {
@@ -209,20 +192,9 @@ impl Benefits<'_> {
                         continue;
                     }
                     let rank = (i + 1) as u8;
-                    self.add(
-                        Some(now.level),
-                        SpellRule {
-                            learned_rank: Rank::Exact {
-                                rank,
-                            },
-                            ..pick(
-                                count,
-                                Rank::Through {
-                                    maximum: rank,
-                                },
-                                Trigger::OrdinarySlot,
-                            )
-                        },
+                    self.class_effect(tradition,Some(now.level),Effect::RepertoireAdditions{
+                        count,pool:Pool::CommonOrAccess,study:RepertoireStudy::OrdinarySlot{rank},filter:Filter::Ordinary
+                    },
                         format!(
                             "Add {count} rank-{rank} {list} {} to your repertoire. You can choose a heightened version.",
                             if count == 1 {
@@ -370,28 +342,18 @@ impl Benefits<'_> {
     }
 
     pub(super) fn font_slots(&mut self, battle: bool) {
-        let (limit, restriction) = if battle {
-            (
-                Limit::BattleFont,
-                "for Bane or Bless. Use your class DC for these battle auras, even from ordinary slots.",
-            )
+        use atlas_domain::FontPermission;
+        let permission = if battle {
+            FontPermission::BattleAura
         } else {
-            (
-                Limit::FontPermission,
-                "for Heal or Harm as permitted by your deity. If both are allowed, choose once. Only divine intervention can change this choice.",
-            )
+            FontPermission::DeityChoice
         };
         for (level, count) in [(None, 4), (Some(5), 5), (Some(15), 6)] {
-            self.add(
+            self.fixed(
                 level,
-                SpellRule {
-                    amount: Amount::Total { count },
-                    pool: Pool::Named,
-                    limit,
-                    slot_rank: Rank::Highest { offset: 0 },
-                    ..rule(self.source.origin(), Change::Capacity)
-                },
-                format!("{count} additional slots at your highest cleric rank {restriction}"),
+                Effect::FontSlots { count, permission },
+                None,
+                format!("{count} additional slots at your highest cleric rank."),
             );
         }
     }
@@ -491,14 +453,14 @@ impl Benefits<'_> {
         let tenth = Rank::Exact { rank: 10 };
         if self.source.kind == Kind::Magnum {
             for tradition in self.source.traditions() {
-                self.add(
+                self.class_effect(
+                    tradition,
                     None,
-                    SpellRule {
+                    Effect::RepertoireAdditions {
+                        count: 2,
                         pool: Pool::Common,
-                        learned_rank: tenth,
-                        amount: choose(2),
-                        limit: Limit::RankTen,
-                        ..rule(SpellOrigin::Class { tradition }, Change::Repertoire)
+                        study: RepertoireStudy::TenthRank,
+                        filter: Filter::Ordinary,
                     },
                     format!(
                         "Add 2 common rank-10 {} spells to your repertoire.",
@@ -519,29 +481,14 @@ impl Benefits<'_> {
     }
 
     pub(super) fn signature_spells(&mut self) {
-        let origin = self.source.origin();
-        let base = |change| rule(origin, change);
-        self.add(
+        self.fixed(None,Effect::SignaturePerRank,None,
+            "Choose 1 signature spell per accessible repertoire rank. Cast higher versions and lower versions down to the printed minimum without learning each separately.".into());
+        self.fixed(
             None,
-            SpellRule {
-                pool: Pool::Known,
-                amount: choose(1),
-                learned_rank: Rank::EachAvailable,
-                limit: Limit::SignatureVersions,
-                ..base(Change::Signature)
-            },
-            "Choose 1 signature spell per accessible repertoire rank. Cast higher versions and lower versions down to the printed minimum without learning each separately.",
-        );
-        self.add(
+            Effect::ReassignSignatureAtSameRank,
             None,
-            SpellRule {
-                pool: Pool::Known,
-                amount: Amount::Replace { count: 1 },
-                learned_rank: Rank::SameAsReplaced,
-                trigger: Trigger::Retraining,
-                ..base(Change::Signature)
-            },
-            "Reassign within the same rank when swapping a signature spell or by retraining.",
+            "Reassign within the same rank when swapping a signature spell or by retraining."
+                .into(),
         );
     }
 }

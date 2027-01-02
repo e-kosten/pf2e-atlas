@@ -107,6 +107,8 @@ pub enum PoolQuery<'a> {
     Pool(&'a PoolKey),
     /// All collections offered by a record, independent of its memberships.
     Provider(&'a RecordKey),
+    /// Include memberships, with base spell lists in place of reverse spell offers.
+    Overview(&'a RecordKey),
     Record(&'a RecordKey),
     All,
 }
@@ -167,6 +169,9 @@ pub struct RepertoireGift {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PoolSpell {
+    /// Only printed-rank slices narrower than the whole offer. Compiled
+    /// in the same batch as the ordinary list and shared across levels.
+    pub rank_members: BTreeMap<u8, std::sync::Arc<BTreeSet<RecordKey>>>,
     pub supplier: Option<(RecordKey, usize, usize, usize)>,
     pub excluded_packs: Vec<String>,
     /// Provider-qualified milestone of the pick or of its triggering slot.
@@ -289,6 +294,7 @@ struct Scope<'a> {
     pools: Option<&'a BTreeSet<PoolKey>>,
     records: Option<&'a BTreeSet<RecordKey>>,
     gift_target: Option<&'a RecordKey>,
+    spell_provider: Option<&'a RecordKey>,
 }
 impl Scope<'_> {
     fn wants(&self, key: &PoolKey) -> bool {
@@ -431,6 +437,7 @@ impl SqliteIndexReader {
             Scope {
                 pools: Some(&keys),
                 gift_target: None,
+                spell_provider: None,
                 records: None,
             },
         );
@@ -513,6 +520,7 @@ impl SqliteIndexReader {
                 pools: None,
                 records: Some(records),
                 gift_target: None,
+                spell_provider: None,
             },
         )
     }
@@ -532,7 +540,9 @@ impl SqliteIndexReader {
         let wanted = match query {
             PoolQuery::All => None,
             PoolQuery::Pool(key) => Some(BTreeSet::from([key.clone()])),
-            PoolQuery::Record(record) | PoolQuery::Provider(record) => {
+            PoolQuery::Record(record)
+            | PoolQuery::Provider(record)
+            | PoolQuery::Overview(record) => {
                 let probe = match catalog.pool_probe.as_ref() {
                     Some(probe) if &probe.owner == record => probe.clone(),
                     _ => self
@@ -540,7 +550,7 @@ impl SqliteIndexReader {
                         .probe_for(record),
                 };
                 let mut wanted = probe.offered;
-                if matches!(query, PoolQuery::Record(_)) {
+                if !matches!(query, PoolQuery::Provider(_)) {
                     wanted.extend(probe.memberships);
                 }
                 // Focus spells and rituals normally have no list membership.
@@ -560,6 +570,10 @@ impl SqliteIndexReader {
             Scope {
                 pools: wanted.as_ref(),
                 gift_target,
+                spell_provider: match query {
+                    PoolQuery::Provider(key) | PoolQuery::Overview(key) => Some(key),
+                    _ => None,
+                },
                 records: None,
             },
         )

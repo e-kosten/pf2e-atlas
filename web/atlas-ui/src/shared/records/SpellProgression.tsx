@@ -140,10 +140,7 @@ export function SpellProgression({
   function detail(link: Link, searches?: ReactNode) {
     const spell = link.step!.spell!;
     const terms = link.qualifications?.slice(reverse && !provider ? 1 : 0) ?? [];
-    const summary =
-      schedule && spell.source.effect.kind === "rule"
-        ? spell.summary
-        : (terms[0] ?? spell.summary);
+    const summary = schedule ? spell.summary : (terms[0] ?? spell.summary);
     const conditional = spell.conditional_candidates;
     const split =
       conditional > 0 &&

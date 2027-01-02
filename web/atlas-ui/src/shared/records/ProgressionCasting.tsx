@@ -1,5 +1,4 @@
 import { scheduleInspection } from "./progressionVisit";
-import { onAcquisition } from "./spellOffer";
 import type { SlotSchedule } from "./SpellChanges";
 import { Button, Select } from "antd";
 import { useId, type ReactNode } from "react";
@@ -58,10 +57,15 @@ function newSpells(link: Link) {
   const n = spell.picks;
   if (n == null) return spell.summary;
   if (isCantrip(link)) return n + (n === 1 ? " cantrip" : " cantrips");
-  if (spell.rank_label == null) return spell.summary;
+  const rank = spell.learned_rank;
   const noun = n === 1 ? "spell" : "spells";
-  if (hasRankRange(link)) return n + " " + noun + " of ranks " + spell.rank_label;
-  return n + " rank-" + spell.rank_label + " " + noun;
+  if (rank?.kind === "through" && rank.maximum > 1)
+    return n + " " + noun + " of ranks 1–" + rank.maximum;
+  if (rank?.kind === "through" || rank?.kind === "exact")
+    return (
+      n + " rank-" + (rank.kind === "through" ? rank.maximum : rank.rank) + " " + noun
+    );
+  return spell.summary;
 }
 
 function DailyTable({
@@ -205,21 +209,16 @@ function DailyTable({
   );
 }
 
-function hasRankRange(link: Link) {
-  const effect = link.step?.spell?.source.effect;
-  const rank = effect?.kind === "rule" && effect.rule.learned_rank;
-  return rank && rank.kind === "through" && rank.maximum > 1;
-}
-
 export function compactSpellRank(link: Link) {
-  if (isCantrip(link)) return "Cantrips";
-  const label = link.step?.spell?.rank_label;
-  return label && (hasRankRange(link) ? "Ranks " : "Rank ") + label;
+  const rank = link.step?.spell?.learned_rank;
+  if (rank?.kind === "cantrip") return "Cantrips";
+  if (rank?.kind === "exact") return "Rank " + rank.rank;
+  if (rank?.kind === "through")
+    return rank.maximum === 1 ? "Rank 1" : "Ranks 1–" + rank.maximum;
 }
 
 function isCantrip(link: Link) {
-  const effect = link.step?.spell?.source.effect;
-  return effect?.kind === "rule" && effect.rule.learned_rank.kind === "cantrip";
+  return link.step?.spell?.learned_rank?.kind === "cantrip";
 }
 
 export function ProgressionCasting({
@@ -273,7 +272,7 @@ export function ProgressionCasting({
   const unplacedLinks = atLevel(links, null, schedule);
   const acquisition =
     unplacedLinks.length > 0 &&
-    unplacedLinks.every((link) => onAcquisition(link.step?.spell));
+    unplacedLinks.every((link) => link.step?.spell?.on_acquisition);
   const selected =
     active.find((l) => l.step?.offer === saved?.offer) ??
     active.find((l) => !isCantrip(l)) ??
@@ -314,8 +313,9 @@ export function ProgressionCasting({
               s.casting_branch ??
               ((isCantrip(l) ||
                 (level === 1 && active.length === 2 && active.some(isCantrip))) &&
-              s.compact_rank
-                ? s.compact_rank
+              s.picks != null &&
+              compactSpellRank(l)
+                ? compactSpellRank(l) + " · " + s.picks
                 : s.summary)}
           </Button>
         );

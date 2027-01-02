@@ -1205,6 +1205,10 @@ pub(super) struct RecordBinding {
 }
 
 impl RecordBinding {
+    pub(super) fn is_spell_source(&self) -> bool {
+        self.route.decision.mode == Terms::SpellSource && self.scope.choice == BuildChoice::Deity
+    }
+
     pub(super) fn resolve(
         reader: &ChoiceProjection<'_>,
         member: &RecordKey,
@@ -1234,5 +1238,5 @@ impl RecordBinding {
 }
 
 mod record;
-mod spell_source;
+pub(super) mod spell_source;
 pub(super) use record::RecordChoices;

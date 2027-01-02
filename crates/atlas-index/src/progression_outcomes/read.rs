@@ -234,6 +234,26 @@ impl SqliteIndexReader {
         Ok(page)
     }
 
+    /// Follow a decision that borrows another provider's list. There must be
+    /// exactly one open list allowance on this provider, independent of which
+    /// display units or contributing receipts happen to fit on a page.
+    pub fn spell_list_choice(&self, owner: &RecordKey) -> Result<OutcomePath, IndexError> {
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(
+            "SELECT r.key,o.ordinal,o.target_subject,o.operation,0,o.timing,o.earliest_level,
+               o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,NULL,NULL,o.spell_benefit
+             FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
+             WHERE r.key=?1 AND o.operation='spell_rule' AND o.spell_benefit='list'
+               AND o.selection='open' LIMIT 2")?;
+        let rows = stmt
+            .query_map([owner.to_string()], Witness::read)?
+            .collect::<Result<Vec<_>, _>>()?;
+        if rows.len() != 1 {
+            return Err(stale());
+        }
+        self.resolve_outcomes(rows)?.pop().ok_or_else(stale)
+    }
+
     /// All dependent results for one provider, including separate occurrences
     /// and conditional grants. Only the contributing grant parts are hydrated.
     pub fn selection_receipts(
@@ -389,7 +409,7 @@ impl SqliteIndexReader {
                 let address = w.address.effect;
                 let mut path = w.resolve(&grant.grant)?;
                 if matches!(&path.outcome, Effect::Receive(r) if r.lane == atlas_domain::ReceiptLane::Declared) {
-                    path.declaration_support = grant.award(address.1, address.2).ok_or_else(stale)?.proof.supporting;
+                    path.declaration_support = grant.award(address).ok_or_else(stale)?.proof.supporting;
                 }
                 Ok(path)
             })

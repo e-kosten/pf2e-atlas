@@ -43,12 +43,15 @@ pub use progression::{
 };
 mod spell_rule;
 pub use spell_rule::{
-    ProtectedSpellOrigin, SpellAdmission, SpellAmount, SpellChange, SpellDomain, SpellDuration,
-    SpellItemUse, SpellLimit, SpellOccurrence, SpellOrigin, SpellPool, SpellRank, SpellRecipient,
-    SpellRule, SpellSelection, SpellTrigger, SpellUse,
+    AdaptedSpell, BookStudy, ProtectedSpellOrigin, RankStudy, RepertoireStudy, SpellAdmission,
+    SpellAmount, SpellChange, SpellDomain, SpellDuration, SpellItemUse, SpellLimit,
+    SpellListFilter, SpellOccurrence, SpellOrigin, SpellPick, SpellPool, SpellRank, SpellRecipient,
+    SpellRule, SpellSelection, SpellTrigger, SpellUse, StudySource,
 };
 mod spell_advancement;
-pub use spell_advancement::{SpellAdvancement, SpellAdvancementEffect, SpellScheduleEvidence};
+pub use spell_advancement::{
+    FontPermission, SpellAdvancement, SpellAdvancementEffect, SpellScheduleEvidence,
+};
 mod casting;
 pub use casting::{
     CastingCriterion, CastingMode, InnateSpellOrigin, NamedSpellAccess, RankComparison, SpellGrant,
@@ -58,7 +61,7 @@ mod deferred;
 pub use deferred::{ContributionMember, Contributor, DeferredGrantScope, PriorPrompt};
 mod receipt;
 pub use receipt::{
-    AwardDeclaration, PsiCantripRole, Receipt, ReceiptLane, ReceiptRole, SpellBenefit,
+    AwardDeclaration, InnateUses, PsiCantripRole, Receipt, ReceiptLane, ReceiptRole, SpellBenefit,
 };
 mod grant;
 pub use grant::{

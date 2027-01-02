@@ -1,137 +1,95 @@
-//! A scoped list borrows the named offers. Their original source, receipt
-//! and listed rank survive. Timing and the allowance belong to the visit.
+//! Project the checked deity choice. The ordinary deity route remains unchanged.
 use super::*;
-use atlas_domain::{
-    Advancement, Effect, SpellAdvancementEffect, SpellBenefit, SpellChange, SpellLimit,
-    SpellSelection,
-};
-use atlas_record::progression::class_sources::ClassCastingEvidence;
+use atlas_domain::{Advancement, Effect, SpellAdmission, SpellAdvancementEffect, SpellBenefit};
+use atlas_search::SourceRelationshipDirection::Outgoing;
 
-pub(super) fn annotate(
-    reader: &ChoiceProjection<'_>,
+pub(in crate::progression) struct Offers {
+    selections: BTreeMap<String, atlas_domain::SpellSelection>,
+    amount: atlas_domain::SpellAmount,
+    budget: String,
+}
+
+pub(in crate::progression) fn resolve(
+    reader: &AtlasRetrievalService,
+    catalog: &BuildCatalog,
     binding: &RecordBinding,
-    page: &mut ProgressionGraphPageView,
-) -> AppServiceResult<()> {
+    page: &page::Selection,
+) -> AppServiceResult<Offers> {
     let provider = &binding.route.provider;
     let prior = binding.scope.prior.as_ref().ok_or_else(invalid)?;
-    page.links.retain(|link| matches!(&link.route, ProgressionPathAccessView::Access(r)
-        if matches!(r.award.as_ref().and_then(|a| a.receipt.spell),Some(SpellBenefit::ClericList { .. }))));
-    if page.links.is_empty() {
-        return Ok(());
+    let selector = catalog.spells.get(provider).ok_or_else(invalid)?;
+    let path = reader.spell_list_choice(provider)?;
+    let Effect::Advancement(effect) = path.outcome else {
+        return Err(invalid());
+    };
+    let Advancement::Spell(stage) = *effect else {
+        return Err(invalid());
+    };
+    let SpellAdvancementEffect::Rule { rule } = stage.effect else {
+        return Err(invalid());
+    };
+    let budget = crate::progression::steps::key((provider, path.address, &binding.scope))?;
+    let schedule = reader.class_schedule(selector.class.as_ref().ok_or_else(invalid)?)?;
+    let earlier = reader.checked_progression_grants(prior, Outgoing)?;
+    let mut selections = BTreeMap::new();
+    for (id, term) in &page.terms {
+        let page::Terms::Award(award) = term else {
+            continue;
+        };
+        let receipt = &award.receipt;
+        if !matches!(receipt.spell, Some(SpellBenefit::ClericList { .. })) {
+            continue;
+        }
+        let printed = page
+            .summaries
+            .get(&receipt.target)
+            .and_then(super::super::spell_rank);
+        let selection = selector
+            .list_selection(
+                provider,
+                &stage,
+                schedule.as_ref(),
+                (prior, earlier.iter().map(|g| &g.award.receipt)),
+                receipt,
+                printed,
+            )
+            .ok_or_else(invalid)?;
+        selections.insert(id.clone(), selection);
     }
-    let paths = reader.read_outcome_paths(Some(provider), None, 0, LIST_PAGE_SIZE)?;
-    let mut rules = paths.entries.iter().filter_map(|path| {
-        let Effect::Advancement(effect) = &path.outcome else {
-            return None;
-        };
-        let Advancement::Spell(stage) = effect.as_ref() else {
-            return None;
-        };
-        let SpellAdvancementEffect::Rule { rule } = stage.effect else {
-            return None;
-        };
-        (rule.limit == SpellLimit::DivineAccess && rule.change == SpellChange::List).then_some(
-            SpellSelection {
-                suppliers: Vec::new(),
-                occurrences: Vec::new(),
-                admission: None,
-                domain: None,
-                owner: provider.clone(),
-                extension: None,
-                field: stage.field.clone(),
-                amount: rule.amount,
-                pool: rule.pool,
-                rank: rule.listed_rank,
-            },
-        )
-    });
-    let Some(selection) = rules.next() else {
-        return Err(invalid());
-    };
-    if rules.next().is_some() || paths.has_more {
-        return Err(invalid());
-    }
-    let budget = crate::progression::steps::key((&selection, &binding.scope))?;
-    let earlier = reader
-        .checked_progression_grants(prior, atlas_search::SourceRelationshipDirection::Outgoing)?;
-    let Some(class) = reader
-        .catalog
-        .spells
-        .get(provider)
-        .and_then(|s| s.class.clone())
-    else {
-        return Err(invalid());
-    };
-    let schedule = reader.class_schedule(&class)?;
-    let first_level = |rank: u8| -> Option<u8> {
-        let schedule = schedule.as_ref()?;
-        let ClassCastingEvidence::Table(table) = &schedule.casting else {
-            return None;
-        };
-        let entry = schedule
-            .features
-            .value
-            .as_ref()?
-            .iter()
-            .find(|row| row.target.as_ref() == Some(provider))?
-            .level
-            .value
-            .as_ref()?
-            .as_u64()?;
-        let column = usize::from(rank.checked_sub(1)?);
-        table
-            .levels
-            .iter()
-            .find(|row| {
-                u64::from(row.level) >= entry && row.slots.get(column).is_some_and(|n| n.count > 0)
-            })
-            .map(|row| row.level)
-    };
-    for link in &mut page.links {
-        let ProgressionPathAccessView::Access(route) = &mut link.route else {
-            continue;
-        };
-        let Some(award) = route.award.as_mut() else {
-            continue;
-        };
-        let Some(SpellBenefit::ClericList { rank }) = award.receipt.spell else {
-            continue;
-        };
-        use atlas_domain::SpellAdmission;
-        award.spell_budget = Some(budget.clone());
-        let duplicate = earlier.iter().any(|p| {
-            let receipt = &p.award.receipt;
-            receipt.target == award.receipt.target
-                && matches!(receipt.spell, Some(SpellBenefit::Rule { rule })
-                    if rule.limit == SpellLimit::MysteryGift && rule.change == SpellChange::Repertoire)
-        });
-        let admission = if duplicate {
-            route
-                .notes
-                .push("Already granted by your mystery. No additional pick.".into());
-            SpellAdmission::AlreadyGranted {
-                provider: prior.clone(),
+    Ok(Offers {
+        selections,
+        amount: rule.amount,
+        budget,
+    })
+}
+
+impl Offers {
+    pub(in crate::progression) fn project(mut self, page: &mut ProgressionGraphPageView) {
+        page.links.retain_mut(|link| {
+            let ProgressionPathAccessView::Access(route) = &mut link.route else {
+                return false;
+            };
+            let Some(award) = route.award.as_mut() else {
+                return false;
+            };
+            let Some(selection) = self.selections.remove(&route.id) else {
+                return false;
+            };
+            award.spell_amount = Some(self.amount);
+            award.spell_budget = Some(self.budget.clone());
+            match &selection.admission {
+                Some(SpellAdmission::AlreadyGranted { .. }) => route
+                    .notes
+                    .push("Already granted by your mystery. No additional pick.".into()),
+                Some(SpellAdmission::Repertoire { level, .. }) => route.notes.push(format!(
+                    "If selected, normally enters your repertoire at level {level}."
+                )),
+                _ => {}
             }
-        } else if let Some(base) = link.neighbor.identity.as_ref().and_then(|i| i.spell_rank)
-            && base == rank
-            && let Some(level) = first_level(rank)
-        {
-            route.notes.push(format!(
-                "If selected, normally enters your repertoire at level {level}."
-            ));
-            SpellAdmission::Repertoire {
-                class: class.clone(),
-                level,
-            }
-        } else {
-            SpellAdmission::Unresolved
-        };
-        award.spell_selection = Some(SpellSelection {
-            admission: Some(admission),
-            ..selection.clone()
+            award.spell_selection = Some(selection);
+            true
         });
+        page.links
+            .sort_by_key(|l| l.neighbor.identity.as_ref().and_then(|i| i.spell_rank));
     }
-    page.links
-        .sort_by_key(|l| l.neighbor.identity.as_ref().and_then(|i| i.spell_rank));
-    Ok(())
 }

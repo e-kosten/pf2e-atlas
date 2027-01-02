@@ -4,8 +4,8 @@ pub(in crate::progression) fn restriction(offer: &PoolOffer, member: &RecordKey)
     if let Some(spell) = &offer.spell
         && let Some(gifts) = spell.gifts.get(member)
         && let Advancement::Spell(source) = &spell.advancement
-        && let Benefit::Rule { rule } = source.effect
-        && let Some(family) = super::super::steps::gift_source(rule.limit)
+        && let Some(rule) = source.effect.pick()
+        && let Some(family) = super::super::steps::gift_source(rule.filter)
     {
         let mut names = vec![];
         for gift in gifts {
@@ -36,7 +36,7 @@ pub(in crate::progression) fn restriction(offer: &PoolOffer, member: &RecordKey)
             " or separate learning or discovery"
         };
         let names = names.join(" or ");
-        return if rule.limit == atlas_domain::SpellLimit::BloodlineGiftPool {
+        return if rule.filter == atlas_domain::SpellListFilter::BloodlineGiftPool {
             format!("Requires the {names} bloodline{alternative}.")
         } else {
             format!("Requires {names} as your {family}{alternative}.")
@@ -44,11 +44,11 @@ pub(in crate::progression) fn restriction(offer: &PoolOffer, member: &RecordKey)
     }
     if let Some(spell) = &offer.spell
         && let Advancement::Spell(source) = &spell.advancement
-        && let Benefit::Rule { rule } = source.effect
+        && let Some(rule) = source.effect.pick()
     {
         if matches!(
-            rule.limit,
-            atlas_domain::SpellLimit::AtWillDamage {
+            rule.filter,
+            atlas_domain::SpellListFilter::Damage {
                 deals_damage: false
             }
         ) {
@@ -86,7 +86,7 @@ pub(in crate::progression) fn source_notes(
 
 use atlas_domain::{
     Advancement, QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, QuerySetMatch,
-    SpellAdvancementEffect as Benefit, SpellPool, SpellRank,
+    SpellPool,
 };
 use std::collections::BTreeMap;
 
@@ -276,33 +276,14 @@ pub(in crate::progression) fn scoped_search(
         return None;
     };
     let spell = offer.spell.as_ref()?;
-    let Advancement::Spell(source) = &spell.advancement else {
+    if !spell.is_selection() {
+        return None;
+    }
+    let QueryExpression::AllOf { mut children } =
+        spell.candidates(*tradition, graph_rank)?.expression
+    else {
         return None;
     };
-    let (cantrip, common, rank) = match source.effect {
-        Benefit::Rule { rule } => {
-            let rank = match (rule.candidate_rank(), graph_rank) {
-                (SpellRank::CantripOrFirst, Some(0)) => SpellRank::Cantrip,
-                (SpellRank::CantripOrFirst, Some(1)) => SpellRank::Exact { rank: 1 },
-                (SpellRank::Through { maximum }, Some(rank))
-                    if rule.adds_each_level() && rank == maximum =>
-                {
-                    SpellRank::Exact { rank }
-                }
-                (rank, _) => rank,
-            };
-            (
-                rank == SpellRank::Cantrip,
-                rule.pool == SpellPool::Common,
-                rank,
-            )
-        }
-        _ => return None,
-    };
-    let mut children = atlas_record::progression::spell_choice_filters(*tradition, cantrip, common);
-    if let Benefit::Rule { rule } = source.effect {
-        atlas_record::progression::qualify_spell_pool(&mut children, rule.limit);
-    }
     let cmp = |field: &str, op, value| {
         QueryPredicate::new(QueryExpression::Compare {
             field: field.into(),
@@ -310,73 +291,6 @@ pub(in crate::progression) fn scoped_search(
             value,
         })
     };
-    if rank == SpellRank::CantripOrFirst {
-        children.push(cmp(
-            "spell.rank",
-            QueryCompare::Eq,
-            QueryLiteral::Number(1.into()),
-        ));
-        let alternatives = [
-            atlas_record::progression::spell_choice_filters(*tradition, true, common),
-            children,
-        ];
-        children = vec![QueryPredicate::new(QueryExpression::AnyOf {
-            children: alternatives
-                .into_iter()
-                .map(|children| QueryPredicate::new(QueryExpression::AllOf { children }))
-                .collect(),
-        })];
-    } else if !cantrip {
-        let (op, n) = match rank {
-            SpellRank::Exact { rank } => (QueryCompare::Eq, rank),
-            SpellRank::Through { maximum } => (QueryCompare::Lte, maximum),
-            _ => return None,
-        };
-        children.push(cmp("spell.rank", op, QueryLiteral::Number(n.into())));
-    }
-    // Listed rank can differ from printed rank. The exact exceptions
-    // form their own branch, before refinements that apply to both.
-    let gifts: Vec<_> = spell
-        .gifts
-        .iter()
-        .filter(|(_, g)| g.iter().any(|gift| gift.off_list))
-        .map(|(key, _)| QueryLiteral::String(key.to_string()))
-        .collect();
-    if !gifts.is_empty() {
-        // The offer still selects non-focus spells (or cantrips). Keep Kind
-        // in the outer conjunction so normal Search tools see that scope.
-        let (mut shared, ordinary): (Vec<_>, Vec<_>) =
-            children
-                .into_iter()
-                .partition(|term| match &term.expression {
-                    QueryExpression::In { field, .. } => field == "kind",
-                    QueryExpression::Compare { field, .. } => field == "spell.focus",
-                    _ => false,
-                });
-        shared.push(QueryPredicate::new(QueryExpression::AnyOf {
-            children: vec![
-                QueryPredicate::new(QueryExpression::AllOf { children: ordinary }),
-                QueryPredicate::new(QueryExpression::In {
-                    field: atlas_domain::query::RECORD_KEY.into(),
-                    values: gifts,
-                }),
-            ],
-        }));
-        children = shared;
-    }
-    if !spell.excluded_packs.is_empty() {
-        children.push(QueryPredicate::new(QueryExpression::Not {
-            predicate: Box::new(QueryPredicate::new(QueryExpression::In {
-                field: "source.pack.id".into(),
-                values: spell
-                    .excluded_packs
-                    .iter()
-                    .cloned()
-                    .map(QueryLiteral::String)
-                    .collect(),
-            })),
-        }));
-    }
     for (key, value) in filters.iter().filter(|_| !filters.contains_key(NAME)) {
         match key.as_str() {
             RANK => children.push(cmp(

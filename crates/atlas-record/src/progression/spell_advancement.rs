@@ -78,26 +78,6 @@ impl SpellAdvancementPreparation {
         }
         Ok(())
     }
-    /// A literal decision may already be represented by its typed awards.
-    /// Compare the full authored allowance. A prior answer can narrow a
-    /// visit without creating another picker for the remaining spells.
-    fn covers_literal(&self, key: &RecordKey, picks: u8) -> bool {
-        let (Some(row), Some(candidates)) =
-            (self.source(key), super::decisions::literal_candidates(key))
-        else {
-            return false;
-        };
-        row.kind == sources::Kind::Benefit
-            && !row.spells.is_empty()
-            && row.spells.len() == candidates.len()
-            && row.spells.iter().all(|spell| {
-                candidates.contains_key(spell)
-                    && row
-                        .member(spell)
-                        .is_some_and(|(rule, _)| rule.picks() == Some(picks))
-            })
-    }
-
     fn shared_terms(&self, key: &RecordKey) -> Option<&str> {
         self.source(key)?.shared_terms.as_deref()
     }
@@ -107,10 +87,7 @@ impl SpellAdvancementPreparation {
         key: &RecordKey,
         receipt: &atlas_domain::Receipt,
     ) -> Option<atlas_domain::SpellSelection> {
-        let atlas_domain::SpellBenefit::Rule { rule } = receipt.spell? else {
-            return None;
-        };
-        rule.picks()?;
+        let (pool, rank, _) = receipt.spell.as_ref()?.choice_terms()?;
         let row = self.source(key)?;
         let occurrences = if row.occurrences.is_empty() {
             Vec::new()
@@ -134,9 +111,8 @@ impl SpellAdvancementPreparation {
             owner: row.parent.clone().unwrap_or_else(|| key.clone()),
             extension: row.parent.as_ref().map(|_| key.clone()),
             field: receipt.field.clone(),
-            pool: rule.pool,
-            rank: rule.selection_rank(),
-            amount: rule.amount,
+            pool,
+            rank,
         })
     }
     /// Class schedule governing a dependent list selection. The source
@@ -148,19 +124,6 @@ impl SpellAdvancementPreparation {
             .find(|c| c.slug.eq_ignore_ascii_case(name))?;
         RecordKey::parse(&format!("classes:{}", class.id)).ok()
     }
-    /// Return a common outcome only for finite, independently declared benefits.
-    fn named_benefit(&self, key: &RecordKey) -> Option<atlas_domain::SpellChange> {
-        let row = self.source(key)?;
-        if row.kind != sources::Kind::Benefit {
-            return None;
-        }
-        let change = row.member(row.spells.first()?)?.0.change;
-        row.spells
-            .iter()
-            .all(|k| row.member(k).is_some_and(|(r, _)| r.change == change))
-            .then_some(change)
-    }
-
     fn spell_class(&self, key: &RecordKey) -> Option<&str> {
         let rule = self.source(key)?;
         if rule.spells.is_empty() && rule.curriculum.is_empty() {
@@ -228,7 +191,25 @@ impl SpellAdvancementPreparation {
                         row.written_names.get(target).map(String::as_str),
                     )
                 })?;
+                // Determine the relationship from the full source before any
+                // request narrows or pages the awards.
+                let choices = awards
+                    .iter()
+                    .filter_map(|a| {
+                        let benefit = a.receipt.spell.as_ref()?;
+                        (benefit.choice_terms()?.0 == atlas_domain::SpellPool::Named)
+                            .then(|| benefit.change())
+                    })
+                    .collect::<Vec<_>>();
                 for award in &mut awards {
+                    award.proof.alongside_choice = award.receipt.role
+                        == atlas_domain::ReceiptRole::Automatic
+                        && award.condition.is_none()
+                        && award
+                            .receipt
+                            .spell
+                            .as_ref()
+                            .is_some_and(|b| choices.contains(&b.change()));
                     award.proof.spell_selection = self.selection(key, &award.receipt);
                     award.proof.member_tradition = row.member_tradition(&award.receipt.target);
                     award.proof.spell_class = self.spell_class(key).map(str::to_owned);
@@ -490,7 +471,7 @@ pub(in crate::progression) fn pinned() -> &'static SpellAdvancementPreparation {
             ] {
                 visit(&root.join(dir), &mut |path, value| {
                     let k = format!("{pack}:{}", value["_id"].as_str().unwrap());
-                    if matches!(pack, "spells-srd" | "classfeatures")
+                    if matches!(pack, "spells-srd" | "classfeatures" | "feats-srd")
                         || sources::review(&RecordKey::parse(&k).unwrap()).is_some()
                     {
                         add(record(pack, value), std::fs::read(path).unwrap());
@@ -667,15 +648,13 @@ mod tests {
                 assert_eq!(row.mode, Some(mode));
                 assert_eq!(row.tradition, Some(tradition));
             }
-            let Effect::Rule { rule } = dedication[0].effect else {
-                panic!("typed dedication choice")
-            };
+            let rule = dedication[0].effect.pick().unwrap();
             use atlas_domain::{SpellChange as Change, SpellPool as Pool, SpellRank as Rank};
             assert_eq!(rule.learned_rank, Rank::Cantrip);
             if mode == CastingMode::Prepared {
                 assert_eq!(
-                    (rule.change, rule.pool, rule.amount),
-                    (Change::Book, Pool::Common, sources::choose(4))
+                    (rule.change, rule.pool, rule.count),
+                    (Change::Book, Pool::Common, 4)
                 );
                 assert_eq!(
                     dedication[1].effect,
@@ -686,12 +665,8 @@ mod tests {
                 );
             } else {
                 assert_eq!(
-                    (rule.change, rule.pool, rule.amount),
-                    (
-                        Change::Repertoire,
-                        Pool::CommonOrLearned,
-                        sources::choose(2)
-                    )
+                    (rule.change, rule.pool, rule.count),
+                    (Change::Repertoire, Pool::CommonOrLearned, 2)
                 );
             }
             let mut slots = Vec::new();
@@ -714,8 +689,12 @@ mod tests {
                         Effect::SignatureSpell { ordinal } => {
                             signatures.push((row.level.unwrap_or(level), ordinal))
                         }
-                        Effect::RankAdditions { rule } => {
-                            additions.push((rule.change, rule.picks()))
+                        Effect::RankAdditions { study, count, .. } => {
+                            let change = match study {
+                                atlas_domain::RankStudy::Repertoire { .. } => Change::Repertoire,
+                                atlas_domain::RankStudy::Book { store, .. } => store.destination(),
+                            };
+                            additions.push((change, Some(count)))
                         }
                         _ => panic!("unresolved stage {row:?}"),
                     }
@@ -827,10 +806,6 @@ mod tests {
                 .iter()
                 .filter(|s| matches!(s.effect, Effect::RankAdditions { .. }))
             {
-                let Effect::RankAdditions { rule } = source.effect else {
-                    unreachable!()
-                };
-                assert_eq!(rule.change, change);
                 let slot = stages
                     .iter()
                     .find(|s| {
@@ -843,15 +818,10 @@ mod tests {
                     .unwrap()
                     .triggered_learning(slot, source)
                     .unwrap();
+                let pick = offer.effect.pick().unwrap();
                 assert_eq!(
-                    offer.effect,
-                    Effect::Rule {
-                        rule: atlas_domain::SpellRule {
-                            learned_rank: rank,
-                            slot_rank: Rank::Exact { rank: 2 },
-                            ..rule
-                        }
-                    }
+                    (pick.change, pick.learned_rank, pick.trigger),
+                    (change, rank, atlas_domain::SpellTrigger::NewRank)
                 );
             }
         }
@@ -939,18 +909,27 @@ mod tests {
         let [stage] = oracle.as_slice() else {
             panic!("one cantrip offer")
         };
-        let Effect::Rule { rule } = stage.effect else {
-            panic!("cantrip rule")
-        };
+        let rule = stage.effect.pick().unwrap();
         assert_eq!(
-            (rule.learned_rank, rule.pool, rule.limit, rule.picks()),
-            (Rank::Cantrip, Pool::CommonOrLearned, Limit::None, Some(2))
+            (rule.learned_rank, rule.pool, rule.filter, rule.count),
+            (
+                Rank::Cantrip,
+                Pool::CommonOrLearned,
+                atlas_domain::SpellListFilter::Ordinary,
+                2
+            )
         );
         assert!(!stage.written.contains("mystery"));
         let basic = rows("feats/archetype/oracle/basic-oracle-spellcasting");
-        assert!(basic.iter().any(
-            |s| matches!(s.effect,Effect::RankAdditions{rule} if rule.limit==Limit::MysteryGiftPool)
-        ));
+        assert!(basic.iter().any(|s| matches!(
+            s.effect,
+            Effect::RankAdditions {
+                study: atlas_domain::RankStudy::Repertoire {
+                    filter: atlas_domain::SpellListFilter::MysteryGiftPool
+                },
+                ..
+            }
+        )));
         let mut grants = vec![];
         let mut notes = vec![];
         prepared.benefits(

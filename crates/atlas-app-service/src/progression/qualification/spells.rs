@@ -1,23 +1,82 @@
 //! Context belongs to a particular award, not to the spell's own entry.
 use atlas_app_model::ProgressionAccessOccurrenceView as Occurrence;
 use atlas_domain::{
-    DivineFont, PsiCantripRole, Receipt, ReceiptRole, SourceRecordSummary, SpellBenefit,
-    SpellDuration, SpellItemUse,
+    DivineFont, InnateUses, PsiCantripRole, Receipt, ReceiptRole, SourceRecordSummary,
+    SpellBenefit, SpellDuration, SpellItemUse,
 };
+
+pub(super) fn picker_heading(receipt: &Receipt) -> Option<&'static str> {
+    use atlas_domain::{SpellChange, SpellLimit};
+    Some(match receipt.spell.as_ref()? {
+        SpellBenefit::ClericList { .. } => "Cleric spell list",
+        SpellBenefit::Curriculum { .. } => "Curriculum",
+        SpellBenefit::Rule { rule }
+            if matches!(
+                rule.limit,
+                SpellLimit::InitialSchool | SpellLimit::AdvancedSchool
+            ) =>
+        {
+            "School spells"
+        }
+        benefit
+            if benefit.change() == SpellChange::Repertoire
+                && receipt.role == ReceiptRole::Automatic =>
+        {
+            "Repertoire grants"
+        }
+        _ => return None,
+    })
+}
+
+fn curriculum_count(receipt: &Receipt) -> Option<u8> {
+    let (_, _, atlas_domain::SpellAmount::Choose { maximum, .. }) =
+        receipt.spell.as_ref()?.choice_terms()?
+    else {
+        return None;
+    };
+    Some(maximum)
+}
 
 pub(super) fn group(
     receipt: &Receipt,
     timing: atlas_domain::OutcomeTiming,
     member_tradition: bool,
 ) -> Option<String> {
-    let SpellBenefit::Rule { rule } = receipt.spell? else {
+    if matches!(receipt.spell, Some(SpellBenefit::FontPreparation { .. })) {
+        return Some(format!("Font spells · Level {}", timing.earliest_level?));
+    }
+    if let Some(SpellBenefit::Innate {
+        origin,
+        uses: InnateUses::SharedDaily,
+        ..
+    }) = receipt.spell
+    {
+        let tradition = origin
+            .tradition()
+            .filter(|_| !member_tradition)
+            .map_or(String::new(), |t| format!("{t:?} · "));
+        return Some(format!(
+            "{tradition}Once per day · Choose when casting · Level {}",
+            timing.earliest_level?
+        ));
+    }
+    if let Some(SpellBenefit::Curriculum { rank, .. }) = &receipt.spell {
+        let level = timing.earliest_level?;
+        let count = curriculum_count(receipt)?;
+        let label = match rank {
+            atlas_domain::SpellRank::Cantrip => "Cantrips".to_owned(),
+            atlas_domain::SpellRank::Exact { rank } => format!("Rank {rank}"),
+            _ => return None,
+        };
+        return Some(format!("{label} · Level {level} · Choose {count}"));
+    }
+    let SpellBenefit::Rule { rule } = receipt.spell.as_ref()? else {
         return None;
     };
     use atlas_domain::{SpellChange as Change, SpellLimit as Limit};
     let level = timing.earliest_level?;
     if rule.change == Change::Preparation {
         match rule.limit {
-            Limit::FontPermission => return Some(format!("Font spells · Level {level}")),
             Limit::BothFonts => return Some(format!("Either font · Level {level}")),
             Limit::BattleFont => return Some(format!("Battle auras · Level {level}")),
             _ => {}
@@ -40,7 +99,6 @@ pub(super) fn group(
             "Choose one · Once per day · Your chosen sin’s spells through rank {school_maximum} also qualify"
         )),
         Limit::NewRituals => Some(format!("Learn {} new rituals", rule.picks()?)),
-        Limit::SharedDailyChoice => Some("Once per day · Choose when casting".to_owned()),
         Limit::PreparedDailyChoice => Some("Choose one each day · Cast once".to_owned()),
         Limit::PreparedCantripChoice => Some("Choose one cantrip each day".to_owned()),
         Limit::SlotFreeChoice => Some("Choose one · Cast once per day without a slot".into()),
@@ -82,7 +140,7 @@ const ATTUNED: &str = "Spells from this apparition are signature spells while at
 
 pub(super) fn series_note(receipt: &Receipt) -> Option<String> {
     use atlas_domain::{SpellChange as Change, SpellLimit as Limit};
-    let SpellBenefit::Rule { rule } = receipt.spell? else {
+    let SpellBenefit::Rule { rule } = receipt.spell.as_ref()? else {
         return None;
     };
     match (rule.change, rule.limit) {
@@ -133,7 +191,7 @@ pub(crate) fn summary(
     receipt: &Receipt,
     target: Option<&SourceRecordSummary>,
 ) -> Option<(String, Vec<String>)> {
-    let spell = receipt.spell?;
+    let spell = receipt.spell.as_ref()?;
     let mut notes = Vec::new();
     let base = target.and_then(super::super::spell_rank);
     let ranked = |notes: &mut Vec<String>, label: &str, listed: u8| {
@@ -149,7 +207,82 @@ pub(crate) fn summary(
         }
         format!("{label} · Rank {listed}")
     };
+    let innate = |notes: &mut Vec<String>, recipient, cast_rank, tr: String, frequency: String| {
+        use atlas_domain::SpellRank::*;
+        let recipient = match recipient {
+            atlas_domain::SpellRecipient::Caster => "",
+            atlas_domain::SpellRecipient::Follower => "Follower · ",
+            atlas_domain::SpellRecipient::Ally => "Ally · ",
+            atlas_domain::SpellRecipient::Familiar => "Familiar · ",
+            atlas_domain::SpellRecipient::Eidolon => "Eidolon · ",
+        };
+        let text = if tr.is_empty() {
+            format!("{recipient}Innate spell · {frequency}")
+        } else {
+            format!("{recipient}{tr}innate spell · {frequency}")
+        };
+        match cast_rank {
+            Arcana {
+                base,
+                master,
+                legendary,
+            } => {
+                notes.push(format!("Rank {master} if you’re a master in Arcana, or rank {legendary} if you’re legendary."));
+                ranked(notes, &text, base)
+            }
+            Exact { rank } => ranked(notes, &text, rank),
+            HalfLevelMinus { ranks } => {
+                format!("{text} · Half your level rounded up, minus {ranks}")
+            }
+            HalfLevelUp => format!("{text} · Heightens with level"),
+            Highest { offset: 1 } => format!("{text} · One rank below your highest"),
+            Heightening {
+                initial,
+                first_level,
+                increment,
+                interval,
+                maximum,
+            } => {
+                let next = initial + increment;
+                if next == maximum {
+                    notes.push(format!("Rank {maximum} at level {first_level}."));
+                } else {
+                    notes.push(format!("Rank {next} at level {first_level}, then +{increment} every {interval} levels up to rank {maximum}."));
+                }
+                ranked(notes, &text, initial)
+            }
+            _ => text,
+        }
+    };
     let label = match spell {
+        SpellBenefit::Innate {
+            uses,
+            origin,
+            cast_rank,
+            ..
+        } => {
+            match uses.duration() {
+                SpellDuration::Item { condition } => notes.push(item_requirement(condition).into()),
+                SpellDuration::WithinTerritory => {
+                    notes.push("Within your claimed territory.".into())
+                }
+                _ => {}
+            }
+            let tr = origin
+                .tradition()
+                .map_or(String::new(), |t| format!("{t:?} "));
+            let frequency = match uses {
+                InnateUses::AtWill { .. } => "at will",
+                InnateUses::SharedDaily => "choose when casting · One shared daily use",
+            };
+            innate(
+                &mut notes,
+                atlas_domain::SpellRecipient::Caster,
+                *cast_rank,
+                tr,
+                frequency.into(),
+            )
+        }
         SpellBenefit::Rule { rule } => {
             use atlas_domain::{SpellChange::*, SpellLimit::*, SpellRank::*};
             match rule.duration {
@@ -193,23 +326,6 @@ pub(crate) fn summary(
                 }
                 Signature if rule.limit == SignatureIfKnown => {
                     "Signature if already in your repertoire".into()
-                }
-                Book => {
-                    let count = rule.picks().unwrap_or(1);
-                    let scope = match rule.pool {
-                        atlas_domain::SpellPool::CurriculumAndBranch => {
-                            "the trunk and your chosen branch together"
-                        }
-                        atlas_domain::SpellPool::CurriculumAndSin => {
-                            "the school and your chosen sin together"
-                        }
-                        _ => "the curriculum",
-                    };
-                    notes.push(format!("Choose {count} for your spellbook from {scope}."));
-                    match rule.listed_rank {
-                        Exact { rank } => format!("Curriculum choice · Rank {rank}"),
-                        _ => "Curriculum cantrip".into(),
-                    }
                 }
                 Repertoire => {
                     let title = match rule.limit {
@@ -313,7 +429,7 @@ pub(crate) fn summary(
                         PetSpell { hourly: false } => {
                             "choose one · Your pet only · Once per day".to_owned()
                         }
-                        AtWill | AtWillDamage { .. } | InnateChoice => "at will".to_owned(),
+                        AtWillDamage { .. } | InnateChoice => "at will".to_owned(),
                         PerDay { count: 2 } => "twice per day".to_owned(),
                         PerDay { count } => format!("{count} times per day"),
                         PerWeek { count: 1 } => "once per week".to_owned(),
@@ -347,9 +463,6 @@ pub(crate) fn summary(
                             )
                         }
                         DailyRoll {rolls,sides,face} => format!("roll {rolls}d{sides} during daily preparations · Cast once for each {face} rolled"),
-                        SharedDailyChoice => {
-                            "choose when casting · One shared daily use".to_owned()
-                        }
                         PreparedDailyChoice => {
                             "choose during daily preparations · Once that day".to_owned()
                         }
@@ -360,44 +473,7 @@ pub(crate) fn summary(
                         UnspecifiedFrequency => "frequency unspecified".to_owned(),
                         _ => "once per day".to_owned(),
                     };
-                    let recipient = match rule.recipient {
-                        atlas_domain::SpellRecipient::Caster => "",
-                        atlas_domain::SpellRecipient::Follower => "Follower · ",
-                        atlas_domain::SpellRecipient::Ally => "Ally · ",
-                        atlas_domain::SpellRecipient::Familiar => "Familiar · ",
-                        atlas_domain::SpellRecipient::Eidolon => "Eidolon · ",
-                    };
-                    let text = if tr.is_empty() {
-                        format!("{recipient}Innate spell · {frequency}")
-                    } else {
-                        format!("{recipient}{tr}innate spell · {frequency}")
-                    };
-                    match rule.cast_rank {
-                        Arcana{base,master,legendary}=>{
-                            notes.push(format!("Rank {master} if you’re a master in Arcana, or rank {legendary} if you’re legendary."));
-                            ranked(&mut notes,&text,base)
-                        }
-                        Exact { rank } => ranked(&mut notes, &text, rank),
-                        HalfLevelMinus { ranks } => format!("{text} · Half your level rounded up, minus {ranks}"),
-                        HalfLevelUp => format!("{text} · Heightens with level"),
-                        Highest { offset: 1 } => format!("{text} · One rank below your highest"),
-                        Heightening {
-                            initial,
-                            first_level,
-                            increment,
-                            interval,
-                            maximum,
-                        } => {
-                            let next = initial + increment;
-                            if next == maximum {
-                                notes.push(format!("Rank {maximum} at level {first_level}."));
-                            } else {
-                                notes.push(format!("Rank {next} at level {first_level}, then +{increment} every {interval} levels up to rank {maximum}."));
-                            }
-                            ranked(&mut notes, &text, initial)
-                        }
-                        _ => text,
-                    }
+                    innate(&mut notes,rule.recipient,rule.cast_rank,tr,frequency)
                 }
                 Focus => match rule.limit {
                     DomainSpell => "Initial domain spell".into(),
@@ -435,13 +511,34 @@ pub(crate) fn summary(
                 _ => "Spell benefit".into(),
             }
         }
-        SpellBenefit::ClericList { rank } => ranked(&mut notes, "Cleric spell list", rank),
+        SpellBenefit::Curriculum { pool, rank, .. } => {
+            let count = curriculum_count(receipt)?;
+            let scope = match pool {
+                atlas_domain::SpellPool::CurriculumAndBranch => {
+                    "the trunk and your chosen branch together"
+                }
+                atlas_domain::SpellPool::CurriculumAndSin => {
+                    "the school and your chosen sin together"
+                }
+                _ => "the curriculum",
+            };
+            notes.push(format!("Choose {count} for your spellbook from {scope}."));
+            match rank {
+                atlas_domain::SpellRank::Exact { rank } => {
+                    format!("Curriculum choice · Rank {rank}")
+                }
+                _ => "Curriculum cantrip".into(),
+            }
+        }
+        SpellBenefit::FontPreparation { font } => match font {
+            DivineFont::Heal => "Prepare in healing font slots".into(),
+            DivineFont::Harm => "Prepare in harmful font slots".into(),
+        },
+        SpellBenefit::SacrificePreparation { .. } => "Cast by sacrificing a prepared spell".into(),
+        SpellBenefit::ClericList { rank } => ranked(&mut notes, "Cleric spell list", *rank),
         SpellBenefit::Devotion { requires_font } => {
             if let Some(font) = requires_font {
-                let font = match font {
-                    DivineFont::Heal => "heal",
-                    DivineFont::Harm => "harm",
-                };
+                let font = font.as_str();
                 notes.push(format!("Your deity must allow {font}."));
             }
             if receipt.role == ReceiptRole::Offer {
@@ -460,7 +557,7 @@ pub(crate) fn summary(
             };
             format!("{role} psi cantrip")
         }
-        SpellBenefit::Repertoire { rank } => ranked(&mut notes, "Psychic repertoire", rank),
+        SpellBenefit::Repertoire { rank } => ranked(&mut notes, "Psychic repertoire", *rank),
     };
     Some((label, notes))
 }

@@ -58,11 +58,7 @@ fn pinned_feat_rules(path: &str, level: u8) -> Vec<(SpellRule, atlas_domain::Out
     pinned_rules("feats-srd", &format!("feats/class/{path}"), Some(level))
 }
 
-fn pinned_rules(
-    pack: &str,
-    path: &str,
-    level: Option<u8>,
-) -> Vec<(SpellRule, atlas_domain::OutcomeTrigger)> {
+fn pinned_grants(pack: &str, path: &str) -> Vec<Grant> {
     use sha2::{Digest, Sha256};
     let file = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
         .join(format!("packs/pf2e/{path}.json"));
@@ -79,6 +75,79 @@ fn pinned_rules(
     let mut unresolved = Vec::new();
     pinned().benefits(&record, None, &mut grants, &mut unresolved);
     assert!(unresolved.is_empty());
+    grants
+}
+
+#[test]
+#[ignore = "requires the pinned source"]
+fn adaptive_adept_has_one_grant_guarded_by_the_earlier_tradition() {
+    let grants = pinned_grants("feats-srd", "feats/ancestry/human/level-5/adaptive-adept");
+    let [selection] = grants.as_slice() else {
+        panic!("expected a single choice and three consequences")
+    };
+    assert_eq!(selection.steps.len(), 7);
+    let answers = selection
+        .steps
+        .iter()
+        .take(4)
+        .map(|step| {
+            let Some(ActivationCondition::Test(GuardTest::PriorSelection {
+                providers,
+                flag,
+                value,
+            })) = &step.condition
+            else {
+                panic!()
+            };
+            assert_eq!(providers, &["feats-srd:X9tKWtQrAcmn26Nv"]);
+            assert_eq!(flag, "alternate-tradition");
+            value.as_str()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(answers, ["arcane", "divine", "occult", "primal"]);
+}
+
+#[test]
+#[ignore = "requires the pinned source"]
+fn font_has_one_capacity_total_at_each_milestone() {
+    use atlas_domain::{Effect as Outcome, OutcomeTrigger::*};
+    let grants = pinned_grants("classfeatures", "class-features/divine-font");
+    let slots: Vec<_> = grants
+        .iter()
+        .flat_map(|g| &g.steps)
+        .map(|step| {
+            let [Outcome::Advancement(a)] = step.effects.as_slice() else {
+                panic!()
+            };
+            let Advancement::Spell(s) = a.as_ref() else {
+                panic!()
+            };
+            let Effect::FontSlots {
+                count,
+                permission: atlas_domain::FontPermission::DeityChoice,
+            } = s.effect
+            else {
+                panic!()
+            };
+            (step.timing.earliest_level, step.timing.trigger, count)
+        })
+        .collect();
+    assert_eq!(
+        slots,
+        [
+            (Some(1), Acquisition, 4),
+            (Some(5), Level, 5),
+            (Some(15), Level, 6)
+        ]
+    );
+}
+
+fn pinned_rules(
+    pack: &str,
+    path: &str,
+    level: Option<u8>,
+) -> Vec<(SpellRule, atlas_domain::OutcomeTrigger)> {
+    let grants = pinned_grants(pack, path);
     grants
         .into_iter()
         .flat_map(|grant| grant.steps)
@@ -285,7 +354,7 @@ fn learning_restricts_failed_retries_without_awarding_the_spell_on_attempt() {
     assert_eq!(success.limit, Limit::SuccessfulCheckAndInstruction);
 }
 
-fn prepared_rules(feature: &str) -> Vec<SpellRule> {
+fn prepared_rules(feature: &str) -> Vec<Effect> {
     let record = crate::progression::tests::record(
         "classfeatures",
         serde_json::json!({"_id":feature.split_once(':').unwrap().1,"name":"Spellcasting","type":"feat","system":{"level":{"value":1}}}),
@@ -296,7 +365,7 @@ fn prepared_rules(feature: &str) -> Vec<SpellRule> {
     pinned().benefits(&record, Some(&schedule), &mut grants, &mut Vec::new());
     stages(grants)
         .into_iter()
-        .map(|(stage, _)| terms(&stage))
+        .map(|(stage, _)| stage.effect)
         .collect()
 }
 
@@ -306,34 +375,33 @@ fn prepared_access_and_learning_are_conjunctive_except_for_starting_dirge_choice
     use atlas_domain::SpellPool as Pool;
     let additions = prepared_rules("classfeatures:1qt9KS6pCqXK8NQd")
         .into_iter()
+        .filter_map(|effect| effect.pick())
         .filter(|rule| rule.change == Change::Dirge)
         .collect::<Vec<_>>();
     assert_eq!(additions.len(), 21);
     assert!(
         additions[..2]
             .iter()
-            .all(|rule| rule.trigger == Trigger::Acquisition
-                && rule.pool == Pool::CommonOrAccess
-                && rule.is_list_pick())
+            .all(|rule| rule.trigger == Trigger::Acquisition && rule.pool == Pool::CommonOrAccess)
     );
     assert!(
         additions[2..]
             .iter()
             .all(|rule| rule.trigger == Trigger::Level
-                && rule.pool == Pool::CommonOrAccessAndLearned
-                && rule.is_list_pick())
+                && rule.pool == Pool::CommonOrAccessAndLearned)
     );
     for feature in [
         "classfeatures:AvNbdGSOTWNRgcxs",
         "classfeatures:b8pnRxGuNzG0buuh",
         "classfeatures:h825m7hd9qDO3369",
     ] {
-        let preparation = prepared_rules(feature)
-            .into_iter()
-            .find(|rule| rule.change == Change::Preparation)
-            .unwrap();
-        assert_eq!(preparation.pool, Pool::CommonOrAccessAndLearned);
-        assert!(!preparation.is_list_pick());
+        assert_eq!(
+            prepared_rules(feature)
+                .iter()
+                .filter(|e| matches!(e, Effect::PrepareFromList))
+                .count(),
+            1
+        );
     }
 }
 
@@ -342,12 +410,28 @@ fn prepared_access_and_learning_are_conjunctive_except_for_starting_dirge_choice
 fn witches_teach_the_familiar_without_also_learning_the_spell_themselves() {
     use atlas_domain::{SpellOrigin, SpellRecipient};
     let casting = prepared_rules("classfeatures:zT6QiTMxxj8JYoN9");
-    assert!(casting.iter().all(|rule| rule.change != Change::Learned));
-    assert!(casting.iter().any(|rule| rule.change == Change::Familiar
-        && rule.recipient == SpellRecipient::Familiar
-        && rule.trigger == Trigger::Level));
+    assert!(
+        casting
+            .iter()
+            .all(|effect| !matches!(effect,Effect::Rule{rule} if rule.change==Change::Learned))
+    );
+    assert!(
+        casting
+            .iter()
+            .filter_map(Effect::pick)
+            .any(|rule| rule.change == Change::Familiar
+                && rule.recipient == SpellRecipient::Familiar
+                && rule.trigger == Trigger::Level)
+    );
     let learning = prepared_rules("classfeatures:yksPhweBZYVCsE1A")
         .into_iter()
+        .filter_map(|effect| {
+            if let Effect::Rule { rule } = effect {
+                Some(rule)
+            } else {
+                None
+            }
+        })
         .filter(|rule| rule.change == Change::Learned)
         .collect::<Vec<_>>();
     assert_eq!(learning.len(), 2);
@@ -393,20 +477,26 @@ fn swaps_and_retraining_are_scoped_to_the_original_source() {
             SpellTradition::Occult,
             SpellTradition::Primal,
         ] {
-            for trigger in [Trigger::Retraining, Trigger::LevelWithLearning] {
-                let swaps = rows
-                    .iter()
-                    .filter_map(|(stage, _)| {
-                        let rule = terms(stage);
-                        (stage.tradition == Some(t)
-                            && rule.change == Change::Swap
-                            && rule.trigger == trigger)
-                            .then_some(rule)
-                    })
-                    .collect::<Vec<_>>();
-                assert_eq!(swaps.len(), 1);
-                assert_eq!(swaps[0].limit, Limit::ProtectedRepertoire { origin });
-            }
+            let changes = rows
+                .iter()
+                .filter(|(stage, _)| stage.tradition == Some(t))
+                .filter_map(|(stage, _)| match stage.effect {
+                    Effect::SwapOnLearning { protected } => {
+                        Some((Trigger::LevelWithLearning, protected))
+                    }
+                    Effect::RetrainRepertoire { protected } => {
+                        Some((Trigger::Retraining, protected))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                changes,
+                [
+                    (Trigger::LevelWithLearning, Some(origin)),
+                    (Trigger::Retraining, Some(origin))
+                ]
+            );
         }
     }
 }
@@ -548,9 +638,9 @@ fn pinned_entry_guards_and_class_expansion_keep_distinct_benefits() {
     let archer = read("archetype/eldritch-archer/eldritch-archer-dedication");
     assert_eq!(archer.len(), 4);
     for (stage, condition) in archer {
-        let rule = terms(&stage);
+        let rule = stage.effect.pick().unwrap();
         assert_eq!(rule.trigger, Trigger::WithoutSlotCasting);
-        assert_eq!(rule.limit, Limit::SpellAttack);
+        assert_eq!(rule.filter, atlas_domain::SpellListFilter::SpellAttack);
         assert!(condition.is_some());
     }
     let gunner = read("archetype/beast-gunner/level-6/beast-gunner-dedication");
@@ -560,19 +650,17 @@ fn pinned_entry_guards_and_class_expansion_keep_distinct_benefits() {
             .filter(|(s, _)| s.tradition == Some(t))
             .map(|(s, c)| {
                 assert!(c.is_some());
-                terms(s)
+                s.effect.pick().unwrap()
             })
             .collect::<Vec<_>>();
         assert_eq!(rows.len(), 3);
-        assert!(
-            rows.iter()
-                .any(|r| r.trigger == Trigger::Acquisition && r.limit == Limit::SpellAttack)
-        );
+        assert!(rows.iter().any(|r| r.trigger == Trigger::Acquisition
+            && r.filter == atlas_domain::SpellListFilter::SpellAttack));
         for change in [Change::Preparation, Change::Repertoire] {
             assert!(rows.iter().any(|r| r.trigger == Trigger::PriorSlotCasting
                 && r.change == change
-                && r.limit == Limit::None
-                && r.picks() == Some(1)));
+                && r.filter == atlas_domain::SpellListFilter::Ordinary
+                && r.count == 1));
         }
     }
     let expansion = read("class/shared-class-feats/level-2/cantrip-expansion");
@@ -632,12 +720,12 @@ fn dedication_cantrips_keep_casting_history_separate_from_access_and_attack_limi
     };
     let prophet = read("prophet-of-kalistrade/prophet-of-kalistrade-dedication");
     assert_eq!(prophet.len(), 1);
-    let rule = terms(&prophet[0].0);
+    let rule = prophet[0].0.effect.pick().unwrap();
     assert_eq!(rule.trigger, Trigger::WithoutSlotCasting);
     assert_eq!(rule.pool, Pool::Common);
     assert_eq!(rule.learned_rank, Rank::Cantrip);
-    assert_eq!(rule.picks(), Some(2));
-    assert_eq!(rule.limit, Limit::None);
+    assert_eq!(rule.count, 2);
+    assert_eq!(rule.filter, atlas_domain::SpellListFilter::Ordinary);
     assert!(prophet[0].1.is_some());
     let named = pinned().source(&key("feats-srd:OGCb4N1RL0w6JkR8")).unwrap();
     for target in ["spells-srd:Qw3fnUlaUbnn7ipC", "spells-srd:OhD2Z6rIGGD5ocZA"] {
@@ -649,12 +737,15 @@ fn dedication_cantrips_keep_casting_history_separate_from_access_and_attack_limi
     let bloodrager = read("bloodrager/bloodrager-dedication");
     assert_eq!(bloodrager.len(), 2);
     for (spell, _) in bloodrager {
-        let rule = terms(&spell);
+        let rule = spell.effect.pick().unwrap();
         assert_eq!(rule.trigger, Trigger::Acquisition);
         assert_eq!(rule.learned_rank, Rank::Cantrip);
         assert_eq!(rule.pool, Pool::CommonOrAccess);
-        assert_eq!(rule.picks(), Some(2));
-        assert_eq!(rule.limit, Limit::MinimumSpellAttacks { count: 1 });
+        assert_eq!(rule.count, 2);
+        assert_eq!(
+            rule.filter,
+            atlas_domain::SpellListFilter::MinimumSpellAttacks { count: 1 }
+        );
         assert!(!spell.written.contains("New ranks"));
     }
     let mage = read("cathartic-mage/cathartic-mage-dedication");
@@ -667,13 +758,24 @@ fn dedication_cantrips_keep_casting_history_separate_from_access_and_attack_limi
     ] {
         let mut branches = vec![];
         for (spell, guard) in mage.iter().filter(|(s, _)| s.tradition == Some(tradition)) {
-            let rule = terms(spell);
+            let rule = spell.effect.pick().unwrap();
             assert!(guard.is_some());
-            assert_eq!(rule.limit, Limit::None);
+            assert_eq!(rule.filter, atlas_domain::SpellListFilter::Ordinary);
             assert_eq!(rule.pool, Pool::CommonOrAccess);
             assert_eq!(rule.learned_rank, Rank::Cantrip);
-            assert_eq!(rule.picks(), Some(1));
-            branches.push((rule.trigger, rule.change, rule.origin, spell.mode.unwrap()));
+            assert_eq!(rule.count, 1);
+            branches.push((
+                rule.trigger,
+                rule.change,
+                match spell.effect {
+                    Effect::Rule { rule } => rule.origin,
+                    Effect::RepertoireAdditions { .. } => SpellOrigin::Archetype {
+                        tradition: spell.tradition.unwrap(),
+                    },
+                    _ => panic!(),
+                },
+                spell.mode.unwrap(),
+            ));
         }
         assert_eq!(branches.len(), 3);
         assert!(branches.contains(&(
@@ -707,8 +809,8 @@ fn speaker_spells_use_the_same_permanent_answer_across_providers() {
     ] {
         let owner = key(owner);
         let row = prep.source(&owner).unwrap();
-        let Some(SpellDependency::PriorSelection { flag, members }) = prep.dependency(&owner)
-        else {
+        let dependencies = prep.dependencies(row);
+        let [SpellDependency::PriorSelection { flag, members }] = dependencies.as_slice() else {
             panic!("missing speaker prompt")
         };
         assert_eq!(flag, "centaur-speaker");

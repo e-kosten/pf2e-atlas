@@ -175,10 +175,27 @@ impl Prepared<'_> {
         let inputs = self.inputs;
         facts.sections.membership =
             encode(membership_terms(record, &source.content, &source.content_hash).as_ref())?;
+        let named = if admitted {
+            self.spells
+                .named(
+                    record,
+                    &source.content_hash,
+                    &links,
+                    |key, benefit, written_name| {
+                        inputs
+                            .receivers
+                            .get(key)
+                            .is_some_and(|r| r.permits_spell(benefit, written_name))
+                    },
+                )
+                .map_err(IndexError::Invalid)?
+        } else {
+            Vec::new()
+        };
         facts.sections.selectors = encode(
             inputs
                 .selectors
-                .selectors(rules, self.spells.selector(record.key()))
+                .selectors(rules, self.spells.selector(record.key(), &named))
                 .as_ref(),
         )?;
         let prepared = admitted.then(|| {
@@ -215,21 +232,7 @@ impl Prepared<'_> {
             schedule.as_ref(),
             |key| inputs.receivers.get(key),
         );
-        receipts.extend(
-            self.spells
-                .named(
-                    record,
-                    &source.content_hash,
-                    &links,
-                    |key, benefit, written_name| {
-                        inputs
-                            .receivers
-                            .get(key)
-                            .is_some_and(|r| r.permits_spell(benefit, written_name))
-                    },
-                )
-                .map_err(IndexError::Invalid)?,
-        );
+        receipts.extend(named);
         let header = &mut facts.sections;
         header.diagnostics = array(&evidence.diagnostics)?;
         header.restrictions = array(&progression::restricted_lore(record, &evidence))?;

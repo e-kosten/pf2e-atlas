@@ -65,7 +65,12 @@ pub(in crate::progression) fn qualifications(
     }
     if route.decision.mode == Terms::Literal
         && let Some(atlas_record::progression::SpellDependency::PriorSelection { members, .. }) =
-            catalog.spell_dependency(provider)
+            catalog.spell_dependencies(provider).find(|d| {
+                matches!(
+                    d,
+                    atlas_record::progression::SpellDependency::PriorSelection { .. }
+                )
+            })
         && let Some(answer) = members.get(target)
     {
         result.push(format!(

@@ -615,6 +615,13 @@ pub struct ProgressionEntryEvidenceView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionAwardView {
+    /// Fixed or variable allowance read from the referenced decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_amount: Option<atlas_domain::SpellAmount>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_picker_heading: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub spell_display_group: Option<String>,
@@ -1831,7 +1838,7 @@ pub struct SpellOfferView {
     pub represented_address: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub compact_rank: Option<String>,
+    pub learned_rank: Option<atlas_domain::SpellRank>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub search_all: Option<bool>,
@@ -1877,9 +1884,8 @@ pub struct SpellOfferView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub picks: Option<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub rank_label: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_acquisition: bool,
     pub address: String,
     /// Stable within the projection. Only rank and quantity vary in scheduled rows.
     pub series: String,

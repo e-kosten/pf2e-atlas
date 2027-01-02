@@ -175,8 +175,10 @@ fn spell_class_branch(
     }
 }
 
-pub(super) fn gift_source(limit: atlas_domain::SpellLimit) -> Option<&'static str> {
-    use atlas_domain::SpellLimit::{BloodlineGiftPool, ConsciousMindGiftPool, MysteryGiftPool};
+pub(super) fn gift_source(limit: atlas_domain::SpellListFilter) -> Option<&'static str> {
+    use atlas_domain::SpellListFilter::{
+        BloodlineGiftPool, ConsciousMindGiftPool, MysteryGiftPool,
+    };
     match limit {
         BloodlineGiftPool => Some("bloodline"),
         ConsciousMindGiftPool => Some("conscious mind"),
@@ -282,19 +284,16 @@ pub(super) fn collection(
     if let Some(spell) = &offer.spell
         && let atlas_domain::Advancement::Spell(source) = &spell.advancement
     {
-        use atlas_domain::{
-            SpellAdvancementEffect, SpellAmount, SpellChange, SpellRank, SpellTrigger,
-        };
+        use atlas_domain::{SpellAdvancementEffect, SpellChange, SpellRank, SpellTrigger};
         let mut series = step.offer.clone();
         let mut schedule_track = None;
-        let mut rank_label = None;
+        let pick = source.effect.pick();
         let mut quantity = None;
         let mut summary = source.written.clone();
         let mut casting_branch = None;
         let mut cadence = String::new();
-        if let SpellAdvancementEffect::Rule { mut rule } = source.effect
-            && let Some(picks) = rule.picks()
-        {
+        if let Some(rule) = pick {
+            let picks = rule.count;
             use atlas_domain::CastingMode;
             casting_branch = match (rule.trigger, source.mode) {
                 (SpellTrigger::WithoutSlotCasting, _) => Some("No existing spell slots"),
@@ -304,7 +303,7 @@ pub(super) fn collection(
                 (SpellTrigger::PriorSlotCasting, Some(CastingMode::Repertoire)) => {
                     Some("Spontaneous caster")
                 }
-                _ if rule.limit == atlas_domain::SpellLimit::SpellAttack
+                _ if rule.filter == atlas_domain::SpellListFilter::SpellAttack
                     && rule.learned_rank == SpellRank::Cantrip =>
                 {
                     Some("Attack cantrip")
@@ -313,31 +312,12 @@ pub(super) fn collection(
             }
             .map(str::to_owned);
             quantity = Some(picks);
-            rank_label = match rule.learned_rank {
-                SpellRank::Cantrip => Some("Cantrips".into()),
-                SpellRank::Through { maximum: 1 } => Some("1".into()),
-                SpellRank::Through { maximum } => Some(format!("1–{maximum}")),
-                SpellRank::Exact { rank } => Some(rank.to_string()),
-                _ => None,
-            };
             // The host must still have a checked table for this exact feature.
-            if matches!(rule.origin, atlas_domain::SpellOrigin::Class { .. })
-                && matches!(
-                    rule.recipient,
-                    atlas_domain::SpellRecipient::Caster | atlas_domain::SpellRecipient::Familiar
-                )
-                && matches!(
-                    rule.trigger,
-                    SpellTrigger::Acquisition | SpellTrigger::Level | SpellTrigger::OrdinarySlot
-                )
-                && matches!(
-                    rule.change,
-                    SpellChange::Book
-                        | SpellChange::Repertoire
-                        | SpellChange::Familiar
-                        | SpellChange::Dirge
-                )
-                && source.archetype.is_none()
+            if matches!(
+                source.effect,
+                SpellAdvancementEffect::SpellbookAdditions { .. }
+                    | SpellAdvancementEffect::RepertoireAdditions { .. }
+            ) && source.archetype.is_none()
                 && spell.trigger.is_none()
                 && atlas_record::progression::class_sources::casting_class(provider).is_some()
             {
@@ -355,7 +335,7 @@ pub(super) fn collection(
             let tradition = source
                 .tradition
                 .map_or(String::new(), |t| format!("{} ", t.as_str()));
-            let tradition = if rule.limit == atlas_domain::SpellLimit::FeyGift {
+            let tradition = if rule.filter == atlas_domain::SpellListFilter::FeyGift {
                 String::new()
             } else {
                 tradition
@@ -393,10 +373,6 @@ pub(super) fn collection(
                     && rule.change == SpellChange::Repertoire
             {
                 // The published slot and book schedules vary on these columns only.
-                rule.learned_rank = SpellRank::Unspecified;
-                if rule.trigger == SpellTrigger::OrdinarySlot {
-                    rule.amount = SpellAmount::Permission;
-                }
                 series = key((
                     provider,
                     pool,
@@ -405,7 +381,13 @@ pub(super) fn collection(
                     &source.field,
                     &source.archetype,
                     source.mode,
-                    rule,
+                    (
+                        rule.change,
+                        rule.recipient,
+                        rule.pool,
+                        rule.filter,
+                        rule.trigger,
+                    ),
                     &spell.condition,
                     &spell.trigger,
                 ))?;
@@ -432,30 +414,29 @@ pub(super) fn collection(
         let tradition_branch = source.tradition
             .filter(|_| conditioned_list || source.varies_by_tradition)
             .map(|t| {
-                if matches!(source.effect, SpellAdvancementEffect::Rule { rule } if rule.limit == atlas_domain::SpellLimit::FeyGift) {
+                if matches!(pick,Some(rule) if rule.filter == atlas_domain::SpellListFilter::FeyGift) {
                     "Primal · Fey".to_owned()
                 } else {
                     super::qualification::option_label(t.as_str())
                 }
             });
-        let access_qualification = if let atlas_domain::SpellAdvancementEffect::Rule { rule } =
-            source.effect
+        let access_qualification = if let Some(rule) = pick
             && (matches!(
                 rule.pool,
                 atlas_domain::SpellPool::CommonOrAccess
                     | atlas_domain::SpellPool::CommonOrAccessAndLearned
                     | atlas_domain::SpellPool::CommonOrLearnedOrAccess
-            ) || rule.limit.includes_repertoire_gifts()
-                || rule.limit == atlas_domain::SpellLimit::FeyGift)
+            ) || rule.filter.includes_repertoire_gifts()
+                || rule.filter == atlas_domain::SpellListFilter::FeyGift)
         {
             let mut clause = if matches!(
-                rule.limit,
-                atlas_domain::SpellLimit::AtWillDamage {
+                rule.filter,
+                atlas_domain::SpellListFilter::Damage {
                     deals_damage: false
                 }
             ) {
                 "Check for other direct harm. Non-common spells also require access.".to_owned()
-            } else if let Some(source) = gift_source(rule.limit) {
+            } else if let Some(source) = gift_source(rule.filter) {
                 format!(
                     "Choose common spells, spells granted by your {source}, or others you’ve learned or discovered."
                 )
@@ -472,7 +453,7 @@ pub(super) fn collection(
             } else {
                 String::from("Choose common spells or others you have access to.")
             };
-            if rule.limit == atlas_domain::SpellLimit::FeyGift {
+            if rule.filter == atlas_domain::SpellListFilter::FeyGift {
                 if source.archetype.is_some() {
                     clause.push_str(" Requires a fey eidolon and Initial Eidolon Ability.");
                 }
@@ -496,21 +477,13 @@ pub(super) fn collection(
             }
             _ => None,
         };
-        let compact_rank = if let SpellAdvancementEffect::Rule { rule } = source.effect
-            && let Some(n) = quantity
-        {
-            match rule.learned_rank {
-                SpellRank::Cantrip => Some(format!("Cantrips · {n}")),
-                SpellRank::Through { maximum: 1 } | SpellRank::Exact { rank: 1 } => {
-                    Some(format!("Rank 1 · {n}"))
-                }
-                _ => None,
-            }
-        } else {
-            None
-        };
+        let on_acquisition = spell.trigger.as_ref().map_or_else(
+            || pick.is_some_and(|p| p.trigger == SpellTrigger::Acquisition),
+            |slot| slot.level.is_none(),
+        );
         step.spell = Some(Box::new(atlas_app_model::SpellOfferView {
-            represented_address, compact_rank,
+            represented_address,
+            learned_rank: pick.map(|p| p.learned_rank),
             exceptions: spell
                 .gifts
                 .iter()
@@ -520,7 +493,7 @@ pub(super) fn collection(
                     }
                     let gift = gifts.first()?;
                     let mut title = gift.spell_name.clone();
-                    if let atlas_domain::SpellAdvancementEffect::Rule { rule } = source.effect
+                    if let Some(rule) = pick
                         && let atlas_domain::SpellRank::Exact { rank } = rule.learned_rank
                         && rank != gift.printed_rank
                     {
@@ -537,10 +510,30 @@ pub(super) fn collection(
                 })
                 .collect(),
             search_all: route.search_all(),
-            schedule_level: schedule_track.and_then(|_|spell.scheduled_level.or_else(||matches!(source.effect, SpellAdvancementEffect::Rule{rule} if rule.trigger==SpellTrigger::Acquisition).then_some(1))),
-            instruction_group: if conditioned_list && access_qualification.is_some() && let SpellAdvancementEffect::Rule{rule}=source.effect {
-                Some(key((provider,&class_branch,rule.change,rule.pool,rule.limit,rule.amount,rule.learned_rank,rule.trigger,source.mode))?)
-            } else {None},
+            schedule_level: schedule_track.and_then(|_| {
+                spell.scheduled_level.or_else(|| {
+                    matches!(pick,Some(rule) if rule.trigger==SpellTrigger::Acquisition)
+                        .then_some(1)
+                })
+            }),
+            instruction_group: if conditioned_list
+                && access_qualification.is_some()
+                && let Some(rule) = pick
+            {
+                Some(key((
+                    provider,
+                    &class_branch,
+                    rule.change,
+                    rule.pool,
+                    rule.filter,
+                    rule.count,
+                    rule.learned_rank,
+                    rule.trigger,
+                    source.mode,
+                ))?)
+            } else {
+                None
+            },
             scheduled_level: spell.scheduled_level,
             class_branch,
             casting_branch,
@@ -549,14 +542,14 @@ pub(super) fn collection(
             access_qualification,
             schedule_track,
             picks: quantity,
-            rank_label,
+            on_acquisition,
             supplier_address,
             address,
             series,
             summary,
             cadence,
             offer_scope: None,
-            browse: route.search(pool,offer),
+            browse: route.search(pool, offer),
             source: source.clone(),
             condition: spell.condition.clone(),
             trigger: spell.trigger.clone(),

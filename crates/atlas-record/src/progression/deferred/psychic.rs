@@ -125,10 +125,12 @@ impl Preparation {
                             && resolves(resolver, &uuid, mind)
                         {
                             for (_, target, benefit, level) in &checked {
-                                result
-                                    .entry(mind.clone())
-                                    .or_default()
-                                    .push(spell_award(mind, target, *benefit, *level));
+                                result.entry(mind.clone()).or_default().push(spell_award(
+                                    mind,
+                                    target,
+                                    benefit.clone(),
+                                    *level,
+                                ));
                             }
                         }
                         continue;
@@ -205,7 +207,7 @@ impl PsiRoster {
         ] {
             let benefit = SpellBenefit::PsiCantrip { role };
             if let Some((key, spell)) = resolve(title)
-                && spell.permits(benefit)
+                && spell.permits(benefit.clone())
                 && proof::digest(&format!("{owner}\n{slot}\n{key}")) == *identity
             {
                 result.push((title.as_str(), key, benefit, level));
@@ -222,7 +224,7 @@ impl PsiRoster {
             };
             identities_text.push_str(&format!("\n{key}:{}", spell.rank));
             let benefit = SpellBenefit::Repertoire { rank };
-            if spell.permits(benefit) && spell.rank <= rank {
+            if spell.permits(benefit.clone()) && spell.rank <= rank {
                 granted.push((title.as_str(), key, benefit, rank * 2 - 1));
             }
         }

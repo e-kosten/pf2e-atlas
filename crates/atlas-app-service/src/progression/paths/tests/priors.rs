@@ -669,17 +669,13 @@ fn named_item_permissions_retain_their_conditions_in_the_service() {
             .into_iter()
             .flat_map(|entry| entry.routes)
         {
-            let Some(SpellBenefit::Rule { rule }) =
-                route.award.as_ref().and_then(|a| a.receipt.spell)
-            else {
-                continue;
+            let duration = match route.award.as_ref().and_then(|a| a.receipt.spell.as_ref()) {
+                Some(SpellBenefit::Rule { rule }) => rule.duration,
+                Some(SpellBenefit::Innate { uses, .. }) => uses.duration(),
+                _ => continue,
             };
             seen += 1;
-            assert_eq!(
-                rule.duration,
-                SpellDuration::Item { condition },
-                "{provider}"
-            );
+            assert_eq!(duration, SpellDuration::Item { condition }, "{provider}");
             assert!(
                 route.notes.iter().any(|note| note.contains(qualification)),
                 "{provider} {:?}",

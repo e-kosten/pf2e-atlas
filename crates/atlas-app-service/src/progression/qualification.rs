@@ -340,7 +340,7 @@ pub(super) fn spell_heading(
             Focus => "Focus spells",
             Repertoire => "Repertoire spells",
             List => "Spell list additions",
-            Casting => "Casting options",
+            Casting | Substitution => "Casting options",
             _ => "Spells",
         }
         .into(),
@@ -393,11 +393,35 @@ fn award_view(
             .and_then(|expr| predicate::description(expr, evaluation))
     };
     let spell_selection = award.proof.spell_selection.clone();
-    let spell_budget = spell_selection
-        .as_ref()
-        .and_then(|s| super::steps::key(s.budget()).ok());
+    let spell_budget = spell_selection.as_ref().and_then(|s| {
+        let (part, option, ..) = award.proof.spell_option?;
+        match s.pool {
+            // In the checked school roster each rank is exactly one decision,
+            // including ranks whose entire roster comes from an extension.
+            atlas_domain::SpellPool::CurriculumAndBranch
+            | atlas_domain::SpellPool::CurriculumAndSin => {
+                super::steps::key((&s.owner, s.rank)).ok()
+            }
+            _ => super::steps::key((provider, part, option)).ok(),
+        }
+    });
+    let spell_group = spells::group(receipt, award.timing, member_tradition);
     ProgressionAwardView {
-        spell_display_group: receipt.spell.and_then(|rule| {
+        spell_amount: award.proof.spell_option.map(|(_, _, picks, distinct)| {
+            atlas_domain::SpellAmount::Choose {
+                minimum: picks,
+                maximum: picks,
+                distinct,
+            }
+        }),
+        spell_picker_heading: spells::picker_heading(receipt).map(str::to_owned),
+        spell_display_group: receipt.spell.as_ref().and_then(|rule| {
+            if spell_group.is_none() && !award.proof.alongside_choice {
+                return None;
+            }
+            if matches!(rule, atlas_domain::SpellBenefit::FontPreparation { .. }) {
+                return super::steps::key((provider, &receipt.field, award.timing)).ok();
+            }
             super::steps::key((
                 provider,
                 &condition,
@@ -408,7 +432,7 @@ fn award_view(
             ))
             .ok()
         }),
-        spell_group: spells::group(receipt, award.timing, member_tradition),
+        spell_group,
         spell_group_note: spell_selection
             .as_ref()
             .and_then(|s| match s.pool {
@@ -425,6 +449,7 @@ fn award_view(
         spell_budget,
         spell_class: receipt
             .spell
+            .as_ref()
             .and_then(|_| spell_class(provider, award.proof.spell_class.as_deref()))
             .map(str::to_owned),
         receipt: receipt.clone(),

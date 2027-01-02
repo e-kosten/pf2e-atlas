@@ -3,9 +3,11 @@
 use super::*;
 use atlas_domain::{SpellChange, SpellPool};
 
+pub type InnateReceipt = (Box<atlas_domain::Receipt>, Option<ActivationCondition>);
+
 #[derive(Default)]
 pub struct AncestryInnateSpells {
-    pub receipts: BTreeMap<RecordKey, (Box<atlas_domain::Receipt>, Option<ActivationCondition>)>,
+    pub receipts: BTreeMap<RecordKey, BTreeMap<atlas_domain::EffectAddress, InnateReceipt>>,
     pub literal: Option<(BuildRoute, SpellAdvancement)>,
     pub offers: Vec<PoolOffer>,
 }
@@ -69,11 +71,16 @@ impl SqliteIndexReader {
                 (Some(Effect::Receive(receipt)), Some(spell)) if receipt.target == spell => {
                     let receipts = &mut by_source.entry(key.0).or_default().receipts;
                     if receipts
-                        .insert(spell, (receipt.clone(), occurrence.condition.clone()))
+                        .entry(spell)
+                        .or_default()
+                        .insert(
+                            atlas_domain::EffectAddress(key.1, step, effect),
+                            (receipt.clone(), occurrence.condition.clone()),
+                        )
                         .is_some()
                     {
                         return Err(IndexError::Invalid(
-                            "ambiguous ancestry spell receipt".into(),
+                            "repeated ancestry spell address".into(),
                         ));
                     }
                 }
@@ -83,7 +90,11 @@ impl SqliteIndexReader {
                         && rule.change == SpellChange::Innate
                         && rule.pool == SpellPool::Named
                     {
-                        named.insert(key.0, source.clone());
+                        if named.insert(key.0, source.clone()).is_some() {
+                            return Err(IndexError::Invalid(
+                                "ambiguous literal spell decision".into(),
+                            ));
+                        }
                     }
                 }
                 _ => return Err(IndexError::Invalid("missing ancestry spell effect".into())),

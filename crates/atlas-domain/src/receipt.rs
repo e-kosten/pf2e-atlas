@@ -85,72 +85,38 @@ pub struct Receipt {
     pub declaration: Option<AwardDeclaration>,
 }
 
-/// The same spell offered by a different prompt or member is a separate
-/// answer. Compare the authored occurrence, independent of the local selector
-/// used by the consuming provider.
-#[derive(PartialEq, Eq)]
-struct SpellAnswer<'a> {
-    prompt: &'a crate::PriorPrompt,
-    member_field: &'a str,
-    option: &'a str,
-    target: &'a RecordKey,
-    benefit: SpellBenefit,
-}
-
-#[derive(PartialEq, Eq)]
-enum AnswerUse {
-    Offers,
-    Excludes,
-}
-
 impl Receipt {
-    fn spell_answer(&self) -> Option<(AnswerUse, SpellAnswer<'_>)> {
+    /// Does this Psi Development option share its exact mind-hosted
+    /// member with the earlier standard cantrip offered at dedication?
+    pub fn matches_prior_cantrip(&self, earlier: &Receipt) -> bool {
         use crate::{ContributionMember, DeferredGrantScope};
-        let source = self.contributor.as_ref()?;
-        let prompt = source.prior.as_ref()?;
-        if self.role != ReceiptRole::Offer
-            || self.lane != ReceiptLane::Outcome
-            || prompt.owner != source.producer
-        {
-            return None;
-        }
-        // Admit only checked kinds with a defined earlier-answer relation.
-        // Surface cantrips have no earlier standard pick to exclude.
-        let benefit = self.spell?;
-        let usage = match (source.scope, source.selector, source.member, benefit) {
-            (
-                DeferredGrantScope::PsychicFirstCantrip,
-                None,
-                Some(ContributionMember::Standard),
-                SpellBenefit::PsiCantrip {
-                    role: PsiCantripRole::Standard,
-                },
-            ) => AnswerUse::Offers,
-            (
-                DeferredGrantScope::PsychicDedication,
-                Some(_),
-                Some(ContributionMember::Standard),
-                SpellBenefit::PsiCantrip {
-                    role: PsiCantripRole::Standard,
-                },
-            ) => AnswerUse::Excludes,
-            _ => return None,
+        let (Some(next), Some(first)) = (&self.contributor, &earlier.contributor) else {
+            return false;
         };
-        Some((
-            usage,
-            SpellAnswer {
-                prompt,
-                member_field: &source.producer_field,
-                option: &source.option,
-                target: &self.target,
-                benefit,
-            },
-        ))
-    }
-
-    pub fn repeats_prior_spell(&self, earlier: &Receipt) -> bool {
-        matches!((self.spell_answer(), earlier.spell_answer()),
-            (Some((AnswerUse::Excludes, later)), Some((AnswerUse::Offers, first))) if later == first)
+        next.scope == DeferredGrantScope::PsychicDedication
+            && first.scope == DeferredGrantScope::PsychicFirstCantrip
+            && next.selector.is_some()
+            && first.selector.is_none()
+            && next.member == Some(ContributionMember::Standard)
+            && first.member == next.member
+            && next.producer == first.producer
+            && next.producer_field == first.producer_field
+            && next.option == first.option
+            && next
+                .prior
+                .as_ref()
+                .is_some_and(|prompt| prompt.owner == next.producer)
+            && next.prior == first.prior
+            && self.target == earlier.target
+            && self.role == ReceiptRole::Offer
+            && self.role == earlier.role
+            && self.lane == ReceiptLane::Outcome
+            && self.lane == earlier.lane
+            && self.spell
+                == Some(SpellBenefit::PsiCantrip {
+                    role: PsiCantripRole::Standard,
+                })
+            && self.spell == earlier.spell
     }
 }
 
@@ -176,9 +142,34 @@ pub struct AwardDeclaration {
 /// What this particular route supplies. List access is neither an extra
 /// spell slot nor a choice of one item from the deity's list.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SpellBenefit {
+    Innate {
+        origin: crate::SpellOrigin,
+        listed_rank: crate::SpellRank,
+        cast_rank: crate::SpellRank,
+        uses: InnateUses,
+    },
+    /// A spellbook option at the listed rank. Later ranks open when the
+    /// caster first gains that rank, separately from curriculum capacity.
+    Curriculum {
+        tradition: crate::SpellTradition,
+        pool: crate::SpellPool,
+        rank: crate::SpellRank,
+    },
+    /// The result of the existing cleric font decision. This permission
+    /// consumes a restricted font slot, never a second choice of font.
+    FontPreparation {
+        font: crate::DivineFont,
+    },
+    /// Use this action without preparing the target. Sacrifice one
+    /// preparation to cast the target once at the sacrificed rank.
+    SacrificePreparation {
+        action: RecordKey,
+        minimum_remaining_slot: u8,
+        minimum_prepared_rank: u8,
+    },
     Rule {
         rule: crate::SpellRule,
     },
@@ -206,4 +197,95 @@ pub enum PsiCantripRole {
     Surface,
     Deeper,
     Deepest,
+}
+
+/// At-will access lasts as long as the source permits. A daily use
+/// shared by several spells is spent on one member chosen at casting.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum InnateUses {
+    AtWill { duration: crate::SpellDuration },
+    SharedDaily,
+}
+
+impl InnateUses {
+    pub fn duration(self) -> crate::SpellDuration {
+        match self {
+            Self::AtWill { duration } => duration,
+            Self::SharedDaily => crate::SpellDuration::OneCast,
+        }
+    }
+}
+impl SpellBenefit {
+    pub fn duration(&self) -> crate::SpellDuration {
+        use crate::SpellDuration::*;
+        match self {
+            Self::Rule { rule } => rule.duration,
+            Self::Innate { uses, .. } => uses.duration(),
+            Self::FontPreparation { .. } => UntilPreparation,
+            Self::SacrificePreparation { .. } => OneCast,
+            Self::Curriculum { .. }
+            | Self::PsiCantrip { .. }
+            | Self::Repertoire { .. }
+            | Self::Devotion { .. }
+            | Self::Ritual
+            | Self::ClericList { .. } => Lasting,
+        }
+    }
+
+    pub fn change(&self) -> crate::SpellChange {
+        use crate::SpellChange::*;
+        match self {
+            Self::Rule { rule } => rule.change,
+            Self::Curriculum { .. } => Book,
+            Self::Innate { .. } => Innate,
+            Self::FontPreparation { .. } => Preparation,
+            Self::SacrificePreparation { .. } => Substitution,
+            Self::ClericList { .. } => List,
+            Self::Repertoire { .. } => Repertoire,
+            Self::PsiCantrip { .. } | Self::Devotion { .. } => Focus,
+            Self::Ritual => Learned,
+        }
+    }
+
+    /// The allowance belongs to the prompt. Every eligible receipt on
+    /// that prompt must agree, including a branch extending its roster.
+    pub fn choice_terms(&self) -> Option<(crate::SpellPool, crate::SpellRank, crate::SpellAmount)> {
+        use crate::{SpellAmount, SpellRank};
+        match self {
+            Self::Innate {
+                uses: InnateUses::SharedDaily,
+                ..
+            } => Some((
+                crate::SpellPool::Named,
+                SpellRank::Unspecified,
+                SpellAmount::Choose {
+                    minimum: 1,
+                    maximum: 1,
+                    distinct: true,
+                },
+            )),
+            Self::Curriculum { pool, rank, .. } => {
+                let count = match rank {
+                    SpellRank::Exact { rank: 1 } => 2,
+                    SpellRank::Cantrip | SpellRank::Exact { rank: 2..=10 } => 1,
+                    _ => return None,
+                };
+                Some((
+                    *pool,
+                    *rank,
+                    SpellAmount::Choose {
+                        minimum: count,
+                        maximum: count,
+                        distinct: true,
+                    },
+                ))
+            }
+            Self::Rule { rule } if rule.picks().is_some() => {
+                Some((rule.pool, rule.selection_rank(), rule.amount))
+            }
+            _ => None,
+        }
+    }
 }

@@ -2,8 +2,9 @@
 //! source and may be narrower than either the tradition or the slot rank.
 use super::*;
 use atlas_domain::{
-    CapabilityGuard as Guard, SpellChange as Change, SpellLimit as Limit, SpellOrigin,
-    SpellPool as Pool, SpellRank as Rank, SpellRule, SpellTrigger as Trigger,
+    BookStudy, CapabilityGuard as Guard, RankStudy, RepertoireStudy, SpellChange as Change,
+    SpellLimit as Limit, SpellListFilter as Filter, SpellOrigin, SpellPool as Pool,
+    SpellRank as Rank, SpellRule, SpellTrigger as Trigger, StudySource,
 };
 use serde::Deserialize;
 use sources::{choose, rule};
@@ -178,6 +179,15 @@ impl Path {
             Trigger::Acquisition
         }
     }
+    fn store(&self) -> Option<StudySource> {
+        Some(match self.track {
+            Track::Book => StudySource::Spellbook,
+            Track::Dirge => StudySource::Dirge,
+            Track::Keepsake => StudySource::Keepsake,
+            Track::Familiar => StudySource::Familiar,
+            _ => return None,
+        })
+    }
     pub(super) fn entry_guard(&self) -> Option<Guard> {
         self.requires_no_slots.then(|| Guard::Restriction {
             text: "If you don’t already cast spells from spell slots.".into(),
@@ -203,9 +213,9 @@ impl Path {
         self.selector == Some(atlas_domain::ClassTraditionSource::Bloodline)
             && self.track == Track::Repertoire
     }
-    fn granted_options(&self, state: &SpellAdvancementPreparation) -> Limit {
+    fn granted_options(&self, state: &SpellAdvancementPreparation) -> Filter {
         if self.grants_bloodline_options() {
-            return Limit::BloodlineGiftPool;
+            return Filter::BloodlineGiftPool;
         }
         // Expert and master slots use the exact Basic feat's rule. An
         // Oracle Dedication cantrip has no such mystery exception.
@@ -216,9 +226,9 @@ impl Path {
             .and_then(|r| r.path.as_ref())
             .and_then(|p| p.gifts);
         match gifts {
-            Some(Gifts::ConsciousMind) => Limit::ConsciousMindGiftPool,
-            Some(Gifts::Mystery) => Limit::MysteryGiftPool,
-            None => Limit::None,
+            Some(Gifts::ConsciousMind) => Filter::ConsciousMindGiftPool,
+            Some(Gifts::Mystery) => Filter::MysteryGiftPool,
+            None => Filter::Ordinary,
         }
     }
     fn tier_level(&self) -> Option<u8> {
@@ -297,7 +307,10 @@ impl Path {
             let mut add = |effect, at: Option<u8>, note: String| {
                 let qualification = match &effect {
                     Effect::RankAdditions { .. } => self.rank_note.as_deref(),
-                    Effect::Rule { rule } if rule.learned_rank == Rank::Cantrip => {
+                    _ if effect
+                        .pick()
+                        .is_some_and(|p| p.learned_rank == Rank::Cantrip) =>
+                    {
                         self.cantrip_note.as_deref()
                     }
                     _ => None,
@@ -320,57 +333,57 @@ impl Path {
                 };
                 stages.push((Advancement::Spell(row), guard.clone()));
             };
-            let (destination, store) = match self.track {
-                Track::Prepare => (Change::Preparation, "prepared spells"),
-                Track::Repertoire => (Change::Repertoire, "repertoire"),
-                Track::Dirge => (Change::Dirge, "dirge"),
-                Track::Familiar => (Change::Familiar, "familiar"),
-                Track::Book => (Change::Book, "spellbook"),
-                Track::Keepsake => (Change::Book, "keepsake"),
+            let store = match self.track {
+                Track::Prepare => "prepared spells",
+                Track::Repertoire => "repertoire",
+                Track::Dirge => "dirge",
+                Track::Familiar => "familiar",
+                Track::Book => "spellbook",
+                Track::Keepsake => "keepsake",
             };
             if self.cantrips > 0 {
                 let count = self.cantrips;
-                let cantrip = SpellRule {
-                    trigger: self.entry_trigger(),
-                    learned_rank: Rank::Cantrip,
-                    pool: self.cantrip_pool.unwrap_or_else(|| self.default_pool()),
-                    limit: if self.requires_attack && count == 1 {
-                        Limit::SpellAttack
-                    } else if self.requires_attack {
-                        Limit::MinimumSpellAttacks { count: 1 }
-                    } else if self.grants_bloodline_options() {
-                        Limit::BloodlineGiftPool
-                    } else {
-                        Limit::None
+                let pool = self.cantrip_pool.unwrap_or_else(|| self.default_pool());
+                let filter = match (self.requires_attack, count) {
+                    (true, 1) => Filter::SpellAttack,
+                    (true, _) => Filter::MinimumSpellAttacks { count: 1 },
+                    _ if self.grants_bloodline_options() => Filter::BloodlineGiftPool,
+                    _ => Filter::Ordinary,
+                };
+                let cantrip = match self.store() {
+                    Some(store) => Effect::SpellbookAdditions {
+                        store,
+                        count,
+                        pool,
+                        study: BookStudy::Cantrips,
                     },
-                    amount: choose(count),
-                    recipient: if self.track == Track::Familiar {
-                        atlas_domain::SpellRecipient::Familiar
-                    } else {
-                        atlas_domain::SpellRecipient::Caster
+                    None => Effect::RepertoireAdditions {
+                        count,
+                        pool,
+                        filter,
+                        study: if self.requires_no_slots {
+                            RepertoireStudy::WithoutSlots
+                        } else {
+                            RepertoireStudy::Cantrips
+                        },
                     },
-                    ..rule(origin, destination)
                 };
                 add(
-                    Effect::Rule { rule: cantrip },
+                    cantrip,
                     None,
-                    if cantrip.limit == Limit::SpellAttack {
+                    if filter == Filter::SpellAttack {
                         format!(
                             "Choose 1 {} cantrip requiring a spell attack roll for your {store}.",
                             tradition.as_str()
                         )
                     } else {
                         let noun = if count == 1 { "cantrip" } else { "cantrips" };
-                        let rarity = if cantrip.pool == Pool::Common {
-                            "common "
-                        } else {
-                            ""
-                        };
+                        let rarity = if pool == Pool::Common { "common " } else { "" };
                         let mut text = format!(
                             "Choose {count} {rarity}{} {noun} for your {store}.",
                             tradition.as_str()
                         );
-                        if let Limit::MinimumSpellAttacks { count } = cantrip.limit {
+                        if let Filter::MinimumSpellAttacks { count } = filter {
                             text.push_str(&format!(
                                 " At least {count} must require a spell attack roll."
                             ));
@@ -425,29 +438,23 @@ impl Path {
                         Track::Keepsake => 3,
                         _ => 2,
                     };
-                    let effect = Effect::RankAdditions {
-                        rule: SpellRule {
-                            amount: choose(count),
-                            trigger: Trigger::NewRank,
-                            learned_rank: Rank::EachAvailable,
-                            slot_rank: Rank::EachAvailable,
-                            recipient: if self.track == Track::Familiar {
-                                atlas_domain::SpellRecipient::Familiar
-                            } else {
-                                atlas_domain::SpellRecipient::Caster
-                            },
-                            pool: self.learning_pool(),
-                            limit: if self.cold {
-                                Limit::Cold
-                            } else if self.track == Track::Keepsake {
-                                Limit::Keepsake
-                            } else if self.lower {
-                                Limit::AtMost
+                    let study = match self.store() {
+                        Some(store) => RankStudy::Book {
+                            store,
+                            lower: self.lower,
+                        },
+                        None => RankStudy::Repertoire {
+                            filter: if self.cold {
+                                Filter::Cold
                             } else {
                                 self.granted_options(state)
                             },
-                            ..rule(origin, destination)
                         },
+                    };
+                    let effect = Effect::RankAdditions {
+                        count,
+                        pool: self.learning_pool(),
+                        study,
                     };
                     add(
                         effect,
@@ -753,45 +760,64 @@ impl SpellLearning {
         let Effect::SpellSlot { rank, .. } = slot.effect else {
             return None;
         };
-        let Effect::RankAdditions { rule: mut terms } = addition.effect else {
+        let Effect::RankAdditions { count, pool, study } = addition.effect else {
             return None;
         };
-        if terms.trigger != Trigger::NewRank
-            || terms.slot_rank != Rank::EachAvailable
-            || terms.learned_rank != Rank::EachAvailable
-            || terms.tradition() != slot.tradition
-            || addition.level.is_some()
-        {
+        if addition.tradition != slot.tradition || addition.level.is_some() {
             return None;
         }
-        let count = terms.picks()?;
-        let learned_rank = if terms.limit == Limit::Keepsake {
-            Rank::Through {
-                maximum: self.keepsake?,
-            }
-        } else if terms.limit == Limit::AtMost {
-            Rank::Through { maximum: rank }
-        } else {
-            Rank::Exact { rank }
-        };
         let mut row = addition.clone();
-        terms.learned_rank = learned_rank;
-        terms.slot_rank = Rank::Exact { rank };
-        let store = match terms.change {
-            Change::Repertoire => "repertoire",
-            Change::Dirge => "dirge",
-            Change::Familiar => "familiar",
-            Change::Book if terms.limit == Limit::Keepsake => "keepsake",
-            Change::Book => "spellbook",
-            _ => return None,
+        let (store, effect) = match study {
+            RankStudy::Repertoire { filter } => (
+                "repertoire",
+                Effect::RepertoireAdditions {
+                    count,
+                    pool,
+                    filter,
+                    study: RepertoireStudy::Slot { rank },
+                },
+            ),
+            RankStudy::Book { store, lower } => {
+                let (name, study) = match store {
+                    StudySource::Keepsake => (
+                        "keepsake",
+                        BookStudy::Keepsake {
+                            slot: rank,
+                            maximum: self.keepsake?,
+                        },
+                    ),
+                    _ => {
+                        let name = match store {
+                            StudySource::Familiar => "familiar",
+                            StudySource::Dirge => "dirge",
+                            _ => "spellbook",
+                        };
+                        (
+                            name,
+                            if lower {
+                                BookStudy::UpToSlot { rank }
+                            } else {
+                                BookStudy::Slot { rank }
+                            },
+                        )
+                    }
+                };
+                (
+                    name,
+                    Effect::SpellbookAdditions {
+                        store,
+                        count,
+                        pool,
+                        study,
+                    },
+                )
+            }
         };
-        let rarity = if terms.pool == Pool::Common {
-            "common "
-        } else {
-            ""
-        };
+        row.effect = effect;
+        let terms = row.effect.pick()?;
+        let rarity = if pool == Pool::Common { "common " } else { "" };
         let noun = if count == 1 { "spell" } else { "spells" };
-        let range = match learned_rank {
+        let range = match terms.learned_rank {
             Rank::Through { maximum } if maximum > 1 => format!("of ranks 1–{maximum}"),
             Rank::Through { maximum } => format!("of rank {maximum}"),
             _ => format!("of rank {rank}"),
@@ -799,13 +825,13 @@ impl SpellLearning {
         let tradition = row.tradition?.as_str();
         row.written = format!("Add {count} {rarity}{tradition} {noun} {range} to your {store}.");
         if terms.change != Change::Familiar
-            && !terms.limit.includes_repertoire_gifts()
+            && !terms.filter.includes_repertoire_gifts()
             && let Some(text) = self.note.as_deref()
         {
             row.written.push(' ');
             row.written.push_str(text);
         }
-        row.effect = Effect::Rule { rule: terms };
+
         Some(row)
     }
     /// A summoner dedication omits the initial eidolon ability. Acquiring
@@ -819,25 +845,20 @@ impl SpellLearning {
         let Advancement::Spell(spell) = advancement else {
             return None;
         };
-        let Effect::Rule { mut rule } = spell.effect else {
-            return None;
-        };
-        if spell.tradition != Some(SpellTradition::Primal)
-            || spell.archetype.is_none()
-            || rule.change != Change::Repertoire
-            || !rule.is_list_pick()
-        {
+        if spell.tradition != Some(SpellTradition::Primal) || spell.archetype.is_none() {
             return None;
         }
+        let mut extended = spell.clone();
+        let Effect::RepertoireAdditions { filter, .. } = &mut extended.effect else {
+            return None;
+        };
+        *filter = Filter::FeyGift;
         let ability = self.fey.as_ref()?;
         let branch = When::All(vec![
             condition?.clone(),
             sources::guard(GrantOption::Feature, "fey-eidolon"),
             sources::guard(GrantOption::Feat, "initial-eidolon-ability"),
         ]);
-        let mut extended = spell.clone();
-        rule.limit = Limit::FeyGift;
-        extended.effect = Effect::Rule { rule };
         Some((ability, Advancement::Spell(extended), branch))
     }
 }

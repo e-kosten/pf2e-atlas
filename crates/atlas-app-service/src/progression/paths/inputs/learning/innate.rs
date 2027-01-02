@@ -59,6 +59,7 @@ pub(super) fn questions(
     let mut condition = None;
     let mut earlier = None;
     let mut receipt = None;
+    let mut occurrence = None;
     let mut path = Question::new(OFFER, "Earlier spell choice", 1);
     path.bound_to = Some(selected.into());
     if prior.literal.is_some() {
@@ -125,7 +126,36 @@ pub(super) fn questions(
         spell.origin = Some(source_notes(offer, member.as_ref()).join(" "));
     } else {
         spell.records(reader, &prior.receipts.keys().cloned().collect())?;
-        if let Some((award, test)) = member.as_ref().and_then(|k| prior.receipts.get(k)) {
+        if let Some(awards) = member.as_ref().and_then(|k| prior.receipts.get(k)) {
+            // A second source for the same member is a distinct earlier
+            // effect. Ask only when the member alone is ambiguous.
+            let (_, (award, test)) = if awards.len() == 1 {
+                awards.first_key_value().ok_or_else(invalid)?
+            } else {
+                let mut question = Question::new("innate-award", "Earlier grant", 1);
+                question.bound_to = Some(steps::key((selected, &member))?);
+                let mut chosen = None;
+                for (i, (address, pair)) in awards.iter().enumerate() {
+                    let id = steps::key((selected, address, pair))?;
+                    let label = pair
+                        .1
+                        .as_ref()
+                        .map(guard)
+                        .transpose()?
+                        .unwrap_or_else(|| "Granted spell".into());
+                    if answer(answers, &question.key) == Some(id.as_str()) {
+                        chosen = Some((address, pair));
+                    }
+                    question.values.insert(id, format!("{} · {label}", i + 1));
+                }
+                occurrence = Some(question);
+                let Some(chosen) = chosen else {
+                    out.push(spell);
+                    out.extend(occurrence);
+                    return Ok(());
+                };
+                chosen
+            };
             receipt = Some(award.clone());
             spell.origin = test.as_ref().map(guard).transpose()?;
             condition = test.clone().map(Box::new);
@@ -142,6 +172,7 @@ pub(super) fn questions(
     }
     if !spell.values.is_empty() {
         out.push(spell);
+        out.extend(occurrence);
     }
     Ok(())
 }

@@ -7,10 +7,10 @@ use atlas_app_model::{
     ProgressionRecordView, ProgressionResult, SpellDisplay, SpellPlacement as Place,
 };
 use atlas_domain::{
-    Advancement, CastingMode, Effect, RecordKey, SpellAdvancement,
-    SpellAdvancementEffect as Benefit, SpellAmount as Amount, SpellChange as Change,
-    SpellDuration as Duration, SpellLimit as Limit, SpellOrigin, SpellPool as Pool,
-    SpellRank as Rank, SpellRecipient, SpellRule, SpellTrigger as Trigger,
+    Advancement, Effect, RecordKey, SpellAdvancement, SpellAdvancementEffect as Benefit,
+    SpellAmount as Amount, SpellChange as Change, SpellDuration as Duration, SpellLimit as Limit,
+    SpellOrigin, SpellPool as Pool, SpellRank as Rank, SpellRecipient, SpellRule,
+    SpellTrigger as Trigger,
 };
 use atlas_search::AtlasRetrievalService;
 
@@ -53,10 +53,7 @@ pub(in crate::progression) fn place(
         };
         // The first Graph page carries all of the rank choices. Later effect
         // pages must not reintroduce individual acquisition occurrences.
-        if graph
-            && (matches!(spell.effect, Benefit::Rule { rule } if rule.is_list_pick())
-                || placement == Place::SelectionTerm)
-        {
+        if graph && (spell.effect.pick().is_some() || placement == Place::SelectionTerm) {
             placement = Place::ReferenceOnly;
         }
         if let Place::IndependentLearning { activity, text } = &mut placement {
@@ -102,7 +99,7 @@ pub(in crate::progression) fn place(
                 // The guard explicitly selects this tradition. All other rule
                 // terms, evidence, timing and visible qualifications must agree.
                 let mut effect = spell.effect.clone();
-                if let Benefit::Rule { rule } | Benefit::RankAdditions { rule } = &mut effect {
+                if let Benefit::Rule { rule } = &mut effect {
                     rule.origin = match rule.origin {
                         SpellOrigin::Archetype { tradition }
                             if spell.archetype.is_some() && Some(tradition) == spell.tradition =>
@@ -201,20 +198,8 @@ fn capacity_row(
                 scheduled_level,
             )
         }
-        Benefit::Rule {
-            rule:
-                SpellRule {
-                    change: Change::Capacity,
-                    amount: Amount::Total { count },
-                    limit: limit @ (Limit::FontPermission | Limit::BattleFont),
-                    slot_rank: Rank::Highest { offset: 0 },
-                    pool: Pool::Named,
-                    duration: Duration::Lasting,
-                    trigger: Trigger::Acquisition,
-                    ..
-                },
-        } => {
-            let terms = if limit == Limit::BattleFont {
+        Benefit::FontSlots { count, permission } => {
+            let terms = if permission == atlas_domain::FontPermission::BattleAura {
                 "Use these additional slots at your highest cleric rank for Bane or Bless. These battle auras use your class DC, even from ordinary slots."
             } else {
                 "Use these additional slots at your highest cleric spell rank for Heal or Harm, as your deity permits. If both are allowed, choose one. Only divine intervention can change that choice."
@@ -262,11 +247,29 @@ fn classify(spell: &SpellAdvancement) -> Place {
     match spell.effect {
         // An open choice can grant a preparation allowance. The selector
         // already explains that consequence, including the casting branch.
+        Benefit::HeightenCantrips | Benefit::PrepareKnown { .. } => Place::ReferenceOnly,
+        Benefit::PrepareFromList => Place::Change,
+        Benefit::LearnInto { .. } => Place::IndependentLearning {
+            activity: None,
+            text: "A successful check adds a spell independently of leveling.".into(),
+        },
+        Benefit::SwapOnLearning { .. } | Benefit::RetrainRepertoire { .. } => Place::Replacement,
+        Benefit::LearnHeightenedUnlessSignature => Place::SelectionTerm,
+        Benefit::SignaturePerRank | Benefit::ReassignSignatureAtSameRank => Place::Acquisition,
+        Benefit::Adaptation { effect } => match effect.change() {
+            Change::LearnPermission => Place::Acquisition,
+            Change::Swap => Place::Replacement,
+            _ => Place::Change,
+        },
         Benefit::Rule { rule } if rule.is_list_pick() => Place::Acquisition,
         Benefit::Rule { rule } => classify_rule(spell, rule),
-        Benefit::RankAdditions { .. } | Benefit::SignatureSpell { .. } => Place::Acquisition,
+        Benefit::SpellbookAdditions { .. }
+        | Benefit::RepertoireAdditions { .. }
+        | Benefit::RankAdditions { .. }
+        | Benefit::SignatureSpell { .. } => Place::Acquisition,
         Benefit::SpellSlot { .. }
         | Benefit::SlotCapacity { .. }
+        | Benefit::FontSlots { .. }
         | Benefit::PrepareCantrips { .. } => Place::Capacity,
         Benefit::UnresolvedSchedule => Place::Change,
     }
@@ -296,9 +299,6 @@ fn classify_rule(spell: &SpellAdvancement, rule: SpellRule) -> Place {
             slot_rank: Rank::Unspecified,
         };
         match rule.change {
-            Change::Heighten if rule == (SpellRule {
-                learned_rank: Rank::Cantrip, cast_rank: Rank::HalfLevelUp, ..ordinary
-            }) => return Place::ReferenceOnly,
             Change::Casting if rule == (SpellRule {
                 trigger: Trigger::Cast, limit: Limit::FocusCost { points: 1 },
                 cast_rank: Rank::HalfLevelUp, ..ordinary
@@ -307,25 +307,12 @@ fn classify_rule(spell: &SpellAdvancement, rule: SpellRule) -> Place {
                 trigger: Trigger::Recovery, amount: Amount::Add { count: 1 },
                 limit: Limit::Refocus, ..ordinary
             }) => return Place::ReferenceOnly,
-            Change::Preparation if spell.mode == Some(CastingMode::Prepared) && rule == (SpellRule {
-                trigger: Trigger::DailyPreparations, pool: Pool::Known,
-                duration: Duration::UntilPreparation, learned_rank: Rank::Printed,
-                slot_rank: Rank::EachAvailable, ..ordinary
-            }) => return Place::ReferenceOnly,
             Change::FocusPool if rule == (SpellRule {
                 trigger: Trigger::FirstFocus, amount: Amount::Minimum { count: 1 },
                 limit: Limit::FocusCap { maximum: 3 }, ..ordinary
             }) => return Place::InitialPool {
                 text: "Your first focus spell starts a shared pool with 1 Focus Point. The pool can hold up to 3 points.".into(),
             },
-            Change::Learned if spell.mode == Some(CastingMode::Prepared)
-                && rule == (SpellRule {
-                    trigger: Trigger::LearningSuccess, pool: Pool::ChosenSource,
-                    limit: Limit::SuccessfulCheckAndInstruction, ..ordinary
-                }) => return Place::IndependentLearning {
-                    activity: None,
-                    text: "A successful check adds a spell independently of leveling.".into(),
-                },
             _ => {}
         }
     }
@@ -467,36 +454,20 @@ mod tests {
             .read_outcome_paths(Some(&book), None, 0, 72)
             .unwrap()
             .entries;
-        let mut hidden = 0;
-        for stage in entries.iter().filter_map(|p| spell_effect(&p.outcome)) {
-            if classify(stage) != Place::ReferenceOnly {
-                continue;
-            }
-            hidden += 1;
-            let Benefit::Rule { rule } = stage.effect else {
-                panic!()
-            };
-            for changed in [
-                SpellRule {
-                    recipient: SpellRecipient::Familiar,
-                    ..rule
-                },
-                SpellRule {
-                    duration: Duration::WhileAttuned,
-                    ..rule
-                },
-                SpellRule {
-                    limit: Limit::PriorSelection,
-                    ..rule
-                },
-                SpellRule {
-                    amount: Amount::Add { count: 2 },
-                    ..rule
-                },
-            ] {
-                assert_ne!(classify_rule(stage, changed), Place::ReferenceOnly);
-            }
-        }
-        assert_eq!(hidden, 2);
+        let hidden = entries
+            .iter()
+            .filter_map(|p| spell_effect(&p.outcome))
+            .filter(|s| classify(s) == Place::ReferenceOnly)
+            .map(|s| s.effect.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            hidden,
+            [
+                Benefit::HeightenCantrips,
+                Benefit::PrepareKnown {
+                    store: atlas_domain::StudySource::Spellbook
+                }
+            ]
+        );
     }
 }

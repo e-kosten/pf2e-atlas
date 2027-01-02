@@ -168,7 +168,9 @@ impl SqliteIndexReader {
                 if !seen.insert((key, step, effect)) {
                     return Err(invalid());
                 }
-                let award = grant.award(step, effect).ok_or_else(invalid)?;
+                let award = grant
+                    .award(EffectAddress(part, step, effect))
+                    .ok_or_else(invalid)?;
                 let receipt = &award.receipt;
                 if receipt.target != w.target
                     || receipt.contributor.as_ref().map(|b| &b.producer) != w.contributor.as_ref()

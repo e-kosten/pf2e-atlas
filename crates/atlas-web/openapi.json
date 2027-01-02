@@ -679,6 +679,80 @@
         ],
         "type": "object"
       },
+      "AdaptedSpell": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "choose_other_cantrip"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "choose_cantrip_or_first_from_prior"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "prepare_as_class"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "replace_same_rank"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "forbid_heightening_and_signature_at_first_rank"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "AddEncounterCharacterRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1696,6 +1770,124 @@
           "evaluation"
         ],
         "type": "object"
+      },
+      "BookStudy": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "cantrips"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "first_rank"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "level"
+                ],
+                "type": "string"
+              },
+              "maximum": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "maximum",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "slot"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rank",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "up_to_slot"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rank",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "keepsake"
+                ],
+                "type": "string"
+              },
+              "maximum": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "slot": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "slot",
+              "maximum",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "BuildCondition": {
         "oneOf": [
@@ -15326,6 +15518,13 @@
         ],
         "type": "object"
       },
+      "FontPermission": {
+        "enum": [
+          "deity_choice",
+          "battle_aura"
+        ],
+        "type": "string"
+      },
       "FrightenedRecoveryView": {
         "oneOf": [
           {
@@ -16517,6 +16716,43 @@
           "heritage_allowed"
         ],
         "type": "object"
+      },
+      "InnateUses": {
+        "description": "At-will access lasts as long as the source permits. A daily use\nshared by several spells is spent on one member chosen at casting.",
+        "oneOf": [
+          {
+            "properties": {
+              "duration": {
+                "$ref": "#/components/schemas/SpellDuration"
+              },
+              "kind": {
+                "enum": [
+                  "at_will"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "duration",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "shared_daily"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ItemChoiceRequirement": {
         "enum": [
@@ -20403,6 +20639,10 @@
           "receipt": {
             "$ref": "#/components/schemas/Receipt"
           },
+          "spell_amount": {
+            "$ref": "#/components/schemas/SpellAmount",
+            "description": "Fixed or variable allowance read from the referenced decision."
+          },
           "spell_budget": {
             "description": "Shared allowance, independent of the extension supplying an alternative.",
             "type": "string"
@@ -20419,6 +20659,9 @@
             "type": "string"
           },
           "spell_group_note": {
+            "type": "string"
+          },
+          "spell_picker_heading": {
             "type": "string"
           },
           "spell_selection": {
@@ -26241,6 +26484,50 @@
         ],
         "type": "object"
       },
+      "RankStudy": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "book"
+                ],
+                "type": "string"
+              },
+              "lower": {
+                "type": "boolean"
+              },
+              "store": {
+                "$ref": "#/components/schemas/StudySource"
+              }
+            },
+            "required": [
+              "store",
+              "lower",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "filter": {
+                "$ref": "#/components/schemas/SpellListFilter"
+              },
+              "kind": {
+                "enum": [
+                  "repertoire"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "filter",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "Receipt": {
         "properties": {
           "contributor": {
@@ -28372,6 +28659,106 @@
           "placement"
         ],
         "type": "object"
+      },
+      "RepertoireStudy": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "cantrips"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "without_slots"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "first_rank"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ordinary_slot"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rank",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "slot"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rank",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tenth_rank"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "ReplacementScope": {
         "enum": [
@@ -32813,6 +33200,211 @@
       "SpellAdvancementEffect": {
         "oneOf": [
           {
+            "description": "Automatically use half the class level rounded up.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "heighten_cantrips"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Use a known spell at its printed rank or higher until the next preparations.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "prepare_known"
+                ],
+                "type": "string"
+              },
+              "store": {
+                "$ref": "#/components/schemas/StudySource"
+              }
+            },
+            "required": [
+              "store",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Common list, or both prior access and successful learning.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "prepare_from_list"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Successful instruction adds a spell independently of level.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "learn_into"
+                ],
+                "type": "string"
+              },
+              "store": {
+                "$ref": "#/components/schemas/StudySource"
+              }
+            },
+            "required": [
+              "store",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One same-rank swap (including cantrips) on a level with learning.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "swap_on_learning"
+                ],
+                "type": "string"
+              },
+              "protected": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ProtectedSpellOrigin"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "protected",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "retrain_repertoire"
+                ],
+                "type": "string"
+              },
+              "protected": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ProtectedSpellOrigin"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "protected",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "learn_heightened_unless_signature"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One per available repertoire rank, heightenable down to printed rank.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "signature_per_rank"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "reassign_signature_at_same_rank"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "effect": {
+                "$ref": "#/components/schemas/AdaptedSpell"
+              },
+              "kind": {
+                "enum": [
+                  "adaptation"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "effect",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Total additional highest-rank cleric slots. Their allowed spells\nbelong to the source's named receipts, independently of capacity.",
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "font_slots"
+                ],
+                "type": "string"
+              },
+              "permission": {
+                "$ref": "#/components/schemas/FontPermission"
+              }
+            },
+            "required": [
+              "count",
+              "permission",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "kind": {
                 "enum": [
@@ -32858,18 +33450,92 @@
           {
             "description": "At each new spell rank granted by the same archetype.",
             "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
               "kind": {
                 "enum": [
                   "rank_additions"
                 ],
                 "type": "string"
               },
-              "rule": {
-                "$ref": "#/components/schemas/SpellRule"
+              "pool": {
+                "$ref": "#/components/schemas/SpellPool"
+              },
+              "study": {
+                "$ref": "#/components/schemas/RankStudy"
               }
             },
             "required": [
-              "rule",
+              "study",
+              "count",
+              "pool",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "spellbook_additions"
+                ],
+                "type": "string"
+              },
+              "pool": {
+                "$ref": "#/components/schemas/SpellPool"
+              },
+              "store": {
+                "$ref": "#/components/schemas/StudySource"
+              },
+              "study": {
+                "$ref": "#/components/schemas/BookStudy"
+              }
+            },
+            "required": [
+              "store",
+              "study",
+              "count",
+              "pool",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "filter": {
+                "$ref": "#/components/schemas/SpellListFilter"
+              },
+              "kind": {
+                "enum": [
+                  "repertoire_additions"
+                ],
+                "type": "string"
+              },
+              "pool": {
+                "$ref": "#/components/schemas/SpellPool"
+              },
+              "study": {
+                "$ref": "#/components/schemas/RepertoireStudy"
+              }
+            },
+            "required": [
+              "study",
+              "count",
+              "pool",
+              "filter",
               "kind"
             ],
             "type": "object"
@@ -33193,6 +33859,113 @@
       "SpellBenefit": {
         "description": "What this particular route supplies. List access is neither an extra\nspell slot nor a choice of one item from the deity's list.",
         "oneOf": [
+          {
+            "properties": {
+              "cast_rank": {
+                "$ref": "#/components/schemas/SpellRank"
+              },
+              "kind": {
+                "enum": [
+                  "innate"
+                ],
+                "type": "string"
+              },
+              "listed_rank": {
+                "$ref": "#/components/schemas/SpellRank"
+              },
+              "origin": {
+                "$ref": "#/components/schemas/SpellOrigin"
+              },
+              "uses": {
+                "$ref": "#/components/schemas/InnateUses"
+              }
+            },
+            "required": [
+              "origin",
+              "listed_rank",
+              "cast_rank",
+              "uses",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "A spellbook option at the listed rank. Later ranks open when the\ncaster first gains that rank, separately from curriculum capacity.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "curriculum"
+                ],
+                "type": "string"
+              },
+              "pool": {
+                "$ref": "#/components/schemas/SpellPool"
+              },
+              "rank": {
+                "$ref": "#/components/schemas/SpellRank"
+              },
+              "tradition": {
+                "$ref": "#/components/schemas/SpellTradition"
+              }
+            },
+            "required": [
+              "tradition",
+              "pool",
+              "rank",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "The result of the existing cleric font decision. This permission\nconsumes a restricted font slot, never a second choice of font.",
+            "properties": {
+              "font": {
+                "$ref": "#/components/schemas/DivineFont"
+              },
+              "kind": {
+                "enum": [
+                  "font_preparation"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "font",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Use this action without preparing the target. Sacrifice one\npreparation to cast the target once at the sacrificed rank.",
+            "properties": {
+              "action": {
+                "$ref": "#/components/schemas/RecordKey"
+              },
+              "kind": {
+                "enum": [
+                  "sacrifice_preparation"
+                ],
+                "type": "string"
+              },
+              "minimum_prepared_rank": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "minimum_remaining_slot": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "action",
+              "minimum_remaining_slot",
+              "minimum_prepared_rank",
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "properties": {
               "kind": {
@@ -34218,34 +34991,6 @@
             "properties": {
               "kind": {
                 "enum": [
-                  "same_alternate_tradition"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "no_heightening_or_signature"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
                   "focus_access"
                 ],
                 "type": "string"
@@ -34439,20 +35184,6 @@
               "kind": {
                 "enum": [
                   "curriculum_slot"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "new_curriculum_rank"
                 ],
                 "type": "string"
               }
@@ -34954,20 +35685,6 @@
             "properties": {
               "kind": {
                 "enum": [
-                  "same_rank_including_cantrip"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
                   "protected_repertoire"
                 ],
                 "type": "string"
@@ -34987,48 +35704,6 @@
               "kind": {
                 "enum": [
                   "distinct_ranks"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "bloodline_gift_pool"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "conscious_mind_gift_pool"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "mystery_gift_pool"
                 ],
                 "type": "string"
               }
@@ -35674,46 +36349,12 @@
             "properties": {
               "kind": {
                 "enum": [
-                  "cold"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
                   "spell_attack"
                 ],
                 "type": "string"
               }
             },
             "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "count": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "kind": {
-                "enum": [
-                  "minimum_spell_attacks"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "count",
               "kind"
             ],
             "type": "object"
@@ -35865,20 +36506,6 @@
               "kind": {
                 "enum": [
                   "lizardfolk_tradition"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "other_tradition"
                 ],
                 "type": "string"
               }
@@ -36506,6 +37133,160 @@
           }
         ]
       },
+      "SpellListFilter": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ordinary"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spell_attack"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "count": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "minimum_spell_attacks"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "count",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "cold"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "fey_gift"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "bloodline_gift_pool"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "conscious_mind_gift_pool"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "mystery_gift_pool"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "illusion_or_mental"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "deals_damage": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "damage"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "deals_damage",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "SpellMatchView": {
         "properties": {
           "address": {
@@ -36590,9 +37371,6 @@
             "description": "Required class for a shared choice. A class can have several tradition branches.",
             "type": "string"
           },
-          "compact_rank": {
-            "type": "string"
-          },
           "condition": {
             "$ref": "#/components/schemas/Condition"
           },
@@ -36613,16 +37391,19 @@
           "instruction_group": {
             "type": "string"
           },
+          "learned_rank": {
+            "$ref": "#/components/schemas/SpellRank"
+          },
           "offer_scope": {
             "type": "string"
+          },
+          "on_acquisition": {
+            "type": "boolean"
           },
           "picks": {
             "format": "int32",
             "minimum": 0,
             "type": "integer"
-          },
-          "rank_label": {
-            "type": "string"
           },
           "represented_address": {
             "description": "A local acquisition already explained by this offer, if both rows are loaded.",
@@ -38211,9 +38992,6 @@
           "admission": {
             "$ref": "#/components/schemas/SpellAdmission"
           },
-          "amount": {
-            "$ref": "#/components/schemas/SpellAmount"
-          },
           "domain": {
             "$ref": "#/components/schemas/SpellDomain"
           },
@@ -38251,8 +39029,7 @@
           "owner",
           "field",
           "pool",
-          "rank",
-          "amount"
+          "rank"
         ],
         "type": "object"
       },
@@ -38955,6 +39732,66 @@
               "persistent_total",
               "damage_minimum_adjustment",
               "persistent_minimum_adjustment",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "StudySource": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spellbook"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "dirge"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "familiar"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "keepsake"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
               "kind"
             ],
             "type": "object"

@@ -750,6 +750,18 @@ export const ActorSave = {
   will: 'will',
 } as const;
 
+export type AdaptedSpell = {
+  kind: 'choose_other_cantrip';
+} | {
+  kind: 'choose_cantrip_or_first_from_prior';
+} | {
+  kind: 'prepare_as_class';
+} | {
+  kind: 'replace_same_rank';
+} | {
+  kind: 'forbid_heightening_and_signature_at_first_rank';
+};
+
 export type EncounterCharacterSource = {
   character_key: string;
   expected_character_revision: number;
@@ -1266,6 +1278,35 @@ export interface CapabilityChange {
 
 export type RecordKey = string;
 
+export type StudySource = {
+  kind: 'spellbook';
+} | {
+  kind: 'dirge';
+} | {
+  kind: 'familiar';
+} | {
+  kind: 'keepsake';
+};
+
+/**
+ * Exclusions apply to an acquisition source, not every copy of a spell.
+ */
+export type ProtectedSpellOrigin = typeof ProtectedSpellOrigin[keyof typeof ProtectedSpellOrigin];
+
+
+export const ProtectedSpellOrigin = {
+  bloodline: 'bloodline',
+  link: 'link',
+} as const;
+
+export type FontPermission = typeof FontPermission[keyof typeof FontPermission];
+
+
+export const FontPermission = {
+  deity_choice: 'deity_choice',
+  battle_aura: 'battle_aura',
+} as const;
+
 export type SpellAmount = {
   /** @minimum 0 */
   count: number;
@@ -1473,17 +1514,6 @@ export type SpellDuration = {
 };
 
 /**
- * Exclusions apply to an acquisition source, not every copy of a spell.
- */
-export type ProtectedSpellOrigin = typeof ProtectedSpellOrigin[keyof typeof ProtectedSpellOrigin];
-
-
-export const ProtectedSpellOrigin = {
-  bloodline: 'bloodline',
-  link: 'link',
-} as const;
-
-/**
  * A mutually exclusive use of the same spell. The printed duration applies
  * when the selected option does not override it.
  */
@@ -1520,10 +1550,6 @@ export type SpellLimit = {
 } | {
   kind: 'selected_spells';
 } | {
-  kind: 'same_alternate_tradition';
-} | {
-  kind: 'no_heightening_or_signature';
-} | {
   kind: 'focus_access';
 } | {
   kind: 'on_death';
@@ -1557,8 +1583,6 @@ export type SpellLimit = {
   kind: 'advanced_school';
 } | {
   kind: 'curriculum_slot';
-} | {
-  kind: 'new_curriculum_rank';
 } | {
   kind: 'muse';
 } | {
@@ -1634,18 +1658,10 @@ export type SpellLimit = {
 } | {
   kind: 'interrupted_retains_original';
 } | {
-  kind: 'same_rank_including_cantrip';
-} | {
   kind: 'protected_repertoire';
   origin: ProtectedSpellOrigin;
 } | {
   kind: 'distinct_ranks';
-} | {
-  kind: 'bloodline_gift_pool';
-} | {
-  kind: 'conscious_mind_gift_pool';
-} | {
-  kind: 'mystery_gift_pool';
 } | {
   higher: SpellUse;
   kind: 'permanent_self_choice';
@@ -1750,13 +1766,7 @@ export type SpellLimit = {
 } | {
   kind: 'even_level';
 } | {
-  kind: 'cold';
-} | {
   kind: 'spell_attack';
-} | {
-  /** @minimum 0 */
-  count: number;
-  kind: 'minimum_spell_attacks';
 } | {
   kind: 'illusion_or_mental';
 } | {
@@ -1782,8 +1792,6 @@ export type SpellLimit = {
   kind: 'ancestry_innate';
 } | {
   kind: 'lizardfolk_tradition';
-} | {
-  kind: 'other_tradition';
 } | {
   kind: 'at_most';
 } | {
@@ -2023,7 +2031,113 @@ export interface SpellRule {
   trigger: SpellTrigger;
 }
 
+export type SpellListFilter = {
+  kind: 'ordinary';
+} | {
+  kind: 'spell_attack';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'minimum_spell_attacks';
+} | {
+  kind: 'cold';
+} | {
+  kind: 'fey_gift';
+} | {
+  kind: 'bloodline_gift_pool';
+} | {
+  kind: 'conscious_mind_gift_pool';
+} | {
+  kind: 'mystery_gift_pool';
+} | {
+  kind: 'illusion_or_mental';
+} | {
+  deals_damage: boolean;
+  kind: 'damage';
+};
+
+export type RankStudy = {
+  kind: 'book';
+  lower: boolean;
+  store: StudySource;
+} | {
+  filter: SpellListFilter;
+  kind: 'repertoire';
+};
+
+export type BookStudy = {
+  kind: 'cantrips';
+} | {
+  kind: 'first_rank';
+} | {
+  kind: 'level';
+  /** @minimum 0 */
+  maximum: number;
+} | {
+  kind: 'slot';
+  /** @minimum 0 */
+  rank: number;
+} | {
+  kind: 'up_to_slot';
+  /** @minimum 0 */
+  rank: number;
+} | {
+  kind: 'keepsake';
+  /** @minimum 0 */
+  maximum: number;
+  /** @minimum 0 */
+  slot: number;
+};
+
+export type RepertoireStudy = {
+  kind: 'cantrips';
+} | {
+  kind: 'without_slots';
+} | {
+  kind: 'first_rank';
+} | {
+  kind: 'ordinary_slot';
+  /** @minimum 0 */
+  rank: number;
+} | {
+  kind: 'slot';
+  /** @minimum 0 */
+  rank: number;
+} | {
+  kind: 'tenth_rank';
+};
+
 export type SpellAdvancementEffect = {
+  kind: 'heighten_cantrips';
+} | {
+  kind: 'prepare_known';
+  store: StudySource;
+} | {
+  kind: 'prepare_from_list';
+} | {
+  kind: 'learn_into';
+  store: StudySource;
+} | {
+  kind: 'swap_on_learning';
+  protected: ProtectedSpellOrigin | null;
+} | {
+  kind: 'retrain_repertoire';
+  protected: ProtectedSpellOrigin | null;
+} | {
+  kind: 'learn_heightened_unless_signature';
+} | {
+  kind: 'signature_per_rank';
+} | {
+  kind: 'reassign_signature_at_same_rank';
+} | {
+  effect: AdaptedSpell;
+  kind: 'adaptation';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'font_slots';
+  permission: FontPermission;
+} | {
   kind: 'rule';
   rule: SpellRule;
 } | {
@@ -2032,8 +2146,25 @@ export type SpellAdvancementEffect = {
   kind: 'prepare_cantrips';
   pool: SpellPool;
 } | {
+  /** @minimum 0 */
+  count: number;
   kind: 'rank_additions';
-  rule: SpellRule;
+  pool: SpellPool;
+  study: RankStudy;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'spellbook_additions';
+  pool: SpellPool;
+  store: StudySource;
+  study: BookStudy;
+} | {
+  /** @minimum 0 */
+  count: number;
+  filter: SpellListFilter;
+  kind: 'repertoire_additions';
+  pool: SpellPool;
+  study: RepertoireStudy;
 } | {
   /** @minimum 0 */
   count: number;
@@ -4071,6 +4202,17 @@ export const ReceiptRole = {
   display_only: 'display_only',
 } as const;
 
+/**
+ * At-will access lasts as long as the source permits. A daily use
+ * shared by several spells is spent on one member chosen at casting.
+ */
+export type InnateUses = {
+  duration: SpellDuration;
+  kind: 'at_will';
+} | {
+  kind: 'shared_daily';
+};
+
 export type PsiCantripRole = typeof PsiCantripRole[keyof typeof PsiCantripRole];
 
 
@@ -4086,6 +4228,27 @@ export const PsiCantripRole = {
  * spell slot nor a choice of one item from the deity's list.
  */
 export type SpellBenefit = {
+  cast_rank: SpellRank;
+  kind: 'innate';
+  listed_rank: SpellRank;
+  origin: SpellOrigin;
+  uses: InnateUses;
+} | {
+  kind: 'curriculum';
+  pool: SpellPool;
+  rank: SpellRank;
+  tradition: SpellTradition;
+} | {
+  font: DivineFont;
+  kind: 'font_preparation';
+} | {
+  action: RecordKey;
+  kind: 'sacrifice_preparation';
+  /** @minimum 0 */
+  minimum_prepared_rank: number;
+  /** @minimum 0 */
+  minimum_remaining_slot: number;
+} | {
   kind: 'rule';
   rule: SpellRule;
 } | {
@@ -4180,7 +4343,6 @@ export interface SpellOccurrence {
  */
 export interface SpellSelection {
   admission?: SpellAdmission;
-  amount: SpellAmount;
   domain?: SpellDomain;
   extension?: RecordKey;
   field: string;
@@ -4209,6 +4371,8 @@ export interface ProgressionAwardView {
   condition?: Condition;
   description?: string;
   receipt: Receipt;
+  /** Fixed or variable allowance read from the referenced decision. */
+  spell_amount?: SpellAmount;
   /** Shared allowance, independent of the extension supplying an alternative. */
   spell_budget?: string;
   /** The class whose levels govern this spell award, when applicable. */
@@ -4217,6 +4381,7 @@ export interface ProgressionAwardView {
   /** Common instruction for the whole set of alternatives on one provider. */
   spell_group?: string;
   spell_group_note?: string;
+  spell_picker_heading?: string;
   spell_selection?: SpellSelection;
   timing: OutcomeTiming;
 }
@@ -4744,7 +4909,6 @@ export interface SpellOfferView {
   casting_branch?: string;
   /** Required class for a shared choice. A class can have several tradition branches. */
   class_branch?: string;
-  compact_rank?: string;
   condition?: Condition;
   /** @minimum 0 */
   conditional_candidates: number;
@@ -4752,10 +4916,11 @@ export interface SpellOfferView {
   /** Graph-only grouping of a checked spell choice, without consuming picks. */
   graph?: SpellGraphRankView;
   instruction_group?: string;
+  learned_rank?: SpellRank;
   offer_scope?: string;
+  on_acquisition?: boolean;
   /** @minimum 0 */
   picks?: number;
-  rank_label?: string;
   /** A local acquisition already explained by this offer, if both rows are loaded. */
   represented_address?: string;
   /** @minimum 0 */

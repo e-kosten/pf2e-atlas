@@ -303,14 +303,17 @@ impl RecordChoices<'_> {
             view.ancestry_feat_pools.clear();
             view.pool_preview = None;
         }
-        let query = if self.reader.member_origin.is_none() && self.binding.is_none() {
-            PoolQuery::Record(self.key)
-        } else {
+        let unbound = self.reader.member_origin.is_none() && self.binding.is_none();
+        let query = if !unbound {
             PoolQuery::Provider(self.key)
+        } else if view.family.is_some() {
+            PoolQuery::Overview(self.key)
+        } else {
+            PoolQuery::Record(self.key)
         };
         let mut offers = RecordOffers::load(self.reader, query)?;
         let decisions = self.outgoing(&offers)?;
-        if view.family.is_some() && self.reader.member_origin.is_none() && self.binding.is_none() {
+        if matches!(query, PoolQuery::Overview(_)) {
             view.spell_lists = offers.take_spell_lists(self.reader, self.key)?;
         }
         view.available_through.choices = self.incoming(Some(&offers))?;
@@ -369,13 +372,6 @@ impl RecordChoices<'_> {
         scope: Option<atlas_app_model::ProgressionConnectionScope>,
         page: &mut ProgressionGraphPageView,
     ) -> AppServiceResult<()> {
-        if direction == ProgressionPathDirection::Outgoing
-            && let Some(binding) = self.binding
-            && binding.route.decision.mode == Terms::SpellSource
-            && binding.scope.choice == BuildChoice::Deity
-        {
-            super::spell_source::annotate(self.reader, binding, page)?;
-        }
         // Choice collections travel with the first unfiltered graph page.
         // Connection continuations still receive their own annotations.
         if offset != 0 || scope.is_some() {

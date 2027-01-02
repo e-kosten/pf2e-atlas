@@ -128,6 +128,7 @@ fn has_other_rank(
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Options<'a> {
+    pub spell_source: Option<&'a super::choices::RecordBinding>,
     pub choices: Option<&'a atlas_search::BuildCatalog>,
     pub contributions: Option<&'a super::paths::Contributions>,
     pub selection: Option<&'a std::collections::BTreeSet<RecordKey>>,
@@ -628,6 +629,14 @@ pub(super) fn record_paths(
             &mut response,
         )?;
     }
+    let offered = options
+        .spell_source
+        .filter(|_| outgoing)
+        .zip(options.choices)
+        .map(|(binding, catalog)| {
+            super::choices::spell_source::resolve(retrieval, catalog, binding, &selection)
+        })
+        .transpose()?;
     let checked = qualification::project(
         retrieval,
         response
@@ -639,6 +648,9 @@ pub(super) fn record_paths(
             }),
         selection,
     )?;
+    if let Some(offers) = offered {
+        offers.project(&mut response);
+    }
     for (owner, prompts) in checked.prompts {
         super::page::include_prompts(&mut response.prompts, owner, prompts);
     }
@@ -999,12 +1011,13 @@ fn outcome_link(
     } else {
         None
     };
-    let spell_input = filter.and_then(|f| f.spell_input(&path.outcome));
+    let (spell_input, prior_terms) = filter.and_then(|f| f.spell_input(&path.outcome)).unzip();
     if let Some(input) = &spell_input
-        && let Some(note) = super::outcomes::bound_spell_note(input, &path.outcome, records)
+        && let Some(note) =
+            super::outcomes::bound_spell_note(&path.record, input, &path.outcome, records)
     {
         notes = vec![note];
-        notes.extend(filter.and_then(|f| f.prior_spell_terms.clone()));
+        notes.extend(prior_terms.flatten());
     }
     let spell_address = if matches!(&path.outcome, Effect::Advancement(effect) if matches!(effect.as_ref(), atlas_domain::Advancement::Spell(_)))
     {
