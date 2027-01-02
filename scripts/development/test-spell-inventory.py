@@ -147,6 +147,12 @@ class SpellInventory(unittest.TestCase):
         receipt = dict(target=SPELL, field=audit.DESCRIPTION, role="offer", condition=guard,
                        timing=dict(earliest_level=1), benefit=focus, picks=1, distinct=True)
         self.assertTrue(audit.compatible(event, receipt))
+        owner = (dict(digest="abc"), dict(type="feat", system=dict(level=dict(value=0))))
+        domain = dict(kind="domain", domain_limit=dict(kind="domain_spell"))
+        terms = audit.source_terms({FEAT: owner}, {FEAT: domain}, {}, {}, [])
+        unnumbered = dict(event, level=terms[FEAT]["threshold"])
+        self.assertTrue(audit.compatible(unnumbered, dict(receipt, timing={})))
+        self.assertFalse(audit.compatible(unnumbered, receipt))
         self.assertFalse(audit.compatible(event, dict(receipt, condition=dict(kind="not", value=guard))))
         self.assertFalse(audit.compatible(dict(event, conditions="ire"), receipt))
         self.assertFalse(audit.compatible(dict(event, restriction="Requires a different source."), receipt))

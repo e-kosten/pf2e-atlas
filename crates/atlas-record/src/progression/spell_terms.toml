@@ -569,6 +569,7 @@ role = { innate = { kind = "at_will" } }
 
 ["familiar-abilities:mKmBgQmPmiLOlEvw"] # Augury
 source_hash = "391c0cb480aab2427a014466e89cabde7f74120f824c2da51f0f0e1f8023efbf"
+threshold = 8
 recipient = "familiar"
 role = { cast = { kind = "daily_cast" } }
 

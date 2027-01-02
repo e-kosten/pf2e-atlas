@@ -1296,7 +1296,14 @@ test("indirect curriculum spells share one qualification and keep separate targe
     1,
   );
   await expect(grants.getByText(/Granted at level 2/)).toHaveCount(1);
-  await expect(grants.locator("li")).toHaveCount(18);
+  const spells = grants.locator('a[href*="record=spells-srd"]');
+  await expect(spells).toHaveCount(18);
+  const targets = await spells.evaluateAll((links) =>
+    links.map((link) =>
+      new URL((link as HTMLAnchorElement).href).searchParams.get("record"),
+    ),
+  );
+  expect(new Set(targets).size).toBe(18);
 });
 
 test("a delayed tradition read keeps sources in place and shows complete named paths", async ({

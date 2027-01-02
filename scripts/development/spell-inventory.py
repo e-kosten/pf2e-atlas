@@ -540,8 +540,7 @@ def source_terms(owners, terms, index, printed, issues):
         row = dict(review)
         kind = row["kind"]
         level = (system.get("level") or {}).get("value")
-        if doc.get("type") == "feat" and level and level > 0:
-            row.setdefault("threshold", level)
+        row.setdefault("threshold", level if doc.get("type") == "feat" and level and level > 0 else None)
         named = (row.get("role") or row.get("roles") or "sacrifice" in row
                  or kind in {"font", "muse", "composition", "unified"})
         if named and not (row.get("positions") or row.get("unlinked")):
@@ -1264,7 +1263,8 @@ def check_controls(report):
     # The familiar's GrantItem is display evidence. Only its qualified
     # casting benefit is operative. Ritual GrantItems are direct receipts.
     for owner, spell, level, kind in [
-        ("familiar-abilities:ReIgBsaM95BTvHpN", "rfZpqmj0AIIdkVIs", 1, "cast"),
+        ("familiar-abilities:mKmBgQmPmiLOlEvw", "41TZEjhO6D1nWw2X", 8, "cast"),
+        ("familiar-abilities:ReIgBsaM95BTvHpN", "rfZpqmj0AIIdkVIs", None, "cast"),
         ("feats-srd:IsQEDgcyM10kyHTq", "B4dDkYsHFo1H0CIF", 13, "ritual"),
         ("feats-srd:RDVkxam8T6khP1XX", "c3b6LdLlQDPngNIb", 2, "ritual"),
     ]:
@@ -1275,7 +1275,7 @@ def check_controls(report):
                 or fixed[0]["role"] != "automatic" or fixed[0]["lane"] != "fixed"
                 or (fixed[0]["benefit"] or {}).get("kind") != kind):
             problems.append([owner, "wrong_operative_receipt"])
-        elif kind == "cast":
+        elif owner == "familiar-abilities:ReIgBsaM95BTvHpN":
             benefit = fixed[0]["benefit"]
             if (benefit["recipient"] != "familiar" or benefit["cast_rank"] != dict(kind="highest", offset=2)
                     or benefit["uses"] != dict(kind="daily_one_action_on_owner")
