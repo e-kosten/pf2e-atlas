@@ -381,6 +381,11 @@ pub struct ProgressionAccessContextView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionAccessPageView {
+    /// One complete outgoing set shares its route label, timing and this many
+    /// leading notes. Further notes qualify the individual spell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub shared_spell_notes: Option<usize>,
     /// Rules for the options in this section. The first page owns the instructions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub instructions: Vec<String>,

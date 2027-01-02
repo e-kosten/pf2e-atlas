@@ -2024,6 +2024,11 @@ test("common award terms appear once and individual spell conditions follow the 
   const humanoid = section
     .getByRole("listitem")
     .filter({ has: page.getByRole("link", { name: "Crisis of Faith", exact: true }) });
+  const animal = section
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: "Summon Animal", exact: true }) });
+  await expect(animal).toContainText("Base rank 1");
+  await expect(animal).toContainText("animal or beast");
   await expect(humanoid).toContainText("humanoid");
   await expect(humanoid).not.toContainText("animal or beast");
   await humanoid.getByRole("link", { name: "Crisis of Faith", exact: true }).click();

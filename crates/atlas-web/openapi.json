@@ -20286,6 +20286,11 @@
             },
             "type": "object"
           },
+          "shared_spell_notes": {
+            "description": "One complete outgoing set shares its route label, timing and this many\nleading notes. Further notes qualify the individual spell.",
+            "minimum": 0,
+            "type": "integer"
+          },
           "step": {
             "$ref": "#/components/schemas/ProgressionStepView"
           }

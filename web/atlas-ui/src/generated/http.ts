@@ -8917,6 +8917,12 @@ export interface ProgressionAccessPageView {
   next_offset?: number | null;
   /** Referenced definitions, keyed by provider and ordered by producer. */
   prompts?: ProgressionAccessPageViewPrompts;
+  /**
+     * One complete outgoing set shares its route label, timing and this many
+     * leading notes. Further notes qualify the individual spell.
+     * @minimum 0
+     */
+  shared_spell_notes?: number;
   step?: ProgressionStepView;
 }
 

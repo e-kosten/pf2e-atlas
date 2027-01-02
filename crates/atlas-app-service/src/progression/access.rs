@@ -354,6 +354,7 @@ pub(super) fn heritage_feat_page(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            shared_spell_notes: None,
             instructions: Vec::new(),
             member_counts_complete: false,
             step: None,
@@ -550,6 +551,7 @@ fn project_groups(
         .collect::<Vec<_>>();
     if keys.is_empty() {
         return Ok(ProgressionAccessPageView {
+            shared_spell_notes: None,
             instructions: Vec::new(),
             member_counts_complete: false,
             step: None,
@@ -607,6 +609,7 @@ fn project_groups(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            shared_spell_notes: None,
             instructions: Vec::new(),
             member_counts_complete: false,
             step: None,
@@ -678,6 +681,7 @@ pub(super) fn ancestry_routes(
         entries.push(entry);
     }
     Ok(ProgressionAccessPageView {
+        shared_spell_notes: None,
         instructions: Vec::new(),
         member_counts_complete: false,
         step: None,
@@ -868,6 +872,7 @@ pub(super) fn reverse(
         projection.finish(&record.key, key, entry, &mut inputs);
     }
     Ok(ProgressionAccessPageView {
+        shared_spell_notes: None,
         instructions: Vec::new(),
         member_counts_complete: false,
         step: None,
@@ -1089,9 +1094,10 @@ fn grant_page<'a>(
             Ok(entry)
         })
         .collect::<AppServiceResult<_>>()?;
-    projection.project(
+    let mut page = projection.project(
         owner,
         ProgressionAccessPageView {
+            shared_spell_notes: None,
             instructions: Vec::new(),
             member_counts_complete: false,
             step: None,
@@ -1104,7 +1110,63 @@ fn grant_page<'a>(
             terms,
             ..Default::default()
         },
-    )
+    )?;
+    if kind == Pool::FixedGrants && offset == 0 && next_offset.is_none() {
+        page.shared_spell_notes = shared_spell_notes(&page.entries);
+    }
+    Ok(page)
+}
+
+// Printed rank stays with each target. A temporary choice also keeps its
+// individual activation conditions. Never use shared wording as the group key.
+fn shared_spell_notes(entries: &[ProgressionAccessEntryView]) -> Option<usize> {
+    use atlas_domain::{SpellBenefit, SpellChange, SpellLimit};
+    fn terms(entry: &ProgressionAccessEntryView) -> Option<&atlas_app_model::ProgressionAwardView> {
+        let [route] = entry.routes.as_slice() else {
+            return None;
+        };
+        let award = route.award.as_deref()?;
+        (award.receipt.contributor.is_none() && award.spell_group.is_none()).then_some(award)
+    }
+    let [first, _, ..] = entries else { return None };
+    let source = terms(first)?;
+    let SpellBenefit::Rule { rule } = source.receipt.spell? else {
+        return None;
+    };
+    let (count, list) = match (rule.change, rule.limit) {
+        (SpellChange::Repertoire, SpellLimit::TemporaryRepertoire)
+            if source.spell_budget.is_some() =>
+        {
+            (
+                qualification::spell_summary(&source.receipt, None)?.1.len(),
+                false,
+            )
+        }
+        (SpellChange::List, SpellLimit::ListOnly) if source.condition.is_some() => (1, true),
+        _ => return None,
+    };
+    let prefix = first.routes[0].notes.get(..count)?;
+    for entry in entries {
+        let award = terms(entry)?;
+        let SpellBenefit::Rule { rule: mut other } = award.receipt.spell? else {
+            return None;
+        };
+        other.listed_rank = rule.listed_rank;
+        if other != rule
+            || entry.routes[0].provider != first.routes[0].provider
+            || (list && award.condition != source.condition)
+            || award.spell_budget != source.spell_budget
+            || award.receipt.field != source.receipt.field
+            || award.receipt.role != source.receipt.role
+            || award.timing != source.timing
+            || award.spell_class != source.spell_class
+            // Fail closed if a new note moves ahead of the checked terms.
+            || !entry.routes[0].notes.starts_with(prefix)
+        {
+            return None;
+        }
+    }
+    Some(count)
 }
 
 fn class_feat_page(
@@ -1123,6 +1185,7 @@ fn class_feat_page(
         record_keys: &page.entries,
     })?;
     let view = ProgressionAccessPageView {
+        shared_spell_notes: None,
         instructions: Vec::new(),
         member_counts_complete: false,
         step: None,

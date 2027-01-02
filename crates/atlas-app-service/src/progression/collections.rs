@@ -702,6 +702,7 @@ impl<'a> Visit<'a> {
         }
         let end = offset + entries.len();
         let mut options = ProgressionAccessPageView {
+            shared_spell_notes: None,
             instructions: if offset == 0 && self.active.is_some_and(|o| o.separate_slot) {
                 shared_notes
             } else {

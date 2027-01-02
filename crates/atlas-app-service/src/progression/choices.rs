@@ -925,6 +925,7 @@ fn candidate_page(
     }
     let end = offset + entries.len();
     let mut page = ProgressionAccessPageView {
+        shared_spell_notes: None,
         instructions: Vec::new(),
         member_counts_complete: counts,
         step: binding
