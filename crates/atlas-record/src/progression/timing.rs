@@ -275,6 +275,10 @@ pub(super) fn spell(
         NewRank if stage.is_none() => opportunity(provider, None, Trigger::Event),
         Retraining
         | RetrainingDays { .. }
+        | AfterHarvestBlood { .. }
+        | AbsorbSpell
+        | DomainClaim { .. }
+        | PsychicDuelStart
         | Substitution { .. }
         | Cast
         | Attunement

@@ -89,6 +89,10 @@ pub(in crate::progression) struct SourceRule {
     pub(super) adapted_from: Option<RecordKey>,
     pub(super) choice_from: Option<RecordKey>,
     pub(super) innate_from: Option<RecordKey>,
+    #[serde(skip)]
+    innate_branch: Option<ActivationCondition>,
+    #[serde(skip)]
+    per_hour: Option<u8>,
     other_ancestry_feat: Option<String>,
     #[serde(default)]
     pub(super) different_tradition_on_repeat: bool,
@@ -502,6 +506,7 @@ impl SourceRule {
     ) -> Option<ActivationCondition> {
         use ActivationCondition as When;
         let mut tests = self.condition(terms.limit).into_iter().collect::<Vec<_>>();
+        tests.extend(self.innate_branch.clone());
         if let Some(flag) = &event.enhancement {
             tests.push(When::Test(GuardTest::Option {
                 family: GrantOption::Enhancement,
@@ -1014,9 +1019,12 @@ impl SourceRule {
                     Limit::RestrictedCast if self.kind == Kind::Fey => {
                         (Trigger::DailyPreparations, SpellDuration::OneCast)
                     }
-                    Limit::TemporaryRepertoire => {
-                        (Trigger::Cast, SpellDuration::UntilReusePreparationOrDay)
-                    }
+                    Limit::TemporaryRepertoire => (
+                        Trigger::AfterHarvestBlood {
+                            per_hour: self.per_hour?,
+                        },
+                        SpellDuration::UntilReusePreparationOrDay,
+                    ),
                     Limit::Fervor | Limit::OnDeath => (Trigger::Cast, SpellDuration::OneCast),
                     Limit::TurnReplacement => (
                         Trigger::Substitution { minutes: 0 },
@@ -1049,7 +1057,11 @@ impl SourceRule {
                         amount,
                         listed_rank: listed,
                         learned_rank: if role == Limit::TemporaryRepertoire {
-                            Rank::Exact { rank: 3 }
+                            Rank::BloodMagic {
+                                base: 3,
+                                surging: 4,
+                                exultant: 7,
+                            }
                         } else if matches!(
                             change,
                             Change::Repertoire | Change::Dirge | Change::Familiar | Change::Book

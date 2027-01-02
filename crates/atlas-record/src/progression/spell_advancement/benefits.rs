@@ -52,6 +52,13 @@ impl Benefits<'_> {
             level,
             tradition,
             mode: match self.source.kind {
+                Kind::Benefit if terms.trigger == Trigger::AbsorbSpell => {
+                    Some(if terms.change == Change::Substitution {
+                        CastingMode::Prepared
+                    } else {
+                        CastingMode::Repertoire
+                    })
+                }
                 Kind::Benefit
                     if matches!(
                         terms.limit,

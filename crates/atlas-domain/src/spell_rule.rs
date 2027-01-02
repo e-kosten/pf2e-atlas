@@ -28,12 +28,14 @@ terms!(SpellRecipient {
 });
 terms!(SpellRank {
     Arcana { base:u8,master:u8,legendary:u8 },
+    BloodMagic { base:u8, surging:u8, exultant:u8 },
     Cantrip, CantripOrFirst, Exact { rank: u8 }, Through { maximum: u8 }, EachAvailable,
     Highest { offset: u8 }, HalfLevelUp, HalfLevelMinus { ranks: u8 },
     Heightening { initial: u8, first_level: u8, interval: u8, increment: u8, maximum: u8 }, SameAsReplaced, SlotMinus { ranks:u8 }, Printed, Unspecified
 });
 terms!(SpellTrigger {
     Acquisition, WithoutSlotCasting, PriorSlotCasting, Level, NewRank, OrdinarySlot, LevelWithLearning, LearningSuccess,
+    AfterHarvestBlood { per_hour:u8 }, AbsorbSpell, DomainClaim { maximum:u8 }, PsychicDuelStart,
     DailyPreparations, Retraining, RetrainingDays { days:u8 }, Attunement, Dispersal, Cast, FirstFocus, Recovery, Substitution { minutes: u8 }
 });
 /// The condition on the item-supplied permission. A spell learned with
@@ -152,7 +154,7 @@ pub struct SpellUse {
 }
 
 terms!(SpellLimit {
-    EffectDuration { minutes:u8 }, OptionalEffects { rank:u8 },
+    OptionalExtension { minutes:u8, reuse_minutes:u8 }, EffectDuration { minutes:u8 }, OptionalEffects { rank:u8 },
     CannotRetain, RetainSameTradition, SelectedSpells, SameAlternateTradition, NoHeighteningOrSignature,
     FocusAccess, OnDeath, CurriculumAccess, ConvertedFocus, TemporaryRepertoire, HeightenedGrant,
     DailyRoll { rolls:u8, sides:u8, face:u8 }, FrequencyChoice { daily:u8 }, TurnReplacement,

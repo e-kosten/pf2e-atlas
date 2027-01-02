@@ -1318,6 +1318,14 @@ export type SpellRank = {
   /** @minimum 0 */
   master: number;
 } | {
+  /** @minimum 0 */
+  base: number;
+  /** @minimum 0 */
+  exultant: number;
+  kind: 'blood_magic';
+  /** @minimum 0 */
+  surging: number;
+} | {
   kind: 'cantrip';
 } | {
   kind: 'cantrip_or_first';
@@ -1492,6 +1500,12 @@ export interface SpellUse {
 }
 
 export type SpellLimit = {
+  kind: 'optional_extension';
+  /** @minimum 0 */
+  minutes: number;
+  /** @minimum 0 */
+  reuse_minutes: number;
+} | {
   kind: 'effect_duration';
   /** @minimum 0 */
   minutes: number;
@@ -1958,6 +1972,18 @@ export type SpellTrigger = {
   kind: 'level_with_learning';
 } | {
   kind: 'learning_success';
+} | {
+  kind: 'after_harvest_blood';
+  /** @minimum 0 */
+  per_hour: number;
+} | {
+  kind: 'absorb_spell';
+} | {
+  kind: 'domain_claim';
+  /** @minimum 0 */
+  maximum: number;
+} | {
+  kind: 'psychic_duel_start';
 } | {
   kind: 'daily_preparations';
 } | {

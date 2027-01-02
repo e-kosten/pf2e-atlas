@@ -34105,6 +34105,32 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "optional_extension"
+                ],
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "reuse_minutes": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "minutes",
+              "reuse_minutes",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "effect_duration"
                 ],
                 "type": "string"
@@ -37510,6 +37536,38 @@
           },
           {
             "properties": {
+              "base": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "exultant": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "enum": [
+                  "blood_magic"
+                ],
+                "type": "string"
+              },
+              "surging": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "base",
+              "surging",
+              "exultant",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
               "kind": {
                 "enum": [
                   "cantrip"
@@ -38307,6 +38365,74 @@
               "kind": {
                 "enum": [
                   "learning_success"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "after_harvest_blood"
+                ],
+                "type": "string"
+              },
+              "per_hour": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "per_hour",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "absorb_spell"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "domain_claim"
+                ],
+                "type": "string"
+              },
+              "maximum": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "maximum",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "psychic_duel_start"
                 ],
                 "type": "string"
               }

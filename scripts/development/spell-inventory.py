@@ -934,7 +934,14 @@ def check_spell_dependencies(owner, pools, issues):
                                        ["feats-srd:" + k for k in elf.get(tradition, [])]))
         elif owner in paragon:
             seen["extra_use"] += 1
-            valid = check.get("family") == "feat" and check.get("value") == "dracomancer"
+            feat = dict(kind="test", value=dict(kind="option", family="feat", value="dracomancer", producer=None))
+            # Legacy selects just one held upgrade. The remaster applies every held upgrade.
+            if owner == "feats-srd:4EgueMqUm0ebKV4J":
+                pick = dict(kind="test", value=dict(kind="prior_selection", providers=[owner],
+                                                    flag="dragonbloodParagon", value="dracomancer"))
+                valid = guard == dict(kind="all", value=[feat, pick])
+            else:
+                valid = guard == feat
         elif owner == book and change in ("repertoire", "signature"):
             seen[change] += 1
             added = change == "repertoire"
@@ -1055,12 +1062,41 @@ def check_controls(report):
     """Pinned public examples independent of TOML positions and semantic tags."""
     records = report["records"]
     problems = []
+    # Acquisition level is only an earliest level for triggered benefits.
+    for owner, event, effects in [
+        ("feats-srd:bEdFgywri7fABhBT", dict(kind="absorb_spell"), {"casting", "substitution"}),
+        ("feats-srd:S3hN7qK7aiCDTrpM", dict(kind="absorb_spell"), {"casting", "substitution"}),
+        ("feats-srd:vsSbYfsRTHveef24", dict(kind="psychic_duel_start"), {"casting"}),
+        ("feats-srd:6rGdm00nWbS267LF", dict(kind="domain_claim", maximum=4), {"focus"}),
+    ]:
+        seen = []
+        for row in records.get(owner, {}).get("symbolic", []):
+            grant = row["grant"]
+            rule = grant.get("effect", {}).get("rule", {})
+            change = rule.get("change", {}).get("kind")
+            if change not in effects:
+                continue
+            seen.append(change)
+            if rule.get("trigger") != event or row["timing"]["trigger"] != "event":
+                problems.append([owner, "wrong_spell_event", change])
+            if event["kind"] == "absorb_spell":
+                extended = owner == "feats-srd:S3hN7qK7aiCDTrpM"
+                mode = "prepared" if change == "substitution" else "repertoire"
+                if (grant.get("mode") != mode or rule.get("duration") != dict(kind="minutes", minutes=10)
+                        or extended and (rule.get("amount") != dict(kind="within", count=3)
+                                         or rule.get("limit") != dict(kind="optional_extension", minutes=60, reuse_minutes=60))):
+                    problems.append([owner, "wrong_absorption", change])
+        if sorted(seen) != sorted(effects):
+            problems.append([owner, "wrong_triggered_effects", seen])
     if report["controls"].get("full_refocus") != 14:
         problems.append(["full_refocus", report["controls"].get("full_refocus")])
     equipment = [r for k, r in records.items() if k.startswith("equipment-srd:") and r["receipts"]]
     if len(equipment) != 57 or sum(len(r["receipts"]) for r in equipment) != 86:
         problems.append(["named_equipment", len(equipment), sum(len(r["receipts"]) for r in equipment)])
     for owner, count, expected in [
+        ("feats-srd:XhblStN7dwnWKmrO", 9, dict(learned_rank=dict(kind="blood_magic", base=3, surging=4, exultant=7),
+                                              trigger=dict(kind="after_harvest_blood", per_hour=1),
+                                              duration=dict(kind="until_reuse_preparation_or_day"))),
         ("equipment-srd:1bippAJ938UHQQQV", 5, dict(duration=dict(kind="item", condition="worn_or_bonded"),
                                                   change=dict(kind="preparation"))),
         ("equipment-srd:dP5OmTGy0NJl4a1D", 5, dict(duration=dict(kind="item", condition="consultation"),

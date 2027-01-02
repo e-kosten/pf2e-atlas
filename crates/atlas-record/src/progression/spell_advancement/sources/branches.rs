@@ -45,6 +45,31 @@ pub(super) fn prompt(rules: &RuleInputs<'_>, flag: &str) -> Option<Prompt> {
     })
 }
 
+pub(super) fn upgrade(rules: &RuleInputs<'_>) -> Result<Option<(String, Vec<String>)>, ()> {
+    let mut choices = rules.indexed().filter_map(|(_, rule)| match rule {
+        RuleSource::ChoiceSet(choice) => Some(choice),
+        _ => None,
+    });
+    let Some(prompt) = choices.next() else {
+        return Ok(None);
+    };
+    let flag = prompt.flag.as_value().ok_or(())?;
+    if choices.next().is_some() || rules.prompt(flag).is_none() {
+        return Err(());
+    }
+    let Choices::Array(entries) = prompt.choices.as_value().ok_or(())? else {
+        return Err(());
+    };
+    let values = entries
+        .iter()
+        .map(|entry| match entry.value.as_value() {
+            Some(StringOrNumberOrObject::String(v)) => Ok(v.clone()),
+            _ => Err(()),
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Some((flag.clone(), values)))
+}
+
 /// Only clauses in a reviewed, digest-checked source are considered. No
 /// member is inferred from the spell’s own (possibly multiple) traditions.
 pub(super) fn clauses(text: &str) -> Vec<String> {

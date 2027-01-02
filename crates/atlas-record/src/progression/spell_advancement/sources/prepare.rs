@@ -17,6 +17,7 @@ pub(in crate::progression) struct Evidence {
     ancestry_feats: BTreeMap<RecordKey, Vec<String>>,
     errors: Vec<String>,
     prompts: BTreeMap<RecordKey, branches::Prompt>,
+    upgrades: BTreeMap<RecordKey, (String, Vec<String>)>,
 }
 
 fn school(rules: &RuleInputs<'_>) -> bool {
@@ -149,6 +150,31 @@ impl Evidence {
         if row.source_hash != hash {
             self.errors.push(format!("Spell source changed for {key}"));
             return;
+        }
+        if row.role == Some(Limit::TemporaryRepertoire) {
+            use atlas_foundry_model::generated::AbilitySystemSourceFrequencyPer::PT1H;
+            row.per_hour = access::feat_source(record)
+                .and_then(|f| f.system.as_value()?.frequency.as_value())
+                .filter(|f| f.per.as_value() == Some(&PT1H))
+                .and_then(|f| u8::try_from(f.max.as_value()?.as_i64()?).ok())
+                .filter(|n| *n > 0);
+            if row.per_hour.is_none() {
+                self.errors
+                    .push(format!("Missing hourly frequency on {key}"));
+                return;
+            }
+        }
+        // Some upgrades cover every held feat, others have one local prompt.
+        if row.innate_from.is_some() && !row.alternatives {
+            match branches::upgrade(rules) {
+                Ok(Some(prompt)) => {
+                    self.upgrades.insert(key.clone(), prompt);
+                }
+                Ok(None) => {}
+                Err(()) => self
+                    .errors
+                    .push(format!("Invalid spell upgrade choice on {key}")),
+            }
         }
         if let Some(flag) = row.branch.as_deref() {
             if let Some(prompt) = branches::prompt(rules, flag) {
@@ -310,6 +336,22 @@ impl Evidence {
             }
         }
         for (key, row) in &mut self.rows {
+            if let Some((flag, values)) = self.upgrades.remove(key) {
+                let provider = row
+                    .innate_from
+                    .as_ref()
+                    .and_then(|k| names.get(k))
+                    .ok_or_else(|| format!("Missing upgrade provider on {key}"))?;
+                let value = crate::source_record::foundry_slug(provider);
+                if values.iter().filter(|v| **v == value).count() != 1 {
+                    return Err(format!("Missing unique upgrade choice on {key}"));
+                }
+                row.innate_branch = Some(ActivationCondition::Test(GuardTest::PriorSelection {
+                    providers: vec![key.to_string()],
+                    flag,
+                    value,
+                }));
+            }
             for owner in row
                 .parent
                 .iter()

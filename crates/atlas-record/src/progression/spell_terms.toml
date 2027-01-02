@@ -100,8 +100,8 @@ role = { kind = "once_per_day_each" }
 source_hash = "8d89efe256bcebb2696fc4fa91515a68ee844d7455ad7e498fde77ed7e4b3c59"
 kind = "benefit"
 effects = [
-    { change = { kind = "substitution" }, text = "Prepared casters can replace one same-rank preparation with the absorbed spell. Lose the slot if unused after 10 minutes.", slot_rank = { kind = "same_as_replaced" }, duration = { kind = "minutes", minutes = 10 }, pool = { kind = "prepared" }, amount = { kind = "within", count = 1 }, limit = { kind = "prior_selection" } },
-    { change = { kind = "casting" }, text = "A spontaneous caster may cast the absorbed spell once in 10 minutes, including off-list spells.", duration = { kind = "minutes", minutes = 10 }, pool = { kind = "chosen_source" }, amount = { kind = "permission" }, limit = { kind = "single_use" } },
+    { change = { kind = "substitution" }, text = "Prepared casters can replace one same-rank preparation with the absorbed spell. Lose the slot if unused after 10 minutes.", slot_rank = { kind = "same_as_replaced" }, trigger = { kind = "absorb_spell" }, duration = { kind = "minutes", minutes = 10 }, pool = { kind = "prepared" }, amount = { kind = "within", count = 1 }, limit = { kind = "prior_selection" } },
+    { change = { kind = "casting" }, text = "A spontaneous caster may cast the absorbed spell once in 10 minutes, including off-list spells.", trigger = { kind = "absorb_spell" }, duration = { kind = "minutes", minutes = 10 }, pool = { kind = "chosen_source" }, amount = { kind = "permission" }, limit = { kind = "single_use" } },
 ]
 at_provider_level = true
 
@@ -1620,7 +1620,7 @@ at_provider_level = true
 source_hash = "813b6564ea37f7990ec42ef9a12953ee17f9400392900f5f6254ced41630bf82"
 kind = "benefit"
 effects = [
-    { change = { kind = "focus" }, text = "Learn the advanced domain spell of each domain claimed through your godling abilities. Claim up to three more domains, four total. You can defer claims and spend a Mythic Point to claim one later.", pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "prior_selection" }, amount = { kind = "add", count = 1 } },
+    { change = { kind = "focus" }, text = "Learn the advanced domain spell of each domain claimed through your godling abilities. Claim up to three more domains, four total. You can defer claims and spend a Mythic Point to claim one later.", trigger = { kind = "domain_claim", maximum = 4 }, pool = { kind = "chosen_source" }, cast_rank = { kind = "half_level_up" }, limit = { kind = "prior_selection" }, amount = { kind = "add", count = 1 } },
     { change = { kind = "casting" }, text = "Choose one active domain each day. Claiming a deferred domain activates it. Spend a Mythic Point to access all claimed domains for one minute and share them with your hierophant, then retain one.", pool = { kind = "chosen_source" }, trigger = { kind = "daily_preparations" }, duration = { kind = "until_preparation" }, limit = { kind = "prior_selection" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true } },
 ]
 at_provider_level = true
@@ -2300,7 +2300,7 @@ source_hash = "388fa57490be4e85d93f1fa672d493ec552f86d8e0683777878258921a49b5c2"
 kind = "benefit"
 innate_from = "feats-srd:lbiFj4At5BxotaNY"
 effects = [
-    { change = { kind = "casting" }, text = "With Dracomancer, gain one more daily use of each rank-1 and rank-2 innate spell it granted.", cast_rank = { kind = "through", maximum = 2 }, pool = { kind = "chosen_source" }, amount = { kind = "add", count = 1 }, limit = { kind = "once_per_day_each" } },
+    { change = { kind = "casting" }, text = "If you choose Dracomancer for this upgrade, gain one more daily use of each rank-1 and rank-2 innate spell it granted.", cast_rank = { kind = "through", maximum = 2 }, pool = { kind = "chosen_source" }, amount = { kind = "add", count = 1 }, limit = { kind = "once_per_day_each" } },
 ]
 at_provider_level = true
 
@@ -2370,7 +2370,7 @@ effects = [
 source_hash = "4848cf1c49f2f8bcac5da640bbf20d7d5f0c44451d5c979af72431367845afd7"
 kind = "benefit"
 effects = [
-    { change = { kind = "casting" }, text = "At the start of a psychic duel choose a third natural psychic spell. Choose distinct spells.", duration = { kind = "unknown" }, pool = { kind = "chosen_source" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "prior_selection" } },
+    { change = { kind = "casting" }, text = "At the start of each psychic duel choose a third, distinct natural psychic spell.", trigger = { kind = "psychic_duel_start" }, duration = { kind = "unknown" }, pool = { kind = "chosen_source" }, amount = { kind = "choose", minimum = 1, maximum = 1, distinct = true }, limit = { kind = "prior_selection" } },
 ]
 benefit_origin = { kind = "unknown" }
 requirement = "Additional options only when choosing natural psychic spells at the start of a duel."
@@ -6270,7 +6270,8 @@ cast_rank = 7
 source_hash = "2a0ca3bf3dba0f4d72be5d47830f32ab67b932e5533a49939cea913ebf8a407f"
 kind = "benefit"
 effects = [
-    { change = { kind = "substitution" }, text = "Replace up to three same-rank preparations or use the absorbed spell up to three times. Extending retention to one hour also delays reuse for one hour.", slot_rank = { kind = "same_as_replaced" }, duration = { kind = "minutes", minutes = 60 }, pool = { kind = "prepared" }, amount = { kind = "within", count = 3 }, limit = { kind = "prior_selection" } },
+    { change = { kind = "substitution" }, text = "Prepared casters can replace up to three same-rank preparations with the absorbed spell.", trigger = { kind = "absorb_spell" }, slot_rank = { kind = "same_as_replaced" }, duration = { kind = "minutes", minutes = 10 }, pool = { kind = "prepared" }, amount = { kind = "within", count = 3 }, limit = { kind = "optional_extension", minutes = 60, reuse_minutes = 60 } },
+    { change = { kind = "casting" }, text = "Spontaneous casters can cast the absorbed spell up to three times. In either case, you have 10 minutes. You can extend this to one hour if you wait an hour before using Absorb Spell again.", trigger = { kind = "absorb_spell" }, duration = { kind = "minutes", minutes = 10 }, pool = { kind = "chosen_source" }, amount = { kind = "within", count = 3 }, limit = { kind = "optional_extension", minutes = 60, reuse_minutes = 60 } },
 ]
 at_provider_level = true
 

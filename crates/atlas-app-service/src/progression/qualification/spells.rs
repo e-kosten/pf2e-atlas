@@ -218,6 +218,9 @@ pub(crate) fn summary(
                             "Apparition repertoire"
                         }
                         TemporaryRepertoire => {
+                            if let atlas_domain::SpellTrigger::AfterHarvestBlood { per_hour } = rule.trigger {
+                                notes.push(format!("Up to {per_hour} per hour, immediately after Harvest Blood."));
+                            }
                             notes.push("Removed on reuse, at daily preparations or after 24 hours, whichever comes first.".into());
                             "Temporary repertoire spell"
                         }
@@ -229,6 +232,10 @@ pub(crate) fn summary(
                     };
                     match rule.learned_rank {
                         Cantrip => format!("{title} · Cantrip"),
+                        BloodMagic { base, surging, exultant } => {
+                            notes.push(format!("You can choose rank {surging} with Surging Blood Magic or rank {exultant} with Exultant Blood Magic."));
+                            ranked(&mut notes, title, base)
+                        }
                         Exact { rank } => ranked(&mut notes, title, rank),
                         _ => title.into(),
                     }
