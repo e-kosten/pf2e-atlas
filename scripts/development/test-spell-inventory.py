@@ -249,6 +249,23 @@ class SpellInventory(unittest.TestCase):
         rows.pop(3)
         self.assertEqual(check(), [[owner, "wrong_adapted_spell_choice"]])
 
+    def test_retained_spell_requires_the_daily_book_pick_and_does_not_expire(self):
+        owner = "feats-srd:yaxf1Tpk5iwPCSpW"
+        rule = dict(change=dict(kind="swap"), duration=dict(kind="lasting"),
+                    limit=dict(kind="retain_same_tradition"))
+        guard = dict(kind="test", value=dict(kind="prior_selection", flag="spell-choice",
+                                             providers=["feats-srd:4HZTLPKPteEFsa7n"]))
+        row = dict(grant=dict(effect=dict(rule=rule)), condition=guard)
+        def check(rows):
+            issues = []
+            audit.check_spell_dependencies(owner, rows, issues)
+            return [issue[1] for issue in issues]
+        self.assertEqual(check([row]), [])
+        self.assertEqual(check([]), ["wrong_choice_branches"])
+        self.assertEqual(check([dict(row, condition=None)]), ["wrong_spell_dependency"])
+        rule["duration"] = dict(kind="until_preparation")
+        self.assertEqual(check([row]), ["wrong_spell_dependency"])
+
     def test_reference_proof_preserves_repeat_and_detects_wrong_target(self):
         self.add(FEAT, "Teaching", "feat", {"description": {"value": f"@UUID[{UUID}] @UUID[{UUID}]"}})
         insert = """INSERT INTO relationship_occurrences

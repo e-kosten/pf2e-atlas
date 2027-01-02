@@ -894,8 +894,80 @@ def reconcile(owner, events, receipts, ranks, structured, issues):
             issues.append([owner, receipt["field"], receipt["target"], "unexpected_receipt"])
 
 
+def check_spell_dependencies(owner, pools, issues):
+    """Reviewed examples whose ordinary rank/count checks cannot detect a lost guard."""
+    base = "feats-srd:YtfmSKoUFjnqEH0T"
+    greater = "feats-srd:cIClNoUqtX2SGWfz"
+    acumen = "feats-srd:KgiYiDz1lWoBMRlF"
+    book = "feats-srd:4HZTLPKPteEFsa7n"
+    keep = "feats-srd:yaxf1Tpk5iwPCSpW"
+    expand = "feats-srd:L5n4PvQYhpl2WM9e"
+    tinkerer = "feats-srd:UyMQ1X8KLSZvm7AT"
+    swap = "feats-srd:vuApM8xHOZs4o6oS"
+    paragon = {"feats-srd:PF8qHT4zd0loLQeJ", "feats-srd:4EgueMqUm0ebKV4J"}
+    if owner not in {base, greater, acumen, book, keep, expand, tinkerer, swap, *paragon}:
+        return
+    seen = Counter()
+    for row in pools:
+        grant = row["grant"]
+        rule = grant.get("effect", {}).get("rule", {})
+        change = rule.get("change", {}).get("kind")
+        tradition = grant.get("tradition")
+        guard = row.get("condition") or {}
+        check = guard.get("value") if guard.get("kind") == "test" else {}
+        if owner in {base, greater, acumen} and change == "innate":
+            seen[tradition] += 1
+            if owner == base:
+                valid = check.get("test", {}).get("restriction") == dict(
+                    text=f"If this selection uses the {tradition} tradition.")
+            else:
+                witnesses = check.get("providers", [])
+                count = {"arcane": 1, "divine": 1, "occult": 2, "primal": 5}
+                valid = (check.get("kind") == "prior_selection" and check.get("value") == tradition
+                         and check.get("flag") == "innate-tradition" and owner not in witnesses
+                         and (witnesses == [base] if owner == greater else
+                              len(set(witnesses)) == count.get(tradition)))
+        elif owner in paragon:
+            seen["extra_use"] += 1
+            valid = check.get("family") == "feat" and check.get("value") == "dracomancer"
+        elif owner == book and change == "repertoire":
+            seen[change] += 1
+            valid = (rule["pool"]["kind"] == "spellbook" and rule["limit"]["kind"] == "signature_if_known"
+                     and rule["amount"] == dict(kind="choose", minimum=1, maximum=1, distinct=True)
+                     and rule["duration"]["kind"] == "until_preparation")
+        elif owner == expand and change == "learn_permission":
+            skill = {"arcane": "Arcana", "divine": "Religion", "primal": "Nature"}[tradition]
+            valid = guard.get("kind") == "all" and any(
+                g.get("value", {}).get("subject") == dict(kind="skill", name=skill)
+                and g["value"].get("rank") == dict(kind="ranked", rank="trained")
+                for g in guard["value"])
+        elif owner in {keep, expand, swap}:
+            seen["modifier"] += 1
+            valid = (check.get("providers") == [tinkerer if owner == swap else book]
+                     and check.get("flag") == "spell-choice" and rule["duration"]["kind"] ==
+                     ("until_preparation" if owner == expand else "lasting")
+                     and (owner == swap or rule["limit"]["kind"] ==
+                          ("cannot_retain" if owner == expand else "retain_same_tradition")))
+        elif owner == tinkerer:
+            seen[tradition] += 1
+            valid = (change == "casting" and rule["limit"]["kind"] == "at_will"
+                     and rule["duration"] == dict(kind="item", condition="wayfinder"))
+        else:
+            continue
+        if not valid:
+            issues.append([owner, "wrong_spell_dependency", change, tradition])
+    expected = {base: dict(divine=3, occult=3), greater: dict(divine=3, occult=3),
+                **{key: dict(extra_use=1) for key in paragon},
+                **{key: dict(modifier=1) for key in (keep, expand, swap)},
+                book: dict(repertoire=1), acumen: dict(arcane=1, divine=1, occult=1, primal=1)}
+    if seen != expected.get(acumen if owner == tinkerer else owner, {}):
+        issues.append([owner, "wrong_choice_branches", dict(seen)])
+
+
 def check_effects(owner, markup, declaration, pools, totals, issues):
-    """Check full Refocus directly from prose before reconciling explicit terms."""
+    """Check operative pin cases independently before comparing explicit terms."""
+    if owner.startswith("feats-srd:"):
+        check_spell_dependencies(owner, pools, issues)
     grants = [row["grant"] for row in pools]
     conditions = [row.get("condition") for row in pools]
     if (owner.startswith("feats-srd:") and re.search(r"\bRefocus\b", markup, re.I)
