@@ -285,37 +285,37 @@ fn classify_rule(spell: &SpellAdvancement, rule: SpellContribution) -> Place {
         && spell.level.is_none()
         && spell.archetype.is_none()
         && spell.journal.is_none()
+        && rule.recipient == SpellRecipient::Caster
+        && rule.duration == Duration::Lasting
     {
-        if rule.recipient == SpellRecipient::Caster && rule.duration == Duration::Lasting {
-            match (rule.trigger, rule.operation) {
-                (
-                    Trigger::Cast,
-                    Op::FocusCost {
-                        points: 1,
-                        cast_rank: Rank::HalfLevelUp,
-                        pool: Pool::None,
-                    },
-                )
-                | (
-                    Trigger::Recovery,
-                    Op::RecoverPoints {
-                        count: 1,
-                        method: PointRecovery::Refocus,
-                    },
-                ) => return Place::ReferenceOnly,
-                (
-                    Trigger::FirstFocus,
-                    Op::StartPool {
-                        count: 1,
-                        maximum: 3,
-                    },
-                ) => {
-                    return Place::InitialPool {
+        match (rule.trigger, rule.operation) {
+            (
+                Trigger::Cast,
+                Op::FocusCost {
+                    points: 1,
+                    cast_rank: Rank::HalfLevelUp,
+                    pool: Pool::None,
+                },
+            )
+            | (
+                Trigger::Recovery,
+                Op::RecoverPoints {
+                    count: 1,
+                    method: PointRecovery::Refocus,
+                },
+            ) => return Place::ReferenceOnly,
+            (
+                Trigger::FirstFocus,
+                Op::StartPool {
+                    count: 1,
+                    maximum: 3,
+                },
+            ) => {
+                return Place::InitialPool {
                         text: "Your first focus spell starts a shared pool with 1 Focus Point. The pool can hold up to 3 points.".into(),
                     };
-                }
-                _ => {}
             }
+            _ => {}
         }
     }
     match rule.operation.change() {

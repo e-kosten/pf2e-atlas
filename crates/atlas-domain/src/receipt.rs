@@ -335,7 +335,7 @@ pub enum RepertoireGrant {
 #[serde(tag = "kind", deny_unknown_fields, rename_all = "snake_case")]
 pub enum CastGrant {
     RestrictedCast,
-    Medic,
+    DailyOneActionOnOwner,
     RepertoireRequired,
     OnDeath,
     DailyCast,

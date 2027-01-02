@@ -69,7 +69,7 @@ impl Benefits<'_> {
         let stage = SpellAdvancement {
             affected_spell: event
                 .and_then(|e| e.member)
-                .map(|n| self.source.spells[n.get() - 1].clone()),
+                .map(|n| self.source.resolved.spells[n.get() - 1].clone()),
             varies_by_tradition: self.source.alternatives || self.source.selector.is_some(),
             field: if self.source.kind == Kind::TraditionChoice {
                 "/system/rules/0/choices"
@@ -118,8 +118,11 @@ impl Benefits<'_> {
                     flag: "alternate-tradition".into(),
                     value: t.as_str().into(),
                 })
-            } else if self.source.innate_sources.is_empty()
-                || (self.source.different_tradition_on_repeat && self.source.innate_from.is_none())
+            } else if self.source.resolved.innate_sources.is_empty()
+                || matches!(
+                    self.source.innate,
+                    Some(sources::InnatePrior::DifferentTradition)
+                )
             {
                 atlas_domain::ActivationCondition::Test(atlas_domain::GuardTest::Capability {
                     test: atlas_domain::CapabilityGuard::Restriction {
@@ -130,6 +133,7 @@ impl Benefits<'_> {
                 atlas_domain::ActivationCondition::Test(atlas_domain::GuardTest::PriorSelection {
                     providers: self
                         .source
+                        .resolved
                         .innate_sources
                         .iter()
                         .filter(|(_, lists)| lists.contains(&t))

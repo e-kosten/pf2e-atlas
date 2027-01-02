@@ -139,7 +139,7 @@ pub(super) fn bind(row: &mut SourceRule, prompts: &BTreeMap<RecordKey, Prompt>) 
             .branch_providers
             .iter()
             .all(|k| prompts.get(k) == Some(prompt))
-        || row.spells.len() != row.branches.len()
+        || row.resolved.spells.len() != row.branches.len()
         || !prompt.options.keys().all(|v| row.branches.contains(v))
         || row.requirement.is_some()
         || !row.overrides.is_empty()

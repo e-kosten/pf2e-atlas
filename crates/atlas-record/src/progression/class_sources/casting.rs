@@ -169,6 +169,16 @@ fn chapter(record: &SourceBackedRecord, class: &ClassSource) -> Option<ClassCast
     read_table(class.slug, field.text.value()?)
 }
 
+pub(in crate::progression) fn casting_mode(slug: &str) -> Option<CastingMode> {
+    Some(match slug {
+        "bard" | "oracle" | "psychic" | "sorcerer" | "summoner" => CastingMode::Repertoire,
+        "animist" | "cleric" | "druid" | "magus" | "necromancer" | "witch" | "wizard" => {
+            CastingMode::Prepared
+        }
+        _ => return None,
+    })
+}
+
 fn read_table(slug: &str, text: &str) -> Option<ClassCastingEvidence> {
     let html = Html::parse_fragment(text);
     let mut tables = html
@@ -255,13 +265,7 @@ fn read_table(slug: &str, text: &str) -> Option<ClassCastingEvidence> {
     if rows.next().is_some() {
         return None;
     }
-    let mode = match slug {
-        "bard" | "oracle" | "psychic" | "sorcerer" | "summoner" => CastingMode::Repertoire,
-        "animist" | "cleric" | "druid" | "magus" | "necromancer" | "witch" | "wizard" => {
-            CastingMode::Prepared
-        }
-        _ => return None,
-    };
+    let mode = casting_mode(slug)?;
     let rules = RULES
         .iter()
         .filter(|(class, ..)| *class == slug)

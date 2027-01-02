@@ -3040,7 +3040,7 @@
             "properties": {
               "kind": {
                 "enum": [
-                  "medic"
+                  "daily_one_action_on_owner"
                 ],
                 "type": "string"
               }

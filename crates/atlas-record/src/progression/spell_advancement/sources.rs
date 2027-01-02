@@ -101,66 +101,86 @@ pub(super) enum Member {
     BattleFont,
     SlotPermission,
 }
+/// The existing provider whose named options are reused here. These keys
+/// refer to reviewed sources, never a second copy of the spell list.
 #[derive(Clone, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum Inherit {
+    Order(RecordKey),
+    ExceptPrior(RecordKey),
+    Curriculum(RecordKey),
+    SchoolList {
+        source: RecordKey,
+        #[serde(default)]
+        include: Vec<RecordKey>,
+        #[serde(default)]
+        schools: Vec<RecordKey>,
+    },
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum InnatePrior {
+    Upgrade(RecordKey),
+    Ancestry(String),
+    DifferentTradition,
+    DifferentFrom(RecordKey),
+}
+impl SourceRule {
+    pub(super) fn innate_provider(&self) -> Option<&RecordKey> {
+        match &self.innate {
+            Some(InnatePrior::Upgrade(k) | InnatePrior::DifferentFrom(k)) => Some(k),
+            _ => None,
+        }
+    }
+}
+/// Resolved from the admitted provider, ordered links and verified suppliers.
+/// These facts must never be supplied by a declaration.
+#[derive(Clone, Default)]
+pub(in crate::progression) struct ResolvedSpells {
+    lengths: Vec<usize>,
+    font: Vec<(atlas_domain::DivineFont, GuardTest)>,
+    pub(super) domains_by_spell: BTreeMap<RecordKey, atlas_domain::SpellDomain>,
+    pub(super) written_names: BTreeMap<RecordKey, String>,
+    innate_branch: Option<ActivationCondition>,
+    per_hour: Option<u8>,
+    pub(super) benefit_dependencies: Vec<super::SpellDependency>,
+    pub(super) innate_sources: BTreeMap<RecordKey, Vec<SpellTradition>>,
+    pub(super) indirect: BTreeMap<RecordKey, Vec<RecordKey>>,
+    pub(super) action: Option<RecordKey>,
+    members: BTreeMap<RecordKey, MemberTerms>,
+    pub mentions: Vec<usize>,
+    pub name: String,
+    names: BTreeMap<RecordKey, String>,
+    additional_branches: BTreeMap<RecordKey, Vec<String>>,
+    pub curriculum: Vec<Vec<RecordKey>>,
+    pub spells: Vec<RecordKey>,
+    pub printed_ranks: Vec<u8>,
+}
+
+#[derive(Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[derive(Default)]
 pub(in crate::progression) struct SourceRule {
     #[serde(skip)]
-    lengths: Vec<usize>,
-    #[serde(skip)]
-    font: Vec<(atlas_domain::DivineFont, GuardTest)>,
-    #[serde(skip)]
-    pub(super) domains_by_spell: BTreeMap<RecordKey, atlas_domain::SpellDomain>,
+    pub resolved: ResolvedSpells,
     pub(super) path: Option<super::paths::Path>,
-    #[serde(skip)]
-    pub(super) written_names: BTreeMap<RecordKey, String>,
-    pub(super) curriculum_source: Option<RecordKey>,
-    pub(super) order_explorer: Option<RecordKey>,
-    pub(super) exclude_from: Option<RecordKey>,
+    pub(super) inherit: Option<Inherit>,
+    pub(super) innate: Option<InnatePrior>,
     pub(super) adapted_from: Option<RecordKey>,
     pub(super) choice_from: Option<RecordKey>,
-    pub(super) innate_from: Option<RecordKey>,
-    #[serde(skip)]
-    innate_branch: Option<ActivationCondition>,
-    #[serde(skip)]
-    per_hour: Option<u8>,
-    other_ancestry_feat: Option<String>,
-    #[serde(default)]
-    pub(super) different_tradition_on_repeat: bool,
-    #[serde(skip)]
-    pub(super) benefit_dependencies: Vec<super::SpellDependency>,
-    #[serde(skip)]
-    pub(super) innate_sources: BTreeMap<RecordKey, Vec<SpellTradition>>,
-    pub(super) roster_source: Option<RecordKey>,
-    #[serde(default)]
-    pub(super) roster_includes: Vec<RecordKey>,
-    #[serde(default)]
-    pub(super) allowed_schools: Vec<RecordKey>,
-    #[serde(skip)]
-    pub(super) indirect: BTreeMap<RecordKey, Vec<RecordKey>>,
     #[serde(default)]
     pub(super) effects: Vec<Supplement>,
     pub(super) sacrifice: Option<Sacrifice>,
-    #[serde(skip)]
-    pub(super) action: Option<RecordKey>,
     pub(super) focus_pool: Option<FocusPool>,
     #[serde(default)]
     pub alternatives: bool,
     benefit_origin: Option<SpellOrigin>,
     benefit_duration: Option<SpellDuration>,
     pub requirement: Option<String>,
-    #[serde(skip)]
-    members: BTreeMap<RecordKey, MemberTerms>,
     recipient: Option<SpellRecipient>,
     #[serde(default)]
     pub occurrences: Vec<atlas_domain::SpellOccurrence>,
     pub shared_terms: Option<String>,
-    #[serde(skip)]
-    pub mentions: Vec<usize>,
-    #[serde(skip)]
-    pub name: String,
-    #[serde(skip)]
-    names: BTreeMap<RecordKey, String>,
     #[serde(default)]
     positions: Vec<usize>,
     #[serde(default)]
@@ -190,18 +210,10 @@ pub(in crate::progression) struct SourceRule {
     pub branch_providers: Vec<RecordKey>,
     #[serde(default)]
     pub branches: Vec<String>,
-    #[serde(skip)]
-    additional_branches: BTreeMap<RecordKey, Vec<String>>,
     pub threshold: Option<u8>,
     #[serde(default = "benefit")]
     pub(super) kind: Kind,
     pub source_hash: String,
-    #[serde(skip)]
-    pub curriculum: Vec<Vec<RecordKey>>,
-    #[serde(skip)]
-    pub spells: Vec<RecordKey>,
-    #[serde(skip)]
-    pub printed_ranks: Vec<u8>,
     pub parent: Option<RecordKey>,
     pub unresolved: Option<String>,
 }
@@ -279,7 +291,7 @@ static REVIEWS: LazyLock<Result<BTreeMap<RecordKey, SourceRule>, String>> =
     LazyLock::new(prepare::reviews);
 impl SourceRule {
     pub(super) fn member_tradition(&self, spell: &RecordKey) -> Option<SpellTradition> {
-        self.members.get(spell)?.tradition
+        self.resolved.members.get(spell)?.tradition
     }
 }
 pub(in crate::progression) fn review(key: &RecordKey) -> Option<&'static SourceRule> {
@@ -303,15 +315,17 @@ pub(super) fn check<'a>(
     }) || row.benefit_origin.is_some()
         && (row.kind != Kind::Benefit
             || row.tradition.is_some()
-            || row.members.values().any(|m| m.tradition.is_some()))
-        || row.written_names.iter().any(|(key, name)| {
-            !row.spells.contains(key) || row.indirect.contains_key(key) || name.trim().is_empty()
+            || row.resolved.members.values().any(|m| m.tradition.is_some()))
+        || row.resolved.written_names.iter().any(|(key, name)| {
+            !row.resolved.spells.contains(key)
+                || row.resolved.indirect.contains_key(key)
+                || name.trim().is_empty()
         })
-        || row.spells.len() != row.printed_ranks.len()
-        || (!row.roles.is_empty() && row.roles.len() != row.spells.len())
-        || !row.mentions.is_empty() && row.mentions.len() != row.positions.len()
-        || row.members.iter().any(|(spell, terms)| {
-            !row.spells.contains(spell)
+        || row.resolved.spells.len() != row.resolved.printed_ranks.len()
+        || (!row.roles.is_empty() && row.roles.len() != row.resolved.spells.len())
+        || !row.resolved.mentions.is_empty() && row.resolved.mentions.len() != row.positions.len()
+        || row.resolved.members.iter().any(|(spell, terms)| {
+            !row.resolved.spells.contains(spell)
                 || terms
                     .level
                     .is_some_and(|level| level < row.threshold.unwrap_or(1) || level > 20)
@@ -347,8 +361,8 @@ pub(super) fn check<'a>(
         })
         || row.kind == Kind::Benefit
             && !row.ranks.is_empty()
-            && (row.ranks.len() != row.spells.len() || row.ranks.iter().any(|&n| n > 10))
-        || row.branches.len() > row.spells.len()
+            && (row.ranks.len() != row.resolved.spells.len() || row.ranks.iter().any(|&n| n > 10))
+        || row.branches.len() > row.resolved.spells.len()
         || row.selector.is_some() && row.tradition.is_some()
         || (row.kind == Kind::TraditionChoice) == row.tradition_options.is_empty()
         || row
@@ -357,10 +371,10 @@ pub(super) fn check<'a>(
             .enumerate()
             .any(|(i, t)| row.tradition_options[..i].contains(t))
         || (row.kind == Kind::Mystery
-            && (row.spells.len() != 7 || row.ranks.len() != 4 || row.domains.len() != 4))
+            && (row.resolved.spells.len() != 7 || row.ranks.len() != 4 || row.domains.len() != 4))
         || (row.kind == Kind::Apparition
-            && (row.spells.len() != 11 || row.ranks != [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))
-        || row.printed_ranks.iter().any(|r| *r > 10)
+            && (row.resolved.spells.len() != 11 || row.ranks != [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))
+        || row.resolved.printed_ranks.iter().any(|r| *r > 10)
         || row
             .path
             .as_ref()
@@ -370,12 +384,15 @@ pub(super) fn check<'a>(
             .parent
             .as_ref()
             .is_some_and(|p| prep.source(p).is_none())
-        || (!row.curriculum.is_empty() && row.curriculum.len() != 10)
+        || (!row.resolved.curriculum.is_empty() && row.resolved.curriculum.len() != 10)
     {
         return Err(format!("Invalid spell declaration on {key}"));
     }
     if row.source_hash != hash {
-        return Err(format!("Spell source changed for {} ({key})", row.name));
+        return Err(format!(
+            "Spell source changed for {} ({key})",
+            row.resolved.name
+        ));
     }
     Ok(Some(row))
 }
@@ -513,11 +530,11 @@ impl SourceRule {
             .condition(focus_role(terms.operation))
             .into_iter()
             .collect::<Vec<_>>();
-        tests.extend(self.innate_branch.clone());
+        tests.extend(self.resolved.innate_branch.clone());
         if let Some(flag) = &event.enhancement {
             tests.push(When::Test(GuardTest::Option {
                 family: GrantOption::Enhancement,
-                value: crate::source_record::foundry_slug(&self.name),
+                value: crate::source_record::foundry_slug(&self.resolved.name),
                 producer: None,
                 label_token: Some(flag.clone()),
             }));
@@ -535,7 +552,7 @@ impl SourceRule {
             if terms.operation.change() == Change::LearnPermission {
                 tests.push(guard(
                     GrantOption::Feat,
-                    &crate::source_record::foundry_slug(&self.names[source]),
+                    &crate::source_record::foundry_slug(&self.resolved.names[source]),
                 ));
             } else {
                 tests.push(When::Test(GuardTest::PriorSelection {
@@ -565,12 +582,12 @@ impl SourceRule {
 
     pub(super) fn condition(&self, focus: Option<F>) -> Option<ActivationCondition> {
         let mut tests = vec![];
-        if let Some(provider) = &self.innate_from
+        if let Some(provider) = self.innate_provider()
             && !self.alternatives
         {
             tests.push(guard(
                 GrantOption::Feat,
-                &crate::source_record::foundry_slug(&self.names[provider]),
+                &crate::source_record::foundry_slug(&self.resolved.names[provider]),
             ));
         }
         let Some(class) = &self.class_name else {
@@ -581,7 +598,7 @@ impl SourceRule {
             tests.push(guard(GrantOption::Feature, "runelord"))
         }
         if let Some(parent) = &self.parent
-            && let Some(name) = self.names.get(parent)
+            && let Some(name) = self.resolved.names.get(parent)
         {
             tests.push(guard(
                 GrantOption::Feature,
@@ -618,6 +635,7 @@ impl SourceRule {
         conditions.extend(self.condition(focus));
         if self.path.is_some()
             && self
+                .resolved
                 .spells
                 .iter()
                 .position(|k| k == target)
@@ -634,7 +652,7 @@ impl SourceRule {
         }
         conditions.extend(self.inherited_condition(provider, target));
         conditions.extend(self.branch_condition(provider, target));
-        let domain = self.domains_by_spell.get(target).map(|domain| {
+        let domain = self.resolved.domains_by_spell.get(target).map(|domain| {
             let slug = &domain.slug;
             if let Some(prior) = &self.requirement {
                 format!("{slug} · {prior}")
@@ -648,7 +666,8 @@ impl SourceRule {
         });
         for text in [
             domain.as_ref().or(self.requirement.as_ref()),
-            self.members
+            self.resolved
+                .members
                 .get(target)
                 .and_then(|m| m.requirement.as_ref()),
         ]
@@ -676,8 +695,13 @@ impl SourceRule {
             .as_ref()
             .map_or(provider, |j| &j.producer);
         let flag = self.branch.as_ref()?;
-        let index = self.spells.iter().position(|k| k == target)?;
-        let at = index.checked_sub(self.spells.len().checked_sub(self.branches.len())?)?;
+        let index = self.resolved.spells.iter().position(|k| k == target)?;
+        let at = index.checked_sub(
+            self.resolved
+                .spells
+                .len()
+                .checked_sub(self.branches.len())?,
+        )?;
         let selected = |value: String| {
             ActivationCondition::Test(GuardTest::PriorSelection {
                 providers: if self.branch_providers.is_empty() {
@@ -693,7 +717,7 @@ impl SourceRule {
             })
         };
         let value = self.branches.get(at)?.clone();
-        let guard = if let Some(others) = self.additional_branches.get(target) {
+        let guard = if let Some(others) = self.resolved.additional_branches.get(target) {
             ActivationCondition::Any(
                 std::iter::once(value)
                     .chain(others.iter().cloned())
@@ -707,7 +731,11 @@ impl SourceRule {
     }
 
     fn curriculum_option(&self, key: &RecordKey) -> Option<(SpellBenefit, u8)> {
-        let position = self.curriculum.iter().position(|r| r.contains(key))?;
+        let position = self
+            .resolved
+            .curriculum
+            .iter()
+            .position(|r| r.contains(key))?;
         let rank = u8::try_from(position).ok()?;
         let benefit = SpellBenefit::Curriculum {
             tradition: self.tradition?,
@@ -722,7 +750,7 @@ impl SourceRule {
     }
 
     fn focus(&self, key: &RecordKey) -> Option<(SpellBenefit, u8, F)> {
-        let index = self.spells.iter().position(|s| s == key)?;
+        let index = self.resolved.spells.iter().position(|s| s == key)?;
         let role = match self.kind {
             Kind::Domain => self.domain_limit?,
             Kind::Composition if index == 0 => F::Composition,
@@ -736,7 +764,9 @@ impl SourceRule {
                 }
             }
             _ => match self.roles.get(index)? {
-                Member::Focus(F::Order) if self.order_explorer.is_some() => F::OrderChoice,
+                Member::Focus(F::Order) if matches!(self.inherit, Some(Inherit::Order(_))) => {
+                    F::OrderChoice
+                }
                 Member::Focus(role) => *role,
                 Member::FocusGrant => F::Grant {
                     recipient: self.recipient.unwrap_or(SpellRecipient::Caster),
@@ -760,13 +790,14 @@ impl SourceRule {
                 ..
             } => 1,
             _ => self
+                .resolved
                 .members
                 .get(key)
                 .and_then(|m| m.level)
                 .or(self.threshold)
                 .unwrap_or(1),
         };
-        let rank = match self.printed_ranks[index] {
+        let rank = match self.resolved.printed_ranks[index] {
             0 => Rank::Cantrip,
             rank => Rank::Exact { rank },
         };
@@ -784,8 +815,8 @@ impl SourceRule {
     pub(super) fn member(&self, key: &RecordKey) -> Option<(SpellBenefit, u8)> {
         use Member as L;
         use SpellBenefit as B;
-        let index = self.spells.iter().position(|s| s == key)?;
-        let printed = *self.printed_ranks.get(index)?;
+        let index = self.resolved.spells.iter().position(|s| s == key)?;
+        let printed = *self.resolved.printed_ranks.get(index)?;
         let rank = |n| {
             if n == 0 {
                 Rank::Cantrip
@@ -795,7 +826,7 @@ impl SourceRule {
         };
         let listed_rank = rank(printed);
         let origin = self.benefit_origin.unwrap_or_else(|| self.origin());
-        let member = self.members.get(key);
+        let member = self.resolved.members.get(key);
         let limit = if self.kind == Kind::Muse {
             L::Repertoire(Entry::Muse)
         } else {
@@ -864,7 +895,7 @@ impl SourceRule {
                             exultant: 7,
                         },
                         Trigger::AfterHarvestBlood {
-                            per_hour: self.per_hour?,
+                            per_hour: self.resolved.per_hour?,
                         },
                     ),
                     Entry::RepertoireChoice { .. }
@@ -881,8 +912,8 @@ impl SourceRule {
             }
             L::Study(grant) => {
                 let trigger = if grant == StudyGrant::StudiousSpell {
-                    level =
-                        *[7, 11, 13].get(index.checked_sub(self.spells.len().checked_sub(3)?)?)?;
+                    level = *[7, 11, 13]
+                        .get(index.checked_sub(self.resolved.spells.len().checked_sub(3)?)?)?;
                     Trigger::Level
                 } else {
                     trigger
@@ -990,7 +1021,6 @@ impl SourceRule {
                 let cast_rank = member
                     .and_then(|m| m.cast_rank)
                     .unwrap_or_else(|| match uses {
-                        Cast::Medic => Rank::Highest { offset: 2 },
                         Cast::RestrictedCast => Rank::Highest { offset: 0 },
                         Cast::Fervor => Rank::SameAsReplaced,
                         Cast::RepertoireRequired => Rank::Unspecified,
@@ -1001,11 +1031,7 @@ impl SourceRule {
                     listed_rank,
                     cast_rank,
                     uses,
-                    recipient: if uses == Cast::Medic {
-                        SpellRecipient::Familiar
-                    } else {
-                        recipient
-                    },
+                    recipient,
                     duration: duration(base),
                     trigger,
                 }
@@ -1014,7 +1040,7 @@ impl SourceRule {
                 use InnateUses as I;
                 if let I::DailyRoll { rolls, sides, face } = uses
                     && (rolls == 0
-                        || usize::from(sides) != self.spells.len()
+                        || usize::from(sides) != self.resolved.spells.len()
                         || usize::from(face) != index + 1)
                 {
                     return None;
@@ -1051,8 +1077,8 @@ impl SourceRule {
     }
     fn indirect_member(&self, target: &RecordKey) -> bool {
         self.kind == Kind::Domain
-            || self.indirect.contains_key(target)
-            || self.written_names.contains_key(target)
+            || self.resolved.indirect.contains_key(target)
+            || self.resolved.written_names.contains_key(target)
             || self.member(target).is_some_and(|(r, _)| {
                 matches!(
                     r,
@@ -1070,7 +1096,13 @@ impl SourceRule {
         permits: impl Fn(&RecordKey, SpellBenefit) -> bool,
     ) -> Result<Vec<Award>, String> {
         let mut result = vec![];
-        for target in self.curriculum.iter().flatten().chain(&self.spells) {
+        for target in self
+            .resolved
+            .curriculum
+            .iter()
+            .flatten()
+            .chain(&self.resolved.spells)
+        {
             let occurrence = if self.indirect_member(target) {
                 // The verified journal or referenced roster owns the spell link.
                 None
@@ -1084,10 +1116,11 @@ impl SourceRule {
                     return Err(format!("Missing spell link on {key} to {target}"));
                 };
                 let occurrences = self
+                    .resolved
                     .spells
                     .iter()
                     .position(|k| k == target)
-                    .and_then(|i| self.mentions.get(i))
+                    .and_then(|i| self.resolved.mentions.get(i))
                     .copied()
                     .unwrap_or(1);
                 if 1 + source.count() != occurrences {
@@ -1109,11 +1142,16 @@ impl SourceRule {
                 award
             } else if self.kind == Kind::Font {
                 let position = self
+                    .resolved
                     .spells
                     .iter()
                     .position(|k| k == target)
                     .ok_or("Missing font spell")?;
-                let (font, choice) = self.font.get(position).ok_or("Missing font choice")?;
+                let (font, choice) = self
+                    .resolved
+                    .font
+                    .get(position)
+                    .ok_or("Missing font choice")?;
                 let level = self.threshold.ok_or("Missing font level")?;
                 let mut award = spell_award(
                     key,
@@ -1136,6 +1174,7 @@ impl SourceRule {
                 let level = self.threshold.ok_or("Missing substitution level")?;
                 let benefit = SpellBenefit::SacrificePreparation {
                     action: self
+                        .resolved
                         .action
                         .clone()
                         .ok_or("Missing action for preparation substitution")?,
@@ -1314,6 +1353,28 @@ mod tests {
     }
 
     #[test]
+    fn a_school_list_cannot_include_itself_or_a_later_list() {
+        let root = key("feats-srd:Af7vcTToxetHThj4");
+        let later = key("feats-srd:UTgVD8LwSjFVMlqc");
+        for invalid in [&root, &later] {
+            let mut base = review(&root).unwrap().clone();
+            base.roles.push(base.role.unwrap());
+            let Some(Inherit::SchoolList { include, .. }) = &mut base.inherit else {
+                panic!()
+            };
+            include.push(invalid.clone());
+            let mut rows = BTreeMap::from([
+                (root.clone(), base),
+                (later.clone(), review(&later).unwrap().clone()),
+            ]);
+            assert_eq!(
+                rosters::expand(&mut rows).unwrap_err(),
+                format!("Invalid source {invalid} on {root}")
+            );
+        }
+    }
+
+    #[test]
     fn independent_earlier_sources_are_preserved_for_their_own_effects() {
         use super::super::SpellDependency;
         let mut row = review(&key("feats-srd:DBWfPOYZaupwo3rz")).unwrap().clone();
@@ -1365,13 +1426,14 @@ mod tests {
             let mut parts = vec![];
             let mut links = Vec::new();
             for (i, target) in row
+                .resolved
                 .curriculum
                 .iter()
                 .flatten()
-                .chain(&row.spells)
+                .chain(&row.resolved.spells)
                 .enumerate()
             {
-                let occurrences = row.mentions.get(i).copied().unwrap_or(1);
+                let occurrences = row.resolved.mentions.get(i).copied().unwrap_or(1);
                 for n in 0..occurrences {
                     links.push(ProficiencyLink {
                         field: description().into(),
@@ -1453,7 +1515,7 @@ mod tests {
             if row.kind != Kind::Benefit || row.sacrifice.is_some() {
                 continue;
             }
-            for target in &row.spells {
+            for target in &row.resolved.spells {
                 let read = |k: &RecordKey| {
                     row.member(k)
                         .or_else(|| row.focus(k).map(|(b, l, _)| (b, l)))
@@ -1471,6 +1533,7 @@ mod tests {
                 )) = terms.choice_terms()
                 {
                     let peers = row
+                        .resolved
                         .spells
                         .iter()
                         .filter_map(read)
@@ -1500,9 +1563,9 @@ mod tests {
     #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
     fn a_shared_daily_use_survives_different_printed_ranks() {
         let row = pinned().source(&key("feats-srd:0UhGmal2reVQVhpQ")).unwrap();
-        assert_eq!(row.spells.len(), 4);
+        assert_eq!(row.resolved.spells.len(), 4);
         for (i, rank) in [2, 3, 5, 6].into_iter().enumerate() {
-            let (benefit, level) = row.member(&row.spells[i]).unwrap();
+            let (benefit, level) = row.member(&row.resolved.spells[i]).unwrap();
             assert_eq!(level, 17);
             assert_eq!(
                 benefit,
@@ -1541,8 +1604,8 @@ mod tests {
     #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
     fn separate_rank_choices_keep_their_own_levels_and_budget() {
         let row = pinned().source(&key("feats-srd:xxvKWQa2olCHoJ03")).unwrap();
-        assert_eq!(row.spells.len(), 6);
-        for (i, target) in row.spells.iter().enumerate() {
+        assert_eq!(row.resolved.spells.len(), 6);
+        for (i, target) in row.resolved.spells.iter().enumerate() {
             let (rule, level) = row.member(target).unwrap();
             let rank = 1 + (i / 2) as u8;
             assert_eq!(level, 2 + 2 * rank);
@@ -1575,12 +1638,13 @@ mod tests {
     fn conditional_spells_keep_individual_restrictions_and_later_levels() {
         let owner = key("backgrounds:p6ABkjwqe6gMi5BW");
         let row = pinned().source(&owner).unwrap();
-        let condition = |i| row.award_condition(&owner, &row.spells[i], None);
+        let condition = |i| row.award_condition(&owner, &row.resolved.spells[i], None);
         assert!(condition(0).is_some());
         assert_eq!(condition(0), condition(1));
         assert_ne!(condition(0), condition(2));
         let curse = pinned().source(&key("feats-srd:fhwO3N3VoZ0ZpfjU")).unwrap();
         let milestones = curse
+            .resolved
             .spells
             .iter()
             .map(|s| curse.member(s).unwrap().1)
@@ -1596,11 +1660,12 @@ mod tests {
                 .evidence
                 .rows
                 .values()
-                .find(|s| s.name == name)
+                .find(|s| s.resolved.name == name)
                 .unwrap()
         };
         let life = lookup("Life");
         let levels = life
+            .resolved
             .spells
             .iter()
             .map(|k| {
@@ -1611,14 +1676,14 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(levels, [1, 1, 3, 9, 1, 6, 12]);
-        let (_, _, revelation) = life.focus(&life.spells[5]).unwrap();
+        let (_, _, revelation) = life.focus(&life.resolved.spells[5]).unwrap();
         assert_eq!(revelation, F::AdvancedRevelation);
         assert_ne!(
             life.condition(Some(revelation)),
             life.condition(Some(F::InitialRevelation))
         );
         let spirit = lookup("Steward of Stone and Fire");
-        let (gift, level) = spirit.member(&spirit.spells[3]).unwrap();
+        let (gift, level) = spirit.member(&spirit.resolved.spells[3]).unwrap();
         assert_eq!((level, gift.duration()), (5, SpellDuration::WhileAttuned));
         assert!(matches!(
             gift,
@@ -1627,7 +1692,7 @@ mod tests {
                 ..
             }
         ));
-        let (vessel, _, role) = spirit.focus(&spirit.spells[10]).unwrap();
+        let (vessel, _, role) = spirit.focus(&spirit.resolved.spells[10]).unwrap();
         assert_eq!(
             (vessel.change(), role),
             (Change::Focus, F::PrimaryApparition)
@@ -1665,7 +1730,8 @@ mod tests {
         let picks = |id: &str| {
             let owner = key(id);
             let row = pinned().source(&owner).unwrap();
-            row.spells
+            row.resolved
+                .spells
                 .iter()
                 .map(|target| {
                     let (rule, level) = row.member(target).unwrap();
@@ -1694,7 +1760,7 @@ mod tests {
         assert_eq!(dreams[0].occurrences.len(), 2);
         assert!(dreams[1].occurrences[1].exclude_previous);
         let gem = pinned().source(&key("feats-srd:XRCqj74dG27MHNxQ")).unwrap();
-        for spell in &gem.spells {
+        for spell in &gem.resolved.spells {
             let (rule, _) = gem.member(spell).unwrap();
             assert_eq!(rule.change(), Change::Casting);
             assert_eq!(
@@ -1717,11 +1783,11 @@ mod tests {
         let mut named = 0;
         for (owner, row) in &pinned().evidence.rows {
             assert!(check(pinned(), owner, "wrong").is_err());
-            assert_eq!(row.spells.len(), row.printed_ranks.len());
+            assert_eq!(row.resolved.spells.len(), row.resolved.printed_ranks.len());
             let parent = row.parent.as_ref().map(|k| pinned().source(k).unwrap());
             extensions += usize::from(parent.is_some());
             let mut unique = std::collections::BTreeSet::new();
-            for (rank, roster) in row.curriculum.iter().enumerate() {
+            for (rank, roster) in row.resolved.curriculum.iter().enumerate() {
                 for target in roster {
                     assert!(unique.insert(target), "{owner} repeats an option");
                     let (terms, level) = row.curriculum_option(target).unwrap();
@@ -1729,12 +1795,12 @@ mod tests {
                     let receipt = spell_award(owner, target, terms, level).receipt;
                     let pick = pinned().selection(owner, &receipt).unwrap();
                     if let Some(parent) = parent {
-                        let combined = parent.curriculum[rank]
+                        let combined = parent.resolved.curriculum[rank]
                             .iter()
                             .chain(roster)
                             .collect::<std::collections::BTreeSet<_>>();
                         assert!(combined.len() >= if rank == 1 { 2 } else { 1 });
-                        if let Some(first) = parent.curriculum[rank].first() {
+                        if let Some(first) = parent.resolved.curriculum[rank].first() {
                             let (benefit, level) = parent.curriculum_option(first).unwrap();
                             let root = spell_award(&pick.owner, first, benefit, level).receipt;
                             let base = pinned().selection(&pick.owner, &root).unwrap();
@@ -1807,7 +1873,7 @@ mod tests {
         let source = pinned()
             .source(&key("classfeatures:M3q0KIyuMvSgUZH7"))
             .unwrap();
-        for spell in &source.spells[..10] {
+        for spell in &source.resolved.spells[..10] {
             let (received, _) = source.member(spell).unwrap();
             assert_eq!(received.duration(), SpellDuration::WhileAttuned);
             assert_eq!(

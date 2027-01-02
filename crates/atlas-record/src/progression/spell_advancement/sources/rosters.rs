@@ -31,35 +31,38 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
     }
     let earlier: Vec<_> = rules
         .iter()
-        .filter_map(|(key, row)| Some((key.clone(), row.exclude_from.clone()?)))
+        .filter_map(|(key, row)| match &row.inherit {
+            Some(Inherit::ExceptPrior(k)) => Some((key.clone(), k.clone())),
+            _ => None,
+        })
         .collect();
     for (key, owner) in earlier {
         let prior = rules
             .get(&owner)
             .filter(|p| {
                 p.role == Some(Member::Focus(F::FocusChoice))
-                    && p.spells.len() > 1
-                    && p.exclude_from.is_none()
+                    && p.resolved.spells.len() > 1
+                    && p.inherit.is_none()
             })
             .ok_or_else(|| format!("Missing earlier focus choice on {key}"))?;
         let (spells, ranks, origin) = (
-            prior.spells.clone(),
-            prior.printed_ranks.clone(),
+            prior.resolved.spells.clone(),
+            prior.resolved.printed_ranks.clone(),
             prior.benefit_origin,
         );
         let row = rules
             .get_mut(&key)
             .ok_or_else(|| format!("Missing focus extension {key}"))?;
-        if !row.spells.is_empty() || row.kind != Kind::Benefit {
+        if !row.resolved.spells.is_empty() || row.kind != Kind::Benefit {
             return Err(format!("Conflicting inherited focus choice on {key}"));
         }
-        row.indirect = spells
+        row.resolved.indirect = spells
             .iter()
             .map(|spell| (spell.clone(), vec![owner.clone()]))
             .collect();
         row.roles = vec![Member::Focus(F::FocusChoice); spells.len()];
-        row.spells = spells;
-        row.printed_ranks = ranks;
+        row.resolved.spells = spells;
+        row.resolved.printed_ranks = ranks;
         row.benefit_origin = origin;
     }
     // Leaf and Cultivation both supply the same spell. The order, not
@@ -70,76 +73,86 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
         .filter(|(_, r)| r.kind == Kind::Roster && r.roles.contains(&Member::Focus(F::Order)))
     {
         if order.roles != [Member::Focus(F::Order)]
-            || order.printed_ranks != [1]
-            || order.spells.len() != 1
+            || order.resolved.printed_ranks != [1]
+            || order.resolved.spells.len() != 1
             || order.tradition != Some(SpellTradition::Primal)
             || key.pack().as_str() != "classfeatures"
         {
             return Err(format!("Invalid initial order spell on {key}"));
         }
         orders
-            .entry(order.spells[0].clone())
+            .entry(order.resolved.spells[0].clone())
             .or_default()
             .push(key.clone());
     }
     for (key, row) in rules
         .iter_mut()
-        .filter(|(_, row)| row.order_explorer.is_some())
+        .filter(|(_, row)| matches!(row.inherit, Some(Inherit::Order(_))))
     {
-        if row.kind != Kind::Benefit || !row.spells.is_empty() || orders.is_empty() {
+        if row.kind != Kind::Benefit || !row.resolved.spells.is_empty() || orders.is_empty() {
             return Err(format!("Invalid order spell roster on {key}"));
         }
-        row.indirect.clone_from(&orders);
-        row.spells.extend(orders.keys().cloned());
+        row.resolved.indirect.clone_from(&orders);
+        row.resolved.spells.extend(orders.keys().cloned());
         row.roles = vec![Member::Focus(F::Order); orders.len()];
-        row.printed_ranks = vec![1; orders.len()];
+        row.resolved.printed_ranks = vec![1; orders.len()];
     }
     // Access to a fixed curriculum does not grant the school’s own
     // spellbook picks, focus spells or additional slots.
     let dependencies: Vec<_> = rules
         .iter()
-        .filter_map(|(key, row)| Some((key.clone(), row.curriculum_source.clone()?)))
+        .filter_map(|(key, row)| match &row.inherit {
+            Some(Inherit::Curriculum(k)) => Some((key.clone(), k.clone())),
+            _ => None,
+        })
         .collect();
     for (owner, school) in dependencies {
         let curriculum = rules
             .get(&school)
-            .filter(|s| s.kind == Kind::School && s.curriculum.len() == 10)
+            .filter(|s| s.kind == Kind::School && s.resolved.curriculum.len() == 10)
             .ok_or_else(|| format!("Missing curriculum on {owner}"))?
+            .resolved
             .curriculum
             .clone();
         let row = rules
             .get_mut(&owner)
             .ok_or_else(|| format!("Missing provider {owner}"))?;
-        if !row.spells.is_empty() || row.roster_source.is_some() {
+        if !row.resolved.spells.is_empty() {
             return Err(format!("Ambiguous curriculum on {owner}"));
         }
         for (rank, spells) in curriculum.into_iter().enumerate() {
             for spell in spells {
                 if row
+                    .resolved
                     .indirect
                     .insert(spell.clone(), vec![school.clone()])
                     .is_some()
                 {
                     return Err(format!("Repeated curriculum member on {owner}"));
                 }
-                row.spells.push(spell);
-                row.printed_ranks.push(rank as u8);
+                row.resolved.spells.push(spell);
+                row.resolved.printed_ranks.push(rank as u8);
                 row.roles.push(Member::Access(ListAccess::CurriculumAccess));
             }
         }
     }
     let keys: Vec<_> = rules
         .iter()
-        .filter_map(|(key, row)| row.roster_source.as_ref().map(|_| key.clone()))
+        .filter(|(_, row)| matches!(row.inherit, Some(Inherit::SchoolList { .. })))
+        .map(|(key, _)| key.clone())
         .collect();
     for key in keys {
         let mut row = rules
             .remove(&key)
             .ok_or_else(|| format!("Missing roster {key}"))?;
-        let source = row
-            .roster_source
-            .as_ref()
-            .ok_or_else(|| format!("Missing roster source on {key}"))?;
+        let Some(Inherit::SchoolList {
+            source,
+            include,
+            schools,
+        }) = &row.inherit
+        else {
+            return Err(format!("Missing roster source on {key}"));
+        };
         let Some(&role @ Member::Innate(InnateUses::MythicInnateChoice { school_maximum })) =
             row.roles.first()
         else {
@@ -148,24 +161,41 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
         if row.roles.iter().any(|&r| r != role) || !(1..=9).contains(&school_maximum) {
             return Err(format!("Invalid roster terms on {key}"));
         }
-        let base = if source == &key {
-            &row
+        let branches = if source == &key {
+            schools.clone()
         } else {
-            rules
-                .get(source)
-                .ok_or_else(|| format!("Missing roster source {source}"))?
+            let Some(Inherit::SchoolList {
+                source: owner,
+                schools: base,
+                ..
+            }) = rules.get(source).and_then(|r| r.inherit.as_ref())
+            else {
+                return Err(format!("Missing roster source {source}"));
+            };
+            if owner != source || !schools.is_empty() {
+                return Err(format!("Conflicting roster source on {key}"));
+            }
+            base.clone()
         };
         let mut offered: BTreeMap<RecordKey, (u8, Vec<RecordKey>)> = BTreeMap::new();
-        for provider in std::iter::once(source)
-            .chain(&row.roster_includes)
-            .filter(|k| *k != &key)
+        // Only the root refers to itself. Includes must be earlier,
+        // narrower lists from the same series, so no cycle can be formed.
+        for provider in (source != &key)
+            .then_some(source)
+            .into_iter()
+            .chain(include)
         {
-            let previous = rules
-                .get(provider)
-                .filter(|r| r.roster_source.as_ref() == Some(source))
-                .ok_or_else(|| format!("Invalid source {provider} on {key}"))?;
-            for (target, rank) in previous.spells.iter().zip(&previous.printed_ranks) {
-                if !previous.indirect.contains_key(target)
+            let previous = rules.get(provider).filter(|r| {
+                matches!(&r.inherit, Some(Inherit::SchoolList {source: root, ..}) if root == source)
+                    && matches!(r.role, Some(Member::Innate(InnateUses::MythicInnateChoice {school_maximum: prior})) if prior < school_maximum)
+            }).ok_or_else(|| format!("Invalid source {provider} on {key}"))?;
+            for (target, rank) in previous
+                .resolved
+                .spells
+                .iter()
+                .zip(&previous.resolved.printed_ranks)
+            {
+                if !previous.resolved.indirect.contains_key(target)
                     && offered
                         .insert(target.clone(), (*rank, vec![provider.clone()]))
                         .is_some()
@@ -174,23 +204,22 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
                 }
             }
         }
-        let branches = base.allowed_schools.clone();
         if branches.is_empty() {
             return Err(format!("Missing schools on {source}"));
         }
         for provider in &branches {
             let school = rules
                 .get(provider)
-                .filter(|r| r.kind == Kind::Sin && r.curriculum.len() == 10)
+                .filter(|r| r.kind == Kind::Sin && r.resolved.curriculum.len() == 10)
                 .ok_or_else(|| format!("Missing school {provider}"))?;
             for rank in 0..=school_maximum {
-                for spell in &school.curriculum[usize::from(rank)] {
+                for spell in &school.resolved.curriculum[usize::from(rank)] {
                     let (listed, witnesses) =
                         offered.entry(spell.clone()).or_insert((rank, Vec::new()));
                     if *listed != rank
                         || witnesses.contains(provider)
                         || witnesses.contains(source)
-                        || row.spells.contains(spell)
+                        || row.resolved.spells.contains(spell)
                     {
                         return Err(format!(
                             "Ambiguous inherited rank or source for {spell} on {key}"
@@ -200,11 +229,13 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
                 }
             }
         }
-        row.allowed_schools = branches;
+        if let Some(Inherit::SchoolList { schools, .. }) = &mut row.inherit {
+            *schools = branches;
+        }
         for (spell, (rank, witnesses)) in offered {
-            row.indirect.insert(spell.clone(), witnesses);
-            row.spells.push(spell);
-            row.printed_ranks.push(rank);
+            row.resolved.indirect.insert(spell.clone(), witnesses);
+            row.resolved.spells.push(spell);
+            row.resolved.printed_ranks.push(rank);
             row.roles.push(role);
         }
         rules.insert(key, row);
@@ -218,25 +249,21 @@ impl SourceRule {
         provider: &RecordKey,
         target: &RecordKey,
     ) -> Option<ActivationCondition> {
-        let witnesses = self.indirect.get(target)?;
-        if let Some(owner) = &self.exclude_from {
-            return Some(super::super::dependencies::excluded_pick(owner, target));
-        }
-        let owner = self
-            .order_explorer
-            .as_ref()
-            .or(self.roster_source.as_ref())?;
-        if self.order_explorer.is_none()
-            && witnesses
-                .iter()
-                .any(|provider| !self.allowed_schools.contains(provider))
-        {
-            return None;
-        }
+        let witnesses = self.resolved.indirect.get(target)?;
+        let (owner, order) = match self.inherit.as_ref()? {
+            Inherit::ExceptPrior(owner) => {
+                return Some(super::super::dependencies::excluded_pick(owner, target));
+            }
+            Inherit::Order(owner) => (owner, true),
+            Inherit::SchoolList {
+                source, schools, ..
+            } if witnesses.iter().all(|k| schools.contains(k)) => (source, false),
+            _ => return None,
+        };
         let mut guards = witnesses
             .iter()
             .filter_map(|key| {
-                let name = self.names.get(key)?;
+                let name = self.resolved.names.get(key)?;
                 let selected = |by: &RecordKey, flag: &str, value: String| {
                     ActivationCondition::Test(GuardTest::PriorSelection {
                         providers: vec![by.to_string()],
@@ -244,7 +271,7 @@ impl SourceRule {
                         value,
                     })
                 };
-                Some(if self.order_explorer.is_some() {
+                Some(if order {
                     let value = crate::source_record::foundry_slug(name);
                     ActivationCondition::All(vec![
                         selected(owner, "order", value.clone()),

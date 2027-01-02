@@ -100,12 +100,11 @@ impl SqliteIndexReader {
                                 ..
                             }
                         )
+                        && named.insert(key.0, source.clone()).is_some()
                     {
-                        if named.insert(key.0, source.clone()).is_some() {
-                            return Err(IndexError::Invalid(
-                                "ambiguous literal spell decision".into(),
-                            ));
-                        }
+                        return Err(IndexError::Invalid(
+                            "ambiguous literal spell decision".into(),
+                        ));
                     }
                 }
                 _ => return Err(IndexError::Invalid("missing ancestry spell effect".into())),

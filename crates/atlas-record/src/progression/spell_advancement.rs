@@ -103,11 +103,12 @@ impl SpellAdvancementPreparation {
             occurrences,
             admission: None,
             suppliers: row
+                .resolved
                 .indirect
                 .get(&receipt.target)
                 .cloned()
                 .unwrap_or_default(),
-            domain: row.domains_by_spell.get(&receipt.target).cloned(),
+            domain: row.resolved.domains_by_spell.get(&receipt.target).cloned(),
             owner: row.parent.clone().unwrap_or_else(|| key.clone()),
             extension: row.parent.as_ref().map(|_| key.clone()),
             field: receipt.field.clone(),
@@ -126,7 +127,7 @@ impl SpellAdvancementPreparation {
     }
     fn spell_class(&self, key: &RecordKey) -> Option<&str> {
         let rule = self.source(key)?;
-        if rule.spells.is_empty() && rule.curriculum.is_empty() {
+        if rule.resolved.spells.is_empty() && rule.resolved.curriculum.is_empty() {
             return None;
         }
         rule.class_name.as_deref()
@@ -145,9 +146,10 @@ impl SpellAdvancementPreparation {
                 Err(format!("Missing or changed Domains journal for {key}"))
             }
             Some(row) => {
-                if let Some(explorer) = &row.order_explorer
+                if let Some(sources::Inherit::Order(explorer)) = &row.inherit
                     && (self.order_explorer.as_ref() != Some(explorer)
                         || !row
+                            .resolved
                             .indirect
                             .values()
                             .flatten()
@@ -160,15 +162,15 @@ impl SpellAdvancementPreparation {
                     if self.archetype_hash.as_ref() != Some(&branch.digest)
                         || branch.page.is_empty()
                         || row.branch.is_none()
-                        || row.branches.len() != row.spells.len()
-                        || row.written_names.len() != row.spells.len()
+                        || row.branches.len() != row.resolved.spells.len()
+                        || row.resolved.written_names.len() != row.resolved.spells.len()
                         || self.source(&branch.producer).is_none_or(|other| {
                             other.branch != row.branch || other.branches != row.branches
                         })
                     {
                         return Err(format!("Missing or changed journal roster for {key}"));
                     }
-                } else if !row.written_names.is_empty() {
+                } else if !row.resolved.written_names.is_empty() {
                     let html = super::access::description_text(record)
                         .ok_or_else(|| format!("Missing spell evidence on {key}"))?;
                     let text = Html::parse_fragment(html)
@@ -177,6 +179,7 @@ impl SpellAdvancementPreparation {
                         .collect::<String>()
                         .to_lowercase();
                     if row
+                        .resolved
                         .written_names
                         .values()
                         .any(|name| !text.contains(&name.to_lowercase()))
@@ -188,7 +191,7 @@ impl SpellAdvancementPreparation {
                     receiver(
                         target,
                         benefit,
-                        row.written_names.get(target).map(String::as_str),
+                        row.resolved.written_names.get(target).map(String::as_str),
                     )
                 })?;
                 // Determine the relationship from the full source before any

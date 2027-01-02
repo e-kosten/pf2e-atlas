@@ -3759,7 +3759,7 @@ export type CapabilityGuard = {
 export type CastGrant = {
   kind: 'restricted_cast';
 } | {
-  kind: 'medic';
+  kind: 'daily_one_action_on_owner';
 } | {
   kind: 'repertoire_required';
 } | {

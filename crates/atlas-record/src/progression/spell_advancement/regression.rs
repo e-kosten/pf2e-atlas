@@ -661,13 +661,19 @@ fn school_options_share_the_same_pick_as_the_feats_direct_options() {
     let upgrade = key("feats-srd:UTgVD8LwSjFVMlqc");
     let original = pinned().source(&base).unwrap();
     let extra = pinned().source(&upgrade).unwrap();
-    assert_eq!(original.spells.len(), 74);
-    assert_eq!(extra.spells.len(), 85);
-    assert!(original.spells.iter().all(|k| extra.spells.contains(k)));
+    assert_eq!(original.resolved.spells.len(), 74);
+    assert_eq!(extra.resolved.spells.len(), 85);
+    assert!(
+        original
+            .resolved
+            .spells
+            .iter()
+            .all(|k| extra.resolved.spells.contains(k))
+    );
     let shared = key("spells-srd:0jadeyQIItIuRgeH");
-    assert_eq!(extra.indirect[&shared].len(), 2);
+    assert_eq!(extra.resolved.indirect[&shared].len(), 2);
     assert!(original.member(&shared).is_none());
-    for spell in &extra.spells {
+    for spell in &extra.resolved.spells {
         let (rule, level) = extra.member(spell).unwrap();
         assert_eq!(
             rule.choice_terms(),
@@ -899,7 +905,7 @@ fn speaker_spells_use_the_same_permanent_answer_across_providers() {
         };
         assert_eq!(flag, "centaur-speaker");
         assert_eq!(members.len(), count);
-        for (i, target) in row.spells.iter().enumerate() {
+        for (i, target) in row.resolved.spells.iter().enumerate() {
             let (branch, tradition) = if i < split {
                 ("faithspeaker", SpellTradition::Divine)
             } else {

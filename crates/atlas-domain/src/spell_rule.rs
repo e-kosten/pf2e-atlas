@@ -391,7 +391,7 @@ terms!(SpellOperation {
     AdditionalSlots { pool: SpellPool, #[serde(deserialize_with = "positive")] count: u8, slot_rank: SpellRank, limit: CapacityTerms },
     TotalSlots { pool: SpellPool, #[serde(deserialize_with = "positive")] count: u8, slot_rank: SpellRank, limit: CapacityTerms },
     LiftSlotLimit,
-    ReplaceSlots { #[serde(deserialize_with = "positive")] count: u8, slot_rank: SpellRank, #[serde(deserialize_with = "positive")] next_lower: u8 },
+    ReplaceSlots { #[serde(deserialize_with = "positive")] count: u8, slot_rank: SpellRank, next_lower: u8 },
     ChoosePreparation { pool: SpellPool, #[serde(deserialize_with = "positive")] count: u8, slot_rank: SpellRank, learned_rank: SpellRank, limit: PreparationTerms },
     Preparation { pool: SpellPool, amount: SpellAmount, slot_rank: SpellRank, limit: PreparationTerms },
     ChangePreparation { pool: SpellPool, amount: SpellAmount, slot_rank: SpellRank, cast_rank: SpellRank, limit: PreparationTerms },

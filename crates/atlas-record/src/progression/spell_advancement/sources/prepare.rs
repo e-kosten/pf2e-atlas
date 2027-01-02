@@ -73,7 +73,7 @@ impl SpellAdvancementPreparation {
                         None
                     }
                 });
-            row.action = actions.next();
+            row.resolved.action = actions.next();
             if actions.next().is_some() {
                 self.evidence
                     .errors
@@ -181,23 +181,23 @@ impl Evidence {
                     .push(format!("Invalid deity font choice on {key}"));
                 return;
             };
-            row.font = options;
+            row.resolved.font = options;
         }
         if row.role == Some(Member::Repertoire(Entry::TemporaryRepertoire)) {
             use atlas_foundry_model::generated::AbilitySystemSourceFrequencyPer::PT1H;
-            row.per_hour = access::feat_source(record)
+            row.resolved.per_hour = access::feat_source(record)
                 .and_then(|f| f.system.as_value()?.frequency.as_value())
                 .filter(|f| f.per.as_value() == Some(&PT1H))
                 .and_then(|f| u8::try_from(f.max.as_value()?.as_i64()?).ok())
                 .filter(|n| *n > 0);
-            if row.per_hour.is_none() {
+            if row.resolved.per_hour.is_none() {
                 self.errors
                     .push(format!("Missing hourly frequency on {key}"));
                 return;
             }
         }
         // Some upgrades cover every held feat, others have one local prompt.
-        if row.innate_from.is_some() && !row.alternatives {
+        if matches!(row.innate, Some(InnatePrior::Upgrade(_))) {
             match branches::upgrade(rules) {
                 Ok(Some(prompt)) => {
                     self.upgrades.insert(key.clone(), prompt);
@@ -221,7 +221,7 @@ impl Evidence {
                 row.branches = branches::clauses(text);
             }
         }
-        row.name = SourceNodeView::from(record.source())
+        row.resolved.name = SourceNodeView::from(record.source())
             .name()
             .value()
             .cloned()
@@ -233,7 +233,7 @@ impl Evidence {
             .or_else(|| crate::progression::timing::provider_level(record));
         if row.school() {
             match curriculum(rules, row.kind) {
-                Ok(lengths) => row.lengths = lengths,
+                Ok(lengths) => row.resolved.lengths = lengths,
                 Err(reason) => self.errors.push(format!("{key}: {reason}")),
             }
         }
@@ -244,11 +244,11 @@ impl Evidence {
     fn finish(&mut self) -> Result<(), String> {
         let mut names = BTreeMap::new();
         for (key, row) in &mut self.rows {
-            names.insert(key.clone(), row.name.clone());
+            names.insert(key.clone(), row.resolved.name.clone());
             if let Some(s) = &row.sacrifice
-                && (row.action.is_none()
+                && (row.resolved.action.is_none()
                     || row.requirement.as_ref().is_none_or(String::is_empty)
-                    || row.spells.len() != 1
+                    || row.resolved.spells.len() != 1
                     || !(1..=10).contains(&s.minimum_remaining_slot)
                     || !(1..=10).contains(&s.minimum_prepared_rank))
             {
@@ -256,14 +256,16 @@ impl Evidence {
             }
             for mention in row.unlinked.drain(..) {
                 if let Some(name) = mention.name {
-                    row.written_names.insert(mention.target.clone(), name);
+                    row.resolved
+                        .written_names
+                        .insert(mention.target.clone(), name);
                 }
-                row.spells.push(mention.target);
+                row.resolved.spells.push(mention.target);
             }
-            if row.uses_linked_spells() && row.spells.is_empty()
-                || row.spells.len() < row.positions.len()
-                || row.school() && row.curriculum.len() != 10
-                || row.kind == Kind::Font && row.spells.len() != row.font.len()
+            if row.uses_linked_spells() && row.resolved.spells.is_empty()
+                || row.resolved.spells.len() < row.positions.len()
+                || row.school() && row.resolved.curriculum.len() != 10
+                || row.kind == Kind::Font && row.resolved.spells.len() != row.resolved.font.len()
             {
                 return Err(format!("Missing spell references on {key}"));
             }
@@ -280,14 +282,16 @@ impl Evidence {
             }
             for terms in row.overrides.drain(..) {
                 let target = row
+                    .resolved
                     .spells
                     .get(terms.position.wrapping_sub(1))
                     .ok_or_else(|| format!("Invalid spell position on {key}"))?;
-                if row.members.insert(target.clone(), terms).is_some() {
+                if row.resolved.members.insert(target.clone(), terms).is_some() {
                     return Err(format!("Duplicate spell terms on {key}"));
                 }
             }
-            row.printed_ranks = row
+            row.resolved.printed_ranks = row
+                .resolved
                 .spells
                 .iter()
                 .map(|t| {
@@ -298,15 +302,15 @@ impl Evidence {
                 })
                 .collect::<Result<_, _>>()?;
             if let Some(role) = row.role {
-                row.roles = vec![role; row.spells.len()];
+                row.roles = vec![role; row.resolved.spells.len()];
             }
             if let Some(rank) = row.cast_rank {
-                row.ranks = vec![rank; row.spells.len()];
+                row.ranks = vec![rank; row.resolved.spells.len()];
             }
             for (role, (printed, given)) in row
                 .roles
                 .iter()
-                .zip(row.printed_ranks.iter().zip(&row.ranks))
+                .zip(row.resolved.printed_ranks.iter().zip(&row.ranks))
             {
                 if matches!(
                     role,
@@ -318,7 +322,7 @@ impl Evidence {
                     return Err(format!("Invalid learned rank on {key}"));
                 }
             }
-            for spell in row.curriculum.iter().flatten() {
+            for spell in row.resolved.curriculum.iter().flatten() {
                 if !self.ranks.contains_key(spell) {
                     return Err(format!("Missing curriculum target {spell} on {key}"));
                 }
@@ -327,7 +331,7 @@ impl Evidence {
         domains::expand(&mut self.domains, &mut self.rows, &self.ranks)?;
         rosters::expand(&mut self.rows)?;
         for (owner, row) in &self.rows {
-            if let Some(prior) = &row.innate_from
+            if let Some(prior) = row.innate_provider()
                 && (prior == owner || !self.rows.contains_key(prior))
             {
                 return Err(format!("Missing prior spell provider on {owner}"));
@@ -346,7 +350,7 @@ impl Evidence {
                 if row.kind == Kind::ArcaneCantrip {
                     traditions.push(SpellTradition::Arcane);
                 }
-                if !row.spells.is_empty() && self.ancestry_feats.contains_key(key) {
+                if !row.resolved.spells.is_empty() && self.ancestry_feats.contains_key(key) {
                     traditions.extend(row.tradition);
                 }
                 traditions.sort();
@@ -355,67 +359,130 @@ impl Evidence {
             })
             .collect::<BTreeMap<_, _>>();
         for (key, row) in &mut self.rows {
-            if let Some(ancestry) = &row.other_ancestry_feat {
+            if let Some(InnatePrior::Ancestry(ancestry)) = &row.innate {
                 for (prior, traits) in &self.ancestry_feats {
                     if prior != key
                         && traits.contains(ancestry)
                         && let Some(lists) = innate.get(prior)
                     {
-                        row.innate_sources.insert(prior.clone(), lists.clone());
+                        row.resolved
+                            .innate_sources
+                            .insert(prior.clone(), lists.clone());
                     }
                 }
-            } else if row.different_tradition_on_repeat {
-                let source = row.innate_from.as_ref().unwrap_or(key);
+            } else if matches!(
+                row.innate,
+                Some(InnatePrior::DifferentTradition | InnatePrior::DifferentFrom(_))
+            ) {
+                let source = row.innate_provider().unwrap_or(key);
                 let lists = innate
                     .get(source)
                     .ok_or_else(|| format!("Missing innate tradition on {source}"))?;
                 if innate.get(key) != Some(lists) {
                     return Err(format!("Conflicting innate traditions on {key}"));
                 }
-                row.innate_sources.insert(source.clone(), lists.clone());
+                row.resolved
+                    .innate_sources
+                    .insert(source.clone(), lists.clone());
             }
-            if row.other_ancestry_feat.is_some() && row.innate_sources.is_empty() {
+            if matches!(row.innate, Some(InnatePrior::Ancestry(_)))
+                && row.resolved.innate_sources.is_empty()
+            {
                 return Err(format!("Missing earlier ancestry spells on {key}"));
             }
         }
         for (key, row) in &mut self.rows {
             if let Some((flag, values)) = self.upgrades.remove(key) {
                 let provider = row
-                    .innate_from
-                    .as_ref()
+                    .innate_provider()
                     .and_then(|k| names.get(k))
                     .ok_or_else(|| format!("Missing upgrade provider on {key}"))?;
                 let value = crate::source_record::foundry_slug(provider);
                 if values.iter().filter(|v| **v == value).count() != 1 {
                     return Err(format!("Missing unique upgrade choice on {key}"));
                 }
-                row.innate_branch = Some(ActivationCondition::Test(GuardTest::PriorSelection {
-                    providers: vec![key.to_string()],
-                    flag,
-                    value,
-                }));
+                row.resolved.innate_branch =
+                    Some(ActivationCondition::Test(GuardTest::PriorSelection {
+                        providers: vec![key.to_string()],
+                        flag,
+                        value,
+                    }));
             }
-            for owner in row
+            row.resolved.names = row
                 .parent
                 .iter()
-                .chain(&row.innate_from)
+                .chain(row.innate_provider())
                 .chain(&row.choice_from)
-                .chain(row.indirect.values().flatten())
-            {
-                row.names.insert(
-                    owner.clone(),
+                .chain(row.resolved.indirect.values().flatten())
+                .map(|owner| {
                     names
                         .get(owner)
-                        .ok_or_else(|| format!("Missing supplier {owner} on {key}"))?
-                        .clone(),
-                );
-            }
+                        .map(|name| (owner.clone(), name.clone()))
+                        .ok_or_else(|| format!("Missing supplier {owner} on {key}"))
+                })
+                .collect::<Result<_, _>>()?;
         }
         Ok(())
     }
 }
 
 impl SourceRule {
+    // Reject competing sources before resolving a shared role or class fact.
+    fn bind_declaration(&mut self) -> Result<(), &'static str> {
+        if self.role.is_some() && !self.roles.is_empty()
+            || self.cast_rank.is_some() && !self.ranks.is_empty()
+        {
+            return Err("Conflicting single and per-spell terms");
+        }
+        self.resolved.benefit_dependencies = self.benefit_dependencies();
+        if (self.kind == Kind::Path) != self.path.is_some() {
+            return Err("Missing or unexpected archetype path");
+        }
+        if let Some(path) = &self.path {
+            if self.mode.is_some()
+                || self.class_name.is_some()
+                || self.tradition.is_some()
+                || !path.valid_cantrips()
+            {
+                return Err("Invalid or redundant archetype terms");
+            }
+            self.mode = Some(path.mode());
+            return Ok(());
+        }
+        // Some feats use a class guard without joining its casting track.
+        if self.kind == Kind::Benefit {
+            return Ok(());
+        }
+        if self.kind == Kind::Muse || self.school() {
+            if self.class_name.is_some() {
+                return Err("Redundant class on school or muse");
+            }
+            self.class_name = Some(if self.school() { "Wizard" } else { "Bard" }.into());
+        }
+        let Some(name) = &self.class_name else {
+            return Ok(());
+        };
+        let (_, class, _, lists) = class_sources::casting_sources()
+            .find(|(_, c, ..)| name.eq_ignore_ascii_case(c))
+            .ok_or("Missing casting class")?;
+        // The Animist apparition repertoire is separate from its daily slots.
+        match self.mode {
+            None => {
+                self.mode = Some(class_sources::casting_mode(class).ok_or("Unknown casting mode")?)
+            }
+            Some(CastingMode::Repertoire)
+                if class == "animist"
+                    && matches!(self.kind, Kind::Attunement | Kind::Incarnation) => {}
+            Some(_) => return Err("Conflicting class casting mode"),
+        }
+        if let SpellLists::Fixed(list) = lists
+            && self.tradition.replace(list.into()).is_some()
+        {
+            return Err("Redundant fixed class tradition");
+        }
+        Ok(())
+    }
+
     pub(super) fn school(&self) -> bool {
         matches!(
             self.kind,
@@ -437,16 +504,16 @@ impl SourceRule {
     }
 
     fn resolve(&mut self, links: &[RecordKey]) -> Result<(), String> {
-        if !self.spells.is_empty() || !self.curriculum.is_empty() {
+        if !self.resolved.spells.is_empty() || !self.resolved.curriculum.is_empty() {
             return Err("Repeated source description".into());
         }
         if self.school() {
             let mut tail = links;
-            for &n in &self.lengths {
+            for &n in &self.resolved.lengths {
                 let Some((group, rest)) = tail.split_at_checked(n) else {
                     return Err("Truncated curriculum".into());
                 };
-                self.curriculum.push(group.to_vec());
+                self.resolved.curriculum.push(group.to_vec());
                 tail = rest;
             }
             let expected = match self.kind {
@@ -461,20 +528,21 @@ impl SourceRule {
             if distinct.len() != links.len() {
                 return Err("Ambiguous curriculum member".into());
             }
-            self.spells = tail.to_vec();
+            self.resolved.spells = tail.to_vec();
         } else if matches!(self.kind, Kind::Mystery | Kind::Apparition)
             || self.kind == Kind::Roster && self.roles.contains(&Member::Repertoire(Entry::Gift))
         {
             families::resolve(self, links)?;
         } else if self.uses_linked_spells() {
-            self.spells = links.to_vec();
+            self.resolved.spells = links.to_vec();
         } else if !self.positions.is_empty() {
             for &position in &self.positions {
                 let key = links
                     .get(position.wrapping_sub(1))
                     .ok_or("Invalid spell reference position")?;
-                self.spells.push(key.clone());
-                self.mentions
+                self.resolved.spells.push(key.clone());
+                self.resolved
+                    .mentions
                     .push(links.iter().filter(|k| *k == key).count());
             }
         }
@@ -591,30 +659,11 @@ pub(super) fn reviews() -> Result<BTreeMap<RecordKey, SourceRule>, String> {
                 return Err(format!("Mismatched archetype entry on {key}"));
             }
         }
-        rows.insert(
-            RecordKey::parse(&key).map_err(|e| e.to_string())?,
-            serde_json::from_value::<SourceRule>(row).map_err(|e| format!("{key}: {e}"))?,
-        );
-    }
-    for row in rows.values_mut() {
-        row.benefit_dependencies = row.benefit_dependencies();
-        use SpellTradition::*;
-        let (class, tradition, mode) = match row.kind {
-            Kind::Muse => ("Bard", Occult, CastingMode::Repertoire),
-            _ if row.school() => ("Wizard", Arcane, CastingMode::Prepared),
-            _ => {
-                if let Some(path) = &row.path {
-                    if !path.valid_cantrips() {
-                        return Err("Invalid archetype cantrip terms".into());
-                    }
-                    row.mode = Some(path.mode());
-                }
-                continue;
-            }
-        };
-        row.class_name = Some(class.into());
-        row.tradition = Some(tradition);
-        row.mode = Some(mode);
+        let mut rule =
+            serde_json::from_value::<SourceRule>(row).map_err(|e| format!("{key}: {e}"))?;
+        rule.bind_declaration()
+            .map_err(|reason| format!("{key}: {reason}"))?;
+        rows.insert(RecordKey::parse(&key).map_err(|e| e.to_string())?, rule);
     }
     for (key, class, hash, lists) in class_sources::casting_sources() {
         let mut name = class.to_owned();
@@ -629,16 +678,7 @@ pub(super) fn reviews() -> Result<BTreeMap<RecordKey, SourceRule>, String> {
             class_name: Some(name),
             selector,
             tradition,
-            mode: Some(
-                if matches!(
-                    class,
-                    "bard" | "oracle" | "psychic" | "sorcerer" | "summoner"
-                ) {
-                    CastingMode::Repertoire
-                } else {
-                    CastingMode::Prepared
-                },
-            ),
+            mode: class_sources::casting_mode(class),
             ..Default::default()
         };
         if class == "necromancer" {
@@ -661,7 +701,7 @@ impl Supplement {
         let terms = self.terms(row.origin());
         if !valid_amount(self.operation)
             || self.member.is_some_and(|n| {
-                n.get() > row.spells.len()
+                n.get() > row.resolved.spells.len()
                     || self.enhancement.is_none()
                         && !matches!(self.operation, Op::ReplacePrepared { .. })
             })
@@ -726,7 +766,7 @@ impl Supplement {
                                 && row.role == Some(Member::Study(StudyGrant::FamiliarOffList))
                         }
                         PreparedSource::WitchSummon => {
-                            self.member.is_none() && row.spells.is_empty()
+                            self.member.is_none() && row.resolved.spells.is_empty()
                         }
                     }
             }
@@ -854,8 +894,8 @@ mod tests {
             ..Default::default()
         };
         row.resolve(&links).unwrap();
-        assert_eq!(row.spells, [b, a]);
-        assert_eq!(row.mentions, [1, 2]);
+        assert_eq!(row.resolved.spells, [b, a]);
+        assert_eq!(row.resolved.mentions, [1, 2]);
         assert!(row.resolve(&links).is_err());
         for missing in [0, 4] {
             let mut bad = SourceRule {
@@ -865,6 +905,21 @@ mod tests {
             assert!(bad.resolve(&links).is_err());
         }
     }
+    #[test]
+    fn conflicting_declarations_fail_before_class_or_member_inheritance() {
+        for fields in [
+            serde_json::json!({"role":"creed","roles":["battle_font"]}),
+            serde_json::json!({"cast_rank":2,"ranks":[1]}),
+            serde_json::json!({"kind":"muse","tradition":"divine"}),
+            serde_json::json!({"kind":"school","mode":"repertoire"}),
+        ] {
+            let mut row = fields;
+            row["source_hash"] = "test".into();
+            let mut terms = serde_json::from_value::<SourceRule>(row).unwrap();
+            assert!(terms.bind_declaration().is_err());
+        }
+    }
+
     #[test]
     fn incomplete_or_incompatible_contributions_cannot_be_published() {
         let row = SourceRule::default();
@@ -891,6 +946,16 @@ mod tests {
         pick["uses"]["count"] = 1.into();
         assert!(parse(pick).unwrap().valid_for(&row));
         assert!(parse(serde_json::json!({"kind":"start_pool","count":1,"maximum":3,"amount":{"kind":"exchange","input":1,"output":1}})).is_err());
+        // A rank-1 replacement schedule has no lower rank yet.
+        let first = Op::ReplaceSlots {
+            count: 1,
+            slot_rank: Rank::Exact { rank: 1 },
+            next_lower: 0,
+        };
+        assert_eq!(
+            serde_json::from_value::<Op>(serde_json::to_value(first).unwrap()).unwrap(),
+            first
+        );
         let mut recovery =
             parse(serde_json::json!({"kind":"refill_pool","method":"refocus"})).unwrap();
         assert!(!recovery.valid_for(&row));

@@ -61,6 +61,14 @@ impl RecordOffers {
         reader: &ChoiceProjection<'_>,
         query: PoolQuery<'_>,
     ) -> AppServiceResult<Self> {
+        // Only a spell can arrive through someone else's spell selection.
+        // Keep the record's other memberships and all of its own offers.
+        let query = match query {
+            PoolQuery::Record(key) if key.pack().as_str() != "spells-srd" => {
+                PoolQuery::Overview(key)
+            }
+            _ => query,
+        };
         let pools = reader.progression_pools(&reader.catalog, query)?;
         let keys = pools
             .pools

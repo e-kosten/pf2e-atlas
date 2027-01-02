@@ -460,20 +460,21 @@ pub(crate) fn summary(
             Cast::Fervor => "During emotional fervor · Spend a slot of at least the spell’s rank and cast at that rank".into(),
             Cast::SlotFreeChoice => "Choose one · Cast once per day without a slot".into(),
             Cast::SlotFreeAlternative => "Cast at rank 8 instead · Shares the daily use".into(),
-            Cast::DailyCast => {
+            Cast::DailyCast | Cast::DailyOneActionOnOwner => {
                 let who = match recipient {
                     atlas_domain::SpellRecipient::Eidolon => "Eidolon casts",
                     atlas_domain::SpellRecipient::Familiar => "Familiar casts",
                     _ => "Cast",
                 };
-                let text = format!("{who} once per day");
-                if let Exact { rank } = cast_rank {
-                    ranked(&mut notes, &text, *rank)
-                } else {
-                    text
+                let text = if *uses==Cast::DailyOneActionOnOwner {
+                    format!("{who} on you once per day · One action")
+                }else { format!("{who} once per day") };
+                match cast_rank {
+                    Exact { rank } => ranked(&mut notes, &text, *rank),
+                    Highest{offset:2} =>format!("{text} · Two ranks below your highest slot"),
+                    _=>text,
                 }
             }
-            Cast::Medic => "Familiar casts Heal on you once per day · Two ranks below your highest slot".into(),
             Cast::RestrictedCast if duration.requires_item() => {
                 if let Exact { rank } = cast_rank {
                     ranked(&mut notes, "Cast at will", *rank)

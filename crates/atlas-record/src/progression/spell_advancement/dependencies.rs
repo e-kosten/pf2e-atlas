@@ -1,4 +1,7 @@
-use super::{RecordKey, SpellLearning};
+use super::{
+    RecordKey, SpellLearning,
+    sources::{Inherit, InnatePrior},
+};
 use atlas_domain::{FocusSpell, SpellDomain};
 
 /// Dependencies for a hypothetical exploration. The picked answers and
@@ -173,7 +176,7 @@ impl super::SpellAdvancementPreparation {
             .is_some_and(|s| s.kind == super::sources::Kind::Fey)
     }
     pub(super) fn dependencies(&self, row: &super::sources::SourceRule) -> Vec<SpellDependency> {
-        let mut inputs = row.benefit_dependencies.clone();
+        let mut inputs = row.resolved.benefit_dependencies.clone();
         if row.selector == Some(atlas_domain::ClassTraditionSource::Eidolon)
             || row.path.as_ref().is_some_and(|p| p.uses_eidolon())
         {
@@ -188,6 +191,7 @@ impl super::SpellAdvancementPreparation {
             inputs.push(SpellDependency::PriorSelection {
                 flag: flag.clone(),
                 members: row
+                    .resolved
                     .spells
                     .iter()
                     .cloned()
@@ -195,23 +199,26 @@ impl super::SpellAdvancementPreparation {
                     .collect(),
             });
         }
-        if !row.innate_sources.is_empty() {
+        if !row.resolved.innate_sources.is_empty() {
             inputs.push(SpellDependency::InnateTradition {
-                sources: row.innate_sources.clone(),
-                different_on_repeat: row.different_tradition_on_repeat,
-                requires_base: row.innate_from.is_some(),
+                sources: row.resolved.innate_sources.clone(),
+                different_on_repeat: matches!(
+                    row.innate,
+                    Some(InnatePrior::DifferentTradition | InnatePrior::DifferentFrom(_))
+                ),
+                requires_base: row.innate_provider().is_some(),
             });
         }
-        if let Some(source) = &row.exclude_from {
+        if let Some(Inherit::ExceptPrior(source)) = &row.inherit {
             inputs.push(SpellDependency::ExcludeEarlier {
                 source: source.clone(),
-                spells: row.spells.clone(),
+                spells: row.resolved.spells.clone(),
             });
         }
-        if row.roster_source.is_some() {
+        if let Some(Inherit::SchoolList { schools, .. }) = &row.inherit {
             inputs.push(SpellDependency::ChosenSchool {
-                schools: row.allowed_schools.clone(),
-                inherited: row.indirect.clone(),
+                schools: schools.clone(),
+                inherited: row.resolved.indirect.clone(),
             });
         }
         inputs.extend(self.class_dependency(row));
@@ -263,7 +270,7 @@ impl super::SpellAdvancementPreparation {
                 primary_limits: self.primary_limits(),
             }),
             Kind::Apparition => Some(SpellDependency::Apparition {
-                vessel: row.spells.last()?.clone(),
+                vessel: row.resolved.spells.last()?.clone(),
             }),
             _ => None,
         }

@@ -53,9 +53,7 @@ impl PoolSpell {
     ) -> Option<QueryPredicate> {
         match &self.advancement {
             Advancement::Spell(spell) if spell.tradition == Some(tradition) => {
-                let Some(rule) = spell.effect.pick() else {
-                    return None;
-                };
+                let rule = spell.effect.pick()?;
                 atlas_record::progression::spell_choice_predicate(
                     tradition,
                     rule,
@@ -466,9 +464,7 @@ impl SqliteIndexReader {
                 let Advancement::Spell(source) = &spell.advancement else {
                     return None;
                 };
-                let Some(rule) = source.effect.pick() else {
-                    return None;
-                };
+                let rule = source.effect.pick()?;
                 rule.filter.includes_repertoire_gifts().then_some((
                     rule.filter,
                     source.tradition?,

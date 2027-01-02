@@ -466,22 +466,28 @@ pub(super) fn resolve(row: &mut SourceRule, links: &[RecordKey]) -> Result<(), S
             {
                 return Err("Conflicting gift references".into());
             }
-            row.additional_branches
+            row.resolved
+                .additional_branches
                 .entry(key.clone())
                 .or_default()
                 .push(row.branches[i - first].clone());
             continue;
         }
         seen.insert(key, i);
-        row.spells.push(key.clone());
+        row.resolved.spells.push(key.clone());
     }
-    if row.spells.len() == links.len() {
+    if row.resolved.spells.len() == links.len() {
         return Ok(());
     }
-    for key in &row.spells {
+    for key in &row.resolved.spells {
         row.positions.push(seen[key] + 1);
-        row.mentions
-            .push(1 + row.additional_branches.get(key).map_or(0, Vec::len));
+        row.resolved.mentions.push(
+            1 + row
+                .resolved
+                .additional_branches
+                .get(key)
+                .map_or(0, Vec::len),
+        );
     }
     for i in (first..links.len()).rev() {
         if seen[&links[i]] != i {

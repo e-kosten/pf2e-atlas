@@ -642,13 +642,14 @@ def expected(owner, review, minds, system, index, sources=None):
             for target in choices:
                 yield dict(field=DESCRIPTION, target=target, proposed="book", listed=rank,
                            picks=2 if rank == 1 else 1, level=max(1, 2 * rank - 1), conditions=kind)
-        if school := source.get("curriculum_source"):
+        inherited_from = source.get("inherit", {})
+        if school := inherited_from.get("curriculum"):
             for rank, choices in enumerate(sources[school]["curriculum"]):
                 for spell in choices:
                     yield dict(field=DESCRIPTION, target=spell, proposed="named_curriculum_access",
                                conditions=kind, level=source["threshold"], listed=rank,
                                limit=dict(kind="curriculum_access"), roster=school)
-        if earlier := source.get("exclude_from"):
+        if earlier := inherited_from.get("except_prior"):
             base = sources[earlier]
             if len(base["spells"]) < 2 or any(role["kind"] != "focus_choice" for role in base["roles"]):
                 raise ValueError(f"Missing prior focus selection for {owner}")
@@ -659,14 +660,15 @@ def expected(owner, review, minds, system, index, sources=None):
                            conditions=kind, level=source["threshold"], listed=rank,
                            limit=dict(kind="focus_choice"), roster=earlier, origin=base["benefit_origin"],
                            prior=dict(kind="not", value=prior))
-        if roster := source.get("roster_source"):
+        if school_list := inherited_from.get("school_list"):
+            roster = school_list["source"]
             base = sources[roster]
             limit = source["roles"][0]
             inherited = {} if roster == owner else dict(zip(base["spells"], base["printed_ranks"]))
-            for provider in source.get("roster_includes", []):
+            for provider in school_list.get("include", []):
                 prior = sources[provider]
                 inherited.update(zip(prior["spells"], prior["printed_ranks"]))
-            for school in base["allowed_schools"]:
+            for school in base["inherit"]["school_list"]["schools"]:
                 for rank, choices in enumerate(sources[school]["curriculum"]):
                     if rank <= limit["school_maximum"]:
                         for spell in choices:
@@ -911,7 +913,7 @@ def compatible(event, receipt):
         rank = benefit.get("listed_rank")
         if role in ("gift", "cantrip_choice", "fixed_cantrip", "apparition_addition", "repertoire_addition", "temporary_repertoire", "repertoire_choice"):
             expected, property = "repertoire_entry", "grant"
-        elif role in ("daily_cast", "frequency_choice", "medic", "slot_free_choice", "slot_free_alternative",
+        elif role in ("daily_cast", "frequency_choice", "daily_one_action_on_owner", "slot_free_choice", "slot_free_alternative",
                       "restricted_cast", "repertoire_required", "on_death", "fervor", "halcyon"):
             expected = "cast"
         elif role in ("dirge", "studious_spell", "familiar_choice", "familiar", "familiar_off_list", "keepsake"):
@@ -1255,6 +1257,26 @@ def check_controls(report):
             for field, value in expected.items()
         ):
             problems.append([owner, "wrong_spell_terms"])
+    # The familiar's GrantItem is display evidence. Only its qualified
+    # casting benefit is operative. Ritual GrantItems are direct receipts.
+    for owner, spell, level, kind in [
+        ("familiar-abilities:ReIgBsaM95BTvHpN", "rfZpqmj0AIIdkVIs", 1, "cast"),
+        ("feats-srd:IsQEDgcyM10kyHTq", "B4dDkYsHFo1H0CIF", 13, "ritual"),
+        ("feats-srd:RDVkxam8T6khP1XX", "c3b6LdLlQDPngNIb", 2, "ritual"),
+    ]:
+        receipts = records.get(owner, {}).get("receipts", [])
+        fixed = [r for r in receipts if r["role"] != "display_only"]
+        if (len(fixed) != 1 or fixed[0]["target"] != "spells-srd:" + spell
+                or fixed[0]["timing"] != dict(trigger="acquisition", earliest_level=level)
+                or fixed[0]["role"] != "automatic" or fixed[0]["lane"] != "fixed"
+                or (fixed[0]["benefit"] or {}).get("kind") != kind):
+            problems.append([owner, "wrong_operative_receipt"])
+        elif kind == "cast":
+            benefit = fixed[0]["benefit"]
+            if (benefit["recipient"] != "familiar" or benefit["cast_rank"] != dict(kind="highest", offset=2)
+                    or benefit["uses"] != dict(kind="daily_one_action_on_owner")
+                    or not fixed[0]["condition"] or len(receipts) != 2):
+                problems.append([owner, "wrong_familiar_cast"])
     return problems
 
 

@@ -83,21 +83,23 @@ pub(super) fn expand(
             row.domains = mystery_domains.iter().cloned().collect();
         }
         if row.domains.iter().any(|slug| !slugs.contains(slug)) {
-            return Err(format!("Unknown spell domain on {}", row.name));
+            return Err(format!("Unknown spell domain on {}", row.resolved.name));
         }
         let advanced = match row.domain_limit {
             Some(FocusSpell::DomainSpell | FocusSpell::AlternateDomain) => false,
             Some(FocusSpell::AdvancedDomain) => true,
-            _ => return Err(format!("Invalid domain stage on {}", row.name)),
+            _ => return Err(format!("Invalid domain stage on {}", row.resolved.name)),
         };
         for d in domains
             .iter()
             .filter(|d| row.domains.is_empty() || row.domains.contains(&d.slug))
         {
             let target = if advanced { &d.advanced } else { &d.initial };
-            row.domains_by_spell.insert(target.clone(), d.clone());
-            row.spells.push(target.clone());
-            row.printed_ranks.push(ranks[target]);
+            row.resolved
+                .domains_by_spell
+                .insert(target.clone(), d.clone());
+            row.resolved.spells.push(target.clone());
+            row.resolved.printed_ranks.push(ranks[target]);
         }
     }
     Ok(())

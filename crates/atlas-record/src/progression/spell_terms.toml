@@ -6,8 +6,6 @@
 source_hash = "2593f520fb867438b6f5e35e1b7c6a94bd4ffd2efea512ef085c8c6700f35f16"
 kind = "advanced"
 class_name = "Wizard"
-tradition = "arcane"
-mode = "prepared"
 
 ["feats-srd:Pat4H0VbmApblZxc"] # Otherworldly Magic
 kind = "arcane_cantrip"
@@ -21,36 +19,29 @@ kind = "arcane_cantrip"
 source_hash = "b5b9fe2efeb3a704ee2e500a94e672e744cf5d725729076454cd6bf0e67f1aad"
 kind = "archwizard_might"
 class_name = "Wizard"
-tradition = "arcane"
-mode = "prepared"
 
 ["classfeatures:AHMjKkIx21AoMc9W"] # Apparition Attunement
 source_hash = "6995d05f235a5aa0ccd9aece96071a922dc3787ae859564baafa4d8ab6a3d388"
 kind = "attunement"
 class_name = "Animist"
-tradition = "divine"
 mode = "repertoire"
 
 ["classfeatures:avLo2Jl3mNWssp0W"] # Fourth Apparition
 source_hash = "3b136d08c32731df5143da69a185de4337c3218c8b6e36d828f2abcd6d04feb8"
 kind = "attunement"
 class_name = "Animist"
-tradition = "divine"
 mode = "repertoire"
 
 ["classfeatures:bRAjde9LlavcOUuM"] # Third Apparition
 source_hash = "4a7fea4ac9a2c892ece2bcf5b6b5ff7a111a6adb494c61178c6b8da360684971"
 kind = "attunement"
 class_name = "Animist"
-tradition = "divine"
 mode = "repertoire"
 
 ["classfeatures:49CkgA3kj7Im6gZ5"] # Battle Creed
 source_hash = "dd856937519977d97a659820909310261475631b17953130a0b8b0e09a4bee7e"
 kind = "battle_creed"
 class_name = "Cleric"
-tradition = "divine"
-mode = "prepared"
 positions = [3, 4]
 role = "battle_font"
 
@@ -73,7 +64,6 @@ role = { innate = { kind = "once_per_day_each" } }
 source_hash = "6fff487b58926c30c4860f739609a61672432894f943d2bee628c53841353d9b"
 tradition = "occult"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 1
 
 ["feats-srd:Thhcli0PR7HBBcPX"] # Aboleth Transmutation
 source_hash = "c857a7349fee566c36ac6ee217a8e4c02470549f6984373fb93f21ae68e59904"
@@ -123,7 +113,7 @@ adapted_from = "feats-srd:X9tKWtQrAcmn26Nv"
 source_hash = "301ff7e793fc6d5df69a121751c2007f0aa936ee9aa627b0175bc96573a96173"
 
 ["feats-srd:NM5a1tF0OW5mVYdR"] # Additional Shadow Magic
-exclude_from = "feats-srd:tha0L3Z6608JrUwN"
+inherit = { except_prior = "feats-srd:tha0L3Z6608JrUwN" }
 source_hash = "a7cc65e9dcc94c056c476320563affa60eb8bae7da3a1efec353f96e45b1cd64"
 focus_pool = "increase"
 
@@ -166,8 +156,7 @@ effects = [
 ["feats-srd:JL8t7JFnv1xygVrU"] # Advanced Runelord Magic
 source_hash = "823d7bd8be6e09f2b89f5d0c3a744e87d42ad17c18499f95c2d56d941c1bd8e6"
 tradition = "arcane"
-roster_source = "feats-srd:Af7vcTToxetHThj4"
-roster_includes = ["feats-srd:UTgVD8LwSjFVMlqc"]
+inherit = { school_list = { source = "feats-srd:Af7vcTToxetHThj4", include = ["feats-srd:UTgVD8LwSjFVMlqc"] } }
 unlinked = [
     { target = "spells-srd:qsNeG9KZpODSACMq", name = "Foresight" },
     { target = "spells-srd:y2cQYLr5mljDSu1G", name = "Unrelenting Observation" },
@@ -212,14 +201,12 @@ source_hash = "c73e8e3b4d0cc4d2e62732d7baa03b0ca20e5f479d9588bc2cf8b8a9999ceea9"
 tradition = "divine"
 benefit_duration = { kind = "item", condition = "resonant" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:kNJADasb0PatkMlc"] # Aeon Stone (Cymophane Cabochon)
 source_hash = "3e999780aef45ee2cabc7c3ff6d787d967393cf7cd85013e77043616baca763c"
 tradition = "arcane"
 benefit_duration = { kind = "item", condition = "resonant" }
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 2
 
 ["equipment-srd:kSaUlWgYMywIRV3C"] # Aeon Stone (Delaying)
 source_hash = "1c5d63b944d0cdbc01e3b425723288cea8294a575bb4dd4e9d5ebb1ed7bfe6c1"
@@ -241,21 +228,18 @@ source_hash = "ea8558f8fa61249eaee87c020f5c502355a0ec3b41691ef04653fe5a6a015572"
 tradition = "occult"
 benefit_duration = { kind = "item", condition = "resonant" }
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 2
 
 ["equipment-srd:upwbVWWYP6QED8wC"] # Aeon Stone (Formulating)
 source_hash = "da920f7946ffbcee6e9358597a5ff4a534ca151065f485692d984193d1471150"
 tradition = "arcane"
 benefit_duration = { kind = "item", condition = "resonant" }
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 1
 
 ["equipment-srd:odSvUKzphdwvDqgE"] # Aeon Stone (Gold Nodule)
 source_hash = "9b3a6f0ddccf4fa41fc77396a54b5dfe61a597b0f2aa226d89cdfac92d1380b0"
 tradition = "occult"
 benefit_duration = { kind = "item", condition = "resonant" }
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 2
 
 ["equipment-srd:5sMAAIymln2yIl4q"] # Aeon Stone (Lavender and Green Ellipsoid)
 source_hash = "f7ee84e191ff1777eea84f92ff30ee58058bbad825dae539cc71b3265de93662"
@@ -277,7 +261,6 @@ source_hash = "052d66061c61145aaaa4df9b6f87e117db461f8246939ccc5ea79238c8ced529"
 tradition = "primal"
 benefit_duration = { kind = "item", condition = "resonant" }
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 1
 
 ["equipment-srd:B4R0LK8bgw0Vjtf0"] # Aeon Stone (Pale Lavender Ellipsoid)
 source_hash = "98c48ff88f0028816598c0b53456a371fd5429c3b88514173d1efb8c83e81c05"
@@ -293,7 +276,6 @@ source_hash = "f9182fc126883b3de0d68b897e1ee2462b62d197ac535b441671bbab90027971"
 tradition = "divine"
 benefit_duration = { kind = "item", condition = "resonant" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:PlB4I1LFOpRYwvEg"] # Aeon Stone (Polished Pebble)
 source_hash = "7e79de120730424c3d74d740c8ac16df26e84ecef05a0032644ab81f9408ad9d"
@@ -301,35 +283,30 @@ tradition = "primal"
 benefit_duration = { kind = "item", condition = "resonant" }
 requirement = "You can target only surfaces."
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 1
 
 ["equipment-srd:xwX93cp1GiTwgtBj"] # Aeon Stone (Preserving)
 source_hash = "57e07a2692d156e28dd72d37bc6d08b4dc1fe20914823e3bff8e223800cff132"
 tradition = "primal"
 benefit_duration = { kind = "item", condition = "resonant" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:4qr2tS58bBYxQvAz"] # Aeon Stone (Repairing)
 source_hash = "3f3fbfd29a6a4659e12b1261c955f3b0b358e5f17d18a9216f9a4ebc29e49873"
 tradition = "arcane"
 benefit_duration = { kind = "item", condition = "resonant" }
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 1
 
 ["equipment-srd:3obTVPkQ5mGwXJat"] # Aeon Stone (Smoothing)
 source_hash = "a695aae3cdeadf68c5579472569b81797323f57886cfce8dd2e92dec403ccea9"
 tradition = "occult"
 benefit_duration = { kind = "item", condition = "resonant" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:BYr1DRYmiRsyr4po"] # Aeon Stone (Sprouting)
 source_hash = "1372e4026ddd3cd72af561b51dd91f696989e74853d88eef4dfe2c530858d4e6"
 tradition = "primal"
 benefit_duration = { kind = "item", condition = "resonant" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["feats-srd:n46s9MB8LLRQKwOp"] # Agathion Magic
 source_hash = "f0e5411c322d0f1b6da8399194d3aa9a6bbc904a8c148a980f0548b285d79548"
@@ -347,7 +324,6 @@ source_hash = "ebeb9323ab85c518fb3f414449061abc57b5a7ff68275dfd7fe7ca2c2f51f11b"
 tradition = "divine"
 threshold = 1
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 2
 
 ["feats-srd:ikjPRBeBUWV6hYFF"] # Amp Focus
 source_hash = "a917063b24c9884551126f739f95842cb8f5e2dd6cd041b00e778ba15543189d"
@@ -359,7 +335,6 @@ tradition = "divine"
 benefit_duration = { kind = "item", condition = "worn" }
 requirement = "The light emanates from this amulet."
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["feats-srd:RTxPL1reRcJhhYeG"] # Analyze Information
 source_hash = "21e47b0f0d879be0d7aeacb04602085522080b6c1091f07597fdefe88c98d96b"
@@ -437,7 +412,6 @@ cast_rank = 2
 source_hash = "f31f2226ba98d9d67a8044c713b4c501ac02b395b3ec01ca68a1f20037387e8f"
 tradition = "primal"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 2
 
 ["feats-srd:0hmGJt1GiGYYxFFA"] # Animal Summoner
 source_hash = "d9ed6307d3cf4c9b2c02f15a6dfc5957c43616bdbdbb460bd490a8d36d07ab37"
@@ -545,7 +519,6 @@ role = { innate = { kind = "innate_choice" } }
 source_hash = "8f69fee8ce061bd40af6c4c74d7120d269fff5854ca125ae0e7ceb5444fe3689"
 tradition = "divine"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 5
 
 ["feats-srd:TafPYNuDBD2GEAxQ"] # Ascendant Blood
 source_hash = "7632ae5219767b9be7bc46620bc09d7d5cef55ad42c7103d7ce1b1655e398a84"
@@ -625,14 +598,7 @@ effects = [
 ["feats-srd:Af7vcTToxetHThj4"] # Avenging Runelord Dedication
 source_hash = "e576bbde0d6556f979f40ebb742a851120c0b7ec7262479263a52a5b7f993d2d"
 tradition = "arcane"
-allowed_schools = [
-    "classfeatures:COMhWWNBJOdaJqp7",
-    "classfeatures:Fh5Khtx5bgGpBeOu",
-    "classfeatures:cz9fwc6KSkqxD3Nn",
-    "classfeatures:hzATJ1FV3lTPgeG9",
-    "classfeatures:wtPywk3wqEg3iYOP",
-]
-roster_source = "feats-srd:Af7vcTToxetHThj4"
+inherit = { school_list = { source = "feats-srd:Af7vcTToxetHThj4", schools = ["classfeatures:COMhWWNBJOdaJqp7", "classfeatures:Fh5Khtx5bgGpBeOu", "classfeatures:cz9fwc6KSkqxD3Nn", "classfeatures:hzATJ1FV3lTPgeG9", "classfeatures:wtPywk3wqEg3iYOP"] } }
 role = { innate = { kind = "mythic_innate_choice", school_maximum = 6 } }
 
 ["feats-srd:XECkaKwvc8M8ec9H"] # Awaken the Obake
@@ -968,7 +934,6 @@ role = { innate = { kind = "once_per_day_each" } }
 source_hash = "78edd6a5319e029185021f2f05cc9fecc8723632e9fd44e06a133f4a10470e2d"
 tradition = "occult"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 2
 
 ["heritages:1FmcZqnmDm8H0DRB"] # Budding Speaker Centaur
 branch = "centaur-speaker"
@@ -1184,14 +1149,12 @@ source_hash = "138f7eaced40c1c00d16c0fa11e46e399a12701ffe77a4c68b6ab53a8e22e6e4"
 tradition = "occult"
 benefit_duration = { kind = "item", condition = "worn" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:t8RXms7xq8atF9W7"] # Charlatan's Gloves (Greater)
 source_hash = "8bfe8a4c47e5fc384209b701dd3b1cc30026414ffd83c85ee1f1b171a809a43e"
 tradition = "occult"
 benefit_duration = { kind = "item", condition = "worn" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["feats-srd:gHcVxdMksOaGaiCx"] # Chronomancer's Secrets
 source_hash = "f1eaaadc52c2ae84535ef3b93bc398b96a87ade8bf38e63c8c05d48c13905c5d"
@@ -1221,7 +1184,6 @@ tradition = "arcane"
 benefit_duration = { kind = "item", condition = "worn" }
 positions = [1]
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:ZelCRLDI6M5IfjAI"] # Cloak of Elvenkind (Greater)
 source_hash = "eaf791d44814d19b3beee27e2876691b76382da716397149ccad73a7b90488bb"
@@ -1237,7 +1199,6 @@ tradition = "occult"
 benefit_duration = { kind = "item", condition = "worn" }
 positions = [1]
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:I0XiBnHFCXi64XiD"] # Cloak of Illusions (Greater)
 source_hash = "b4c8fdafa73e4ee14b384e25b5782d3ad3961cd00393afe08551757e6f407b7e"
@@ -1379,7 +1340,6 @@ effects = [
 source_hash = "2745b454dc217fe3e19443a382850436093780417c65c74451188f54ecbdaac4"
 tradition = "occult"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 7
 
 ["feats-srd:XXOc3MxbkEBMgFeT"] # Cross the Threshold
 source_hash = "c419ee9770afb64a81985b044d7e520c5441f5b9a64e371d325ebdad90a6d606"
@@ -1391,7 +1351,6 @@ source_hash = "76410cb7a592cfb7040676d67353f995dcbc9fb81fbaaec39905ad3359834684"
 tradition = "occult"
 benefit_duration = { kind = "item", condition = "worn" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:StxHhiQ0FRWxJol6"] # Crown of the Master (Greater)
 source_hash = "e6fb414264ac66b937b707e2cf409e527b50d5623935152bbd861ccc12e001e6"
@@ -1502,7 +1461,6 @@ effects = [
 source_hash = "0846957e3386b9bf2c2651cc7819c7d2cba287339abf128fdf8bdd7381c0aaf3"
 tradition = "arcane"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 5
 
 ["feats-srd:OyOpHPOXC08bffVR"] # Determined Lore Seeker
 source_hash = "16d5bb201684a1d59174b650dcd718eab3e210fe98ad2520426e7f6b8515322d"
@@ -1567,7 +1525,6 @@ effects = [
 source_hash = "386dd2fc2fa7b9290904b6e6422524b1d09bc7ce65e88dc04015aa42985d5889"
 tradition = "occult"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 3
 
 ["feats-srd:vWrGwqy4AhHMPz8V"] # Dirge of Doom
 source_hash = "563c079a26f96b3476cb4061e903aa6003e0c3135bbe9a8b120966aaf62100ad"
@@ -1676,7 +1633,7 @@ effects = [
 
 ["feats-srd:PF8qHT4zd0loLQeJ"] # Draconic Paragon
 source_hash = "944924210e4b9a3acb0506936718b6b4a062fa216f631056120a3186c16b46d7"
-innate_from = "feats-srd:lbiFj4At5BxotaNY"
+innate = { upgrade = "feats-srd:lbiFj4At5BxotaNY" }
 effects = [
     { operation = { kind = "additional_castings", count = 1, pool = "chosen_source", cast_rank = { kind = "through", maximum = 2 }, limit = { kind = "once_per_day_each" } }, text = "With Dracomancer, gain one more daily use of each rank-1 and rank-2 innate spell it granted." },
 ]
@@ -1708,7 +1665,7 @@ role = { innate = { kind = "innate_choice" } }
 
 ["feats-srd:4EgueMqUm0ebKV4J"] # Dragonblood Paragon
 source_hash = "388fa57490be4e85d93f1fa672d493ec552f86d8e0683777878258921a49b5c2"
-innate_from = "feats-srd:lbiFj4At5BxotaNY"
+innate = { upgrade = "feats-srd:lbiFj4At5BxotaNY" }
 effects = [
     { operation = { kind = "additional_castings", count = 1, pool = "chosen_source", cast_rank = { kind = "through", maximum = 2 }, limit = { kind = "once_per_day_each" } }, text = "If you choose Dracomancer for this upgrade, gain one more daily use of each rank-1 and rank-2 innate spell it granted." },
 ]
@@ -2009,7 +1966,7 @@ effects = [
 
 ["feats-srd:YtfmSKoUFjnqEH0T"] # Esoteric Spellcasting
 source_hash = "1825a6fc27ba82182dd2aae5ad992c693581a64f51dae430eb2bca204942b53c"
-different_tradition_on_repeat = true
+innate = "different_tradition"
 effects = [
     { operation = { kind = "choose_innate", pool = "common_or_access", count = 1, learned_rank = { kind = "exact", rank = 1 }, cast_rank = { kind = "exact", rank = 1 }, uses = { kind = "once_per_day_each" }, filter = { kind = "ordinary" } }, text = "One rank-1 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition.", origin = { kind = "innate", tradition = "divine" } },
     { operation = { kind = "choose_innate", pool = "common_or_access", count = 1, learned_rank = { kind = "exact", rank = 1 }, cast_rank = { kind = "exact", rank = 1 }, uses = { kind = "once_per_day_each" }, filter = { kind = "ordinary" } }, text = "One rank-1 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition.", origin = { kind = "innate", tradition = "occult" } },
@@ -2037,7 +1994,7 @@ role = { study = "dirge" }
 ["feats-srd:UTgVD8LwSjFVMlqc"] # Expanded Runelord Magic
 source_hash = "dae77753fbb562abde817a42121d565d5f3cf707ada0f1e25ac7c0ac16bfe449"
 tradition = "arcane"
-roster_source = "feats-srd:Af7vcTToxetHThj4"
+inherit = { school_list = { source = "feats-srd:Af7vcTToxetHThj4" } }
 role = { innate = { kind = "mythic_innate_choice", school_maximum = 7 } }
 
 ["feats-srd:QhKLXGJPLZaX1qDp"] # Expert Captivator Spellcasting
@@ -2132,7 +2089,6 @@ cast_rank = 6
 source_hash = "eb87101bc54531b8f10ee409b28c12b7420d97bc7366d91385c2dc52828c8d7e"
 tradition = "primal"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 7
 
 ["adventure-specific-actions:c3Dfn1xf7WP8I3ei"] # Fervent Spell
 source_hash = "db44c5b15a0283047ae2a0ffee463096a29d1c2d4b492fcf44190712bc3b7605"
@@ -2541,8 +2497,7 @@ effects = [
 
 ["feats-srd:cIClNoUqtX2SGWfz"] # Greater Esoteric Spellcasting
 source_hash = "1558cdcc0a41a005b59c3bf947deddca9e469db8528ac9641ec7e40ae5c83de1"
-different_tradition_on_repeat = true
-innate_from = "feats-srd:YtfmSKoUFjnqEH0T"
+innate = { different_from = "feats-srd:YtfmSKoUFjnqEH0T" }
 effects = [
     { operation = { kind = "choose_innate", pool = "common_or_access", count = 1, learned_rank = { kind = "exact", rank = 4 }, cast_rank = { kind = "exact", rank = 4 }, uses = { kind = "once_per_day_each" }, filter = { kind = "ordinary" } }, text = "One rank-4 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", origin = { kind = "innate", tradition = "divine" } },
     { operation = { kind = "choose_innate", pool = "common_or_access", count = 1, learned_rank = { kind = "exact", rank = 4 }, cast_rank = { kind = "exact", rank = 4 }, uses = { kind = "once_per_day_each" }, filter = { kind = "ordinary" } }, text = "One rank-4 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.", origin = { kind = "innate", tradition = "occult" } },
@@ -2782,7 +2737,6 @@ source_hash = "f52b0d3af7acb14bff4056b1855b598505e0ba90fe9f5bdb38a1f8b09c7f8af1"
 tradition = "divine"
 benefit_duration = { kind = "item", condition = "worn" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["feats-srd:iJrjzLnLJkvQgrbS"] # Hurricane Swing
 source_hash = "294db39be88ae330d4669ff29106475979dd7b79c5fc5bed6d3020d35d6d228d"
@@ -3053,7 +3007,6 @@ source_hash = "961db138a7f8d91ad7f004cbdc0b3142288c9ef1baecf54ff8b283481663e9f2"
 tradition = "divine"
 threshold = 1
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 4
 
 ["feats-srd:sNth17W3rRvtqjQp"] # Ki Cutting Sight
 source_hash = "4a60d9eba2cee131617caea13c9c17e3a61d886c6019378227ad7c10a9e194f2"
@@ -3133,13 +3086,11 @@ source_hash = "b84002cae2078de29a9bd82552f5ceec13e53f175f5af07e08bcac1cb6f9bff2"
 tradition = "divine"
 threshold = 1
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 4
 
 ["feats-srd:gEDi6gYNIozldcUe"] # Leave no Trace
 source_hash = "409244fd91ebedf496f9147087a7ee55c5b4c989ecf4141e1f19249115f5eebf"
 tradition = "primal"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 1
 
 ["feats-srd:IlzUi1viWgeRolU8"] # Legendary Size
 source_hash = "f2fb625fa0f004d3d19f76c655545f7ac2eb85942978e9665e5ff3e883a21d7f"
@@ -3305,7 +3256,6 @@ source_hash = "3bd74ca92e9a7093a486f812d339ff8c562592ba5b9e8ba3974800249988152b"
 tradition = "arcane"
 benefit_duration = { kind = "item", condition = "worn" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:Hd1AfC08ytBg67Ey"] # Mage's Hat (Greater)
 source_hash = "c46fcc7afa00194f280dccc37a2794d33647e66091e3338ebcdc158dff6d1b63"
@@ -3384,7 +3334,6 @@ source_hash = "497f8e16333eec09bdb857e06cc33de9a5b461c6ddb72bf1444d3619a58d8d00"
 benefit_origin = { kind = "unknown" }
 benefit_duration = { kind = "item", condition = "worn" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["pathfinder-society-boons:95R55tdobViU7ZWe"] # Magical Mentor
 source_hash = "b3dc83cf7dd380a012e9c2eccda7e8c09f13712f0166ffc267dfe9cb374d86e1"
@@ -3529,8 +3478,10 @@ role = { innate = { kind = "once_per_day_each" } }
 ["familiar-abilities:ReIgBsaM95BTvHpN"] # Medic
 source_hash = "98d9c428265f8560f5a4d9b786dce047b25571d85e45b76e291ca2635186c979"
 threshold = 1
-requirement = "Requires rank-3 spell slots. Your familiar can cast only the one-action version, only on you."
-role = { cast = { kind = "medic" } }
+recipient = "familiar"
+requirement = "Requires rank-3 spell slots."
+overrides = [{ position = 1, cast_rank = { kind = "highest", offset = 2 } }]
+role = { cast = { kind = "daily_one_action_on_owner" } }
 
 ["feats-srd:fcFrxvqbIX6k71os"] # Meditative Focus
 source_hash = "2453ab08e41d187e5a00e58f5fb6ebacd91c3fc0e89b2562e3212ab5228a3cd2"
@@ -3575,7 +3526,6 @@ tradition = "arcane"
 benefit_duration = { kind = "item", condition = "worn" }
 positions = [1]
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:b9YHyjOL4sg7tjI4"] # Messenger's Ring (Greater)
 source_hash = "528817f0bf6ac2c09b9634323da2c825df8c2d0575a6b4003f460d4a108a61d4"
@@ -3583,7 +3533,6 @@ tradition = "arcane"
 benefit_duration = { kind = "item", condition = "worn" }
 positions = [1]
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["feats-srd:IJa7dQvH3HLCBUhC"] # Methodical Magic
 source_hash = "84d1a178d4a1513ebbf3f36a0704407b7d31f30206fcf3eed7415fc96b655018"
@@ -3597,7 +3546,7 @@ effects = [
     { operation = { kind = "preparation", pool = "chosen_source", amount = { kind = "permission" }, slot_rank = { kind = "unspecified" }, limit = "none" }, text = "Prepared casters may prepare spells from the School of Shadow Veils in their qualifying tradition." },
     { operation = { kind = "learn_permission", pool = "chosen_source", limit = "none" }, text = "Spontaneous casters may add spells from the School of Shadow Veils to their qualifying repertoire." },
 ]
-curriculum_source = "classfeatures:0QAFC61tpP63GUQa"
+inherit = { curriculum = "classfeatures:0QAFC61tpP63GUQa" }
 
 ["feats-srd:YaJ1JTBMhpu1RWXV"] # Mighty Bear
 source_hash = "53cce88f3b7589c1b20437a1b4c21814f2b6ad407384be847033cd61fe4c9b2f"
@@ -3627,7 +3576,6 @@ effects = [
 source_hash = "a69e4852f8732d45ef2b11365a40099587aa61ce072a398e38d0474e5c1e4536"
 tradition = "primal"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 5
 
 ["feats-srd:7mGMHb7irGKZ0eQo"] # Miraculous Possibility
 source_hash = "a4710b8c77fd624f30da322d5f97cb39ed7c3a718e1428013b97b7c18b6d197f"
@@ -3666,7 +3614,6 @@ cast_rank = 4
 source_hash = "e877e214cfec809d057d6ba991934b697a2536e6925d677872f1f583a1c17852"
 tradition = "divine"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 10
 
 ["feats-srd:7NsqI50oBIJ4bFwb"] # Monkey Spirits
 source_hash = "2340eb78aefb8156ae2e5ced2c57eb509801ada691fd9951178c7a357fc64ed5"
@@ -3695,7 +3642,6 @@ role = { innate = { kind = "once_per_day_each" } }
 source_hash = "4cb28dfabec39bb301451fdabf9f028cc4e6ce10f638d5cda95519124d850635"
 tradition = "occult"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 10
 
 ["feats-srd:TPX0fm9wxndpIqpk"] # Morrigna's Spider Affinity
 source_hash = "ef21c08fd78278561db05b573c213ffda7f15247e0dd3fee29421f34ac2e16b9"
@@ -3910,14 +3856,12 @@ source_hash = "6ec5e0069e15bce6869995cd78bb2057abc464ed87b5bb1fd9f1eefae5fb7115"
 tradition = "divine"
 benefit_duration = { kind = "item", condition = "held" }
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 5
 
 ["equipment-srd:x0FUkGzr6vBZk8m4"] # Nosoi Charm (Greater)
 source_hash = "a9922e5079f494659dbb5d86180a05b1adc33a2bdc27d8ea27f955cdc12bd071"
 tradition = "divine"
 benefit_duration = { kind = "item", condition = "worn" }
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 5
 
 ["feats-srd:n1mkGakx8syc81kq"] # Nymph Magic
 source_hash = "e690a5b011fd395dade5e16f8893b2fe9144b0f8d7482373f3c0b0dcf56c0564"
@@ -3959,7 +3903,6 @@ role = "focus_grant"
 source_hash = "62b9cc154aca552b010259b2e9056bd934e6c9b074d15c5312cb940e57135a86"
 tradition = "divine"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 1
 
 ["feats-srd:6fzu6RGxBfrLfFfh"] # One With the Earth
 source_hash = "1e083af47cda552ed5569a92a10059e18ef0a4458bbf843feb1951ee5094fb98"
@@ -4030,7 +3973,7 @@ cast_rank = 10
 ["feats-srd:oHdUwzUUblg3neCT"] # Order Magic
 source_hash = "db1778a6df1e2d15e9802d8538e7d4b0f848f62c0e696d20e37f53eed4758523"
 benefit_origin = { kind = "class", tradition = "primal" }
-order_explorer = "feats-srd:9onf3uGvZRnNLPR6"
+inherit = { order = "feats-srd:9onf3uGvZRnNLPR6" }
 shared_terms = "Choose an order you selected with Order Explorer. Each time you take Order Magic, choose a different order."
 
 ["feats-srd:TaoV7ArAuZjxpeQB"] # Order Spell
@@ -4050,7 +3993,7 @@ effects = [
 
 ["feats-srd:KgiYiDz1lWoBMRlF"] # Otherworldly Acumen
 source_hash = "351d1c249e988ed54717939b5a720ddc8b8c95d1314c79aac5519fefa42274f4"
-other_ancestry_feat = "elf"
+innate = { ancestry = "elf" }
 alternatives = true
 effects = [
     { operation = { kind = "choose_innate", pool = "common", count = 1, learned_rank = { kind = "exact", rank = 2 }, cast_rank = { kind = "exact", rank = 2 }, uses = { kind = "once_per_day_each" }, filter = { kind = "ordinary" } }, text = "Choose 1 common arcane spell of rank 2. Cast once per day. Match the tradition of an innate spell from a different elf ancestry feat. Spend a day of downtime to replace it within the same tradition.", origin = { kind = "innate", tradition = "arcane" } },
@@ -4169,7 +4112,6 @@ source_hash = "68574394a28521bfee0068ba865c1f59cf746f151d0befc179cef7d99926a208"
 tradition = "occult"
 benefit_duration = { kind = "item", condition = "worn" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:1bvH8zFQvDYky9tr"] # Pendant of the Occult (Greater)
 source_hash = "d07bd259f4dd88d39d5f3ce310dcca7494d023ef7b6acb742ffd3cc72ca7e38e"
@@ -4360,7 +4302,6 @@ effects = [
 source_hash = "041a47ab9016e34184476739fc2b7615bf8fd4919802853f1c6220369b350fac"
 tradition = "occult"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 1
 
 ["feats-srd:K3TasgeZLJQ84qtZ"] # Primal Evolution
 source_hash = "afa8cced9fad6a23bafa004039d2a86b655c5b0da130098d9cb88c39e1845786"
@@ -4600,7 +4541,6 @@ role = { focus = { kind = "link" } }
 source_hash = "302b1afd4bc75b85a27780e054ee507eafe1a700a5d6e20a9ab67bc4032de3b6"
 tradition = "occult"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 1
 
 ["feats-srd:oENdQsSog4pPugVA"] # Reprisal of the Fallen
 source_hash = "da3ac772cce421a46d55cf176908e1f90cca6a4579b2cc201ae54c7e1f71d8e2"
@@ -4715,14 +4655,12 @@ source_hash = "d7e7427e569780e39b4d176b6103c8436574dd49c679f9ea76d9b6992a89f890"
 tradition = "arcane"
 benefit_duration = { kind = "item", condition = "worn" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:Ld6K4snDzKbNXy2g"] # Ring of Sigils (Greater)
 source_hash = "3925963661741f89694ef14996f6810b13ac0a43da09f7e26f746029849e3be4"
 tradition = "arcane"
 benefit_duration = { kind = "item", condition = "worn" }
 role = { innate = { kind = "at_will" } }
-cast_rank = 0
 
 ["equipment-srd:faKyy6ETkDgrUnvf"] # Ring of Wizardry (Type I)
 source_hash = "6f35168e27c0c58be94b49068474a4123f2e769c20065a66657445e018ec4013"
@@ -4953,7 +4891,6 @@ cast_rank = 4
 source_hash = "3289945712d1d3e1420dfc81e21f4146c7d3a45f9ea1840c841ee4deb30ccb74"
 tradition = "occult"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 5
 
 ["feats-srd:FA1s2jjZqoBy58Xx"] # Secrets of Shadow
 source_hash = "1f9d953ac5a33ac4e4a23e13fca8df818c4fce0f52d9c2f9b36addfd8a4c1846"
@@ -4965,7 +4902,6 @@ effects = [
 source_hash = "a48b5d5f32cf86b29e4731116e09f797118f4cc0cdb9b69805ceb7f0b246601e"
 tradition = "occult"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 3
 
 ["heritages:jEtVesbqYcWGbBYk"] # Seer Elf
 source_hash = "c097be4fe6dc1d80501d73a84104eb3ac8192c6b885d5f370ed9c803f95f99f2"
@@ -4989,7 +4925,6 @@ role = { focus = { kind = "hex" } }
 source_hash = "24bd4f31b840975daee4669111d20b3086feb981dca2382939193ae76c501bb9"
 tradition = "occult"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 3
 
 ["feats-srd:2hwI3i6YKWUPZrDu"] # Sequestered Spell
 source_hash = "da7f9ec643263631d58f6400f7db173f5185ddee5035320122b7e3efad8a9446"
@@ -5124,7 +5059,6 @@ role = { innate = { kind = "once_per_day_each" } }
 source_hash = "55544c9477b74897cc6b34529eb9a53126166861f13dcab46ec768621568dec5"
 tradition = "occult"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 8
 
 ["feats-srd:fCHB8wNlr5q0THRG"] # Shared Focus
 source_hash = "3daf0a6f28f57def95131649102e172dbb70c4bc5647d3c8272efd3ec9980c57"
@@ -5286,7 +5220,6 @@ role = { innate = { kind = "once_per_day_each" } }
 source_hash = "c8c94b63b9ff18ca702d2bc6adcd79f12ab21408b4c41b17f400d96afea85a97"
 tradition = "occult"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 5
 
 ["feats-srd:rCajlx2KjGxzabAJ"] # Slip Sideways
 source_hash = "fe19856c70acba347db26f1a170ac6ab5f3500fdc5b838cabe58dbba07756e1b"
@@ -5648,7 +5581,6 @@ cast_rank = 0
 source_hash = "5f2d892c16cf2a3c743eec1947b636731d987fba39ae3422e180f119b17a9bec"
 tradition = "primal"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 5
 
 ["feats-srd:1dfr22286eUdl0D4"] # Stonebound Magic
 source_hash = "72f4efc63031cabdecf144ec8563133bb87b02c68075d56f5ba4af3e727d8b10"
@@ -6016,7 +5948,6 @@ role = { innate = { kind = "once_per_day_each" } }
 source_hash = "1f88273fa33ef4f445298a84a3744c752e0d3d174639d57f7a54b1af9e8c8811"
 tradition = "primal"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 1
 
 ["feats-srd:b3IZNsY9nQR8u3Y5"] # Trickster Fadrim
 source_hash = "dd5f94c5c88254c696db178e249b89853c096413827b38e13b6a74b26dff5755"
@@ -6120,13 +6051,11 @@ role = { innate = { kind = "permanent_self_choice", lower = { rank = 2, daily = 
 source_hash = "8635918eedf003b824e9a1ce8034706192337b2866248c38534b02b34fcf6c6f"
 tradition = "divine"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 7
 
 ["feats-srd:RFXzsfEgz7WbDCQO"] # Unhampered Passage
 source_hash = "68eff1a4a1f21f25aa09ac99e3bbb8f898546ca14a45c73f23e5c0511dfb5fb1"
 tradition = "primal"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 4
 
 ["feats-srd:z20cgfTqQaf18hRr"] # Unholy Resurrection
 source_hash = "915474f1e4a9fddf2ff929c0719da0e1e95250088202539c9abe5e9307f0f59d"
@@ -6207,7 +6136,6 @@ cast_rank = 2
 source_hash = "822592762cc733782af41508979d08c6d3fcf73389d59c67de3b1ea4ab59c673"
 tradition = "primal"
 role = { innate = { kind = "once_per_day_each" } }
-cast_rank = 6
 
 ["feats-srd:toFhkS9QbObxg6cp"] # Versatile Signature
 source_hash = "48b5e5e151b07c57c16e6d478752c30fbd18abcfbeff9d337926784dd3606bf0"
@@ -6562,8 +6490,6 @@ role = { focus = { kind = "grave" } }
 source_hash = "d16a271cf873deb50cf9e0c6f317d90c175139b0ca574693b4b69eb30ee2721c"
 kind = "blending"
 class_name = "Wizard"
-tradition = "arcane"
-mode = "prepared"
 
 ["classfeatures:4fmks2barqWlLtik"] # Cascade Bearers
 source_hash = "e117e8e80308fb9f9918c078b062f8b38760af3836c3a197607cf11135320a64"
@@ -6594,8 +6520,6 @@ parent = "classfeatures:KGkWSv9rARpwWzXW"
 source_hash = "ba4f0705039227ff431cd508ade067dcb1091e781c20b90426a6a9c86bb72107"
 kind = "channel"
 class_name = "Cleric"
-tradition = "divine"
-mode = "prepared"
 positions = [2, 3, 4, 5]
 role = { substitute = "channel" }
 
@@ -6603,8 +6527,6 @@ role = { substitute = "channel" }
 source_hash = "56c9868e86b7ebf0c06de29aba761f4a4887e5fe3362714cc0ba0266d893bff2"
 kind = "composition"
 class_name = "Bard"
-tradition = "occult"
-mode = "repertoire"
 effects = [
     { operation = { kind = "refocus" }, text = "To Refocus, perform, write a composition or otherwise engage your muse.", trigger = { kind = "recovery" } },
     { operation = { kind = "refill_pool", method = "daily_refill" }, text = "Refill your focus pool during daily preparations.", trigger = { kind = "recovery" } },
@@ -6614,8 +6536,6 @@ effects = [
 source_hash = "d288729db6e2f1ad33306546559f6af6be3918b03a63e9500a7a2a73b82d4d73"
 kind = "divine_access"
 class_name = "Oracle"
-tradition = "divine"
-mode = "repertoire"
 
 ["feats-srd:JHJBmiyILzWdFRJO"] # Advanced Deity's Domain
 source_hash = "61b7f7234451314610221e9f90ce29cf6e53d0ff0114b7a1e3ae1bef7057083f"
@@ -6628,8 +6548,6 @@ requirement = "Requires the initial domain spell from Deity’s Domain."
 source_hash = "5dbfd0f824daec9caec360de31245b97f273e95661e773fed108c1d762c1cccc"
 kind = "domain"
 class_name = "Cleric"
-tradition = "divine"
-mode = "prepared"
 domain_limit = { kind = "advanced_domain" }
 
 ["feats-srd:053lglnu0gsC6S2N"] # Advanced Domain Spirit
@@ -6714,8 +6632,6 @@ mystery_domains = true
 source_hash = "cb8bbf283c3a9782f964aee8e0525b9e8bd0ea979b4c18f0a1b809cf009aa06c"
 kind = "domain"
 class_name = "Cleric"
-tradition = "divine"
-mode = "prepared"
 domain_limit = { kind = "domain_spell" }
 effects = [
     { operation = { kind = "start_pool", count = 1, maximum = 3 }, text = "If you have no focus pool, start one with 1 Focus Point.", trigger = { kind = "first_focus" } },
@@ -6734,8 +6650,6 @@ requirement = "Choose a domain related to your spirit, subject to GM approval. H
 source_hash = "1f3d7efff9d4c2fc630b16637e1a55c5dedf9dc69ff9a25ccd56a10a73ecd533"
 kind = "domain"
 class_name = "Cleric"
-tradition = "divine"
-mode = "prepared"
 domain_limit = { kind = "alternate_domain" }
 
 ["feats-srd:102gdaYHnMFoDRL1"] # Godling Dedication
@@ -6836,22 +6750,16 @@ requirement = "From the restricted Domain Initiate choice."
 source_hash = "9048e8f72ab9f4154d410f94bacf34a9aebeaab393320243735656958605d9ec"
 kind = "elemental"
 class_name = "Wizard"
-tradition = "arcane"
-mode = "prepared"
 
 ["feats-srd:Ux9cBtDRP92EM6rl"] # Mind Over Matter
 source_hash = "0cee80ffb6b1bf946087b137e1a95e99277b11f2f717e2bbaac1eee434b39286"
 kind = "encore"
 class_name = "Psychic"
-tradition = "occult"
-mode = "repertoire"
 
 ["feats-srd:xhuXpOFOxDpJgngm"] # Perfect Encore
 source_hash = "c25f7830d43c98bdf500f2703d37504819bfb663cc1d3c74560e5d400a9d0a2e"
 kind = "encore"
 class_name = "Bard"
-tradition = "occult"
-mode = "repertoire"
 
 ["classes:9KiqZVG9r5g8mC4V"] # Animist
 source_hash = "519a8f950106a27567b83a0bf5de763cde431cf9146769436270f840095ae190"
@@ -6925,21 +6833,17 @@ source_hash = "4372af8b88e737519a8a4177f547a9d6c8888b22c216731e403b62ee8364ebab"
 kind = "extra_muse"
 source_hash = "4f5844194150a6a2bfb0940661702b683ad5443cae3a56fd8864b1dd92a94061"
 class_name = "Bard"
-tradition = "occult"
-mode = "repertoire"
 
 ["classfeatures:yksPhweBZYVCsE1A"] # Familiar (Witch)
 source_hash = "2e903fa5c0ab97562b49eab3aeb8fe2dfeeac6a657eed2cb5a406ad3eda4625c"
 kind = "familiar"
 class_name = "Witch"
-mode = "prepared"
 
 ["classfeatures:J2Oi9MxW2e2gjrKC"] # Fey Eidolon
 source_hash = "1f01546a43a003bf834db917bee8a58a9dce67fa0c6dc6aa242a0ff1f4e80a2a"
 kind = "fey"
 class_name = "Summoner"
 tradition = "primal"
-mode = "repertoire"
 recipient = "eidolon"
 effects = [
     { operation = { kind = "choose_innate", pool = "common_or_access", count = 2, learned_rank = { kind = "cantrip" }, cast_rank = { kind = "half_level_up" }, uses = { kind = "at_will" }, filter = { kind = "fey_gift" } }, text = "Magical Understudy · Your eidolon learns two innate cantrips from the primal or fey gift list.", recipient = "eidolon", origin = { kind = "innate", tradition = "primal" } },
@@ -6957,29 +6861,22 @@ role = { cast = { kind = "restricted_cast" } }
 source_hash = "dd3323b8b7ca7ec7a61d38da161eb8f2132320c50ec6c95c293fca0d374d210a"
 kind = "focus_growth"
 class_name = "Psychic"
-tradition = "occult"
-mode = "repertoire"
 
 ["classfeatures:gblTFUOgolqFS9v4"] # Divine Font
 source_hash = "159a077cc1ba0ebcc97472f437fed629c14b9aebd3a2b6af0ddb3621636d1c2d"
 kind = "font"
 class_name = "Cleric"
-tradition = "divine"
-mode = "prepared"
 
 ["classfeatures:1MHXjNczVZfVvDP6"] # Supreme Incarnation
 source_hash = "1b0694d7995c435c9fcabde786ff12914f299cd0cac2414475fcd4bc272eab7c"
 kind = "incarnation"
 class_name = "Animist"
-tradition = "divine"
 mode = "repertoire"
 
 ["classfeatures:1tyNn9sduyexXLfL"] # Psi Cantrips and Amps
 source_hash = "6ee5d086869fc190367b845902a20187a93d69e1b6d6e5344c31e2272b34bb0f"
 kind = "initial_focus"
 class_name = "Psychic"
-tradition = "occult"
-mode = "repertoire"
 effects = [
     { operation = { kind = "refocus" }, text = "To Refocus, explore your mind through meditation, a reflective activity or conversation.", trigger = { kind = "recovery" } },
     { operation = { kind = "refill_pool", method = "daily_refill" }, text = "Refill your focus pool during daily preparations.", trigger = { kind = "recovery" } },
@@ -6989,8 +6886,6 @@ effects = [
 source_hash = "779bf32526fff6bb9437b85656da2aae468cdcdeae2573e7fa7df460489cf80d"
 kind = "initial_focus"
 class_name = "Oracle"
-tradition = "divine"
-mode = "repertoire"
 effects = [
     { operation = { kind = "refocus" }, text = "To Refocus, search for omens as befits your mystery.", trigger = { kind = "recovery" } },
     { operation = { kind = "refill_pool", method = "daily_refill" }, text = "Refill your focus pool during daily preparations.", trigger = { kind = "recovery" } },
@@ -7010,29 +6905,22 @@ kind = "learn"
 source_hash = "b2e3a531d1c419547d6b9e605ee5942f44613e308eb5d68c57fa9815c7328553"
 kind = "magnum"
 class_name = "Sorcerer"
-mode = "repertoire"
 selector = "bloodline"
 
 ["classfeatures:mZwD2brwXlyR9RAR"] # Infinite Mind
 source_hash = "feaf86f5af1260aaf470c95ea16247473138372ba89202fccd915cfc4b665d05"
 kind = "magnum"
 class_name = "Psychic"
-tradition = "occult"
-mode = "repertoire"
 
 ["classfeatures:NjsOpWbbzUY2Hpk3"] # Magnum Opus
 source_hash = "54816220e22a8c6905273aed2301606d47b0b919808e9b27e5747cd78f8ab626"
 kind = "magnum"
 class_name = "Bard"
-tradition = "occult"
-mode = "repertoire"
 
 ["classfeatures:571c1aGnvNVwfF6b"] # Oracular Clarity
 source_hash = "fc22e5bc4f9138b1c1b30118fbfe86ea1d371db198559689a65139b0f9c0f3b8"
 kind = "magnum"
 class_name = "Oracle"
-tradition = "divine"
-mode = "repertoire"
 
 ["classfeatures:4ripp6EfdVpS0d60"] # Enigma
 source_hash = "3cdf90434c8795499feb91295464a706f195ca9ead4e4bf8aebc8f0de5c19b01"
@@ -7588,85 +7476,62 @@ effects = [
 kind = "potential"
 source_hash = "a0bc3a11cac47fadbc2ba2cd9ccf83e59183069e9492ee6b4dc69387c89c6548"
 class_name = "Wizard"
-tradition = "arcane"
-mode = "prepared"
 
 ["classfeatures:ZjwJHmjPrSs6VDez"] # Archwizard's Spellcraft
 source_hash = "c355ee884f2fb8b595848e4068e1b49257a0bee4a6ee3352a5394e35fcc6e61f"
 kind = "prepared_capstone"
 class_name = "Wizard"
-tradition = "arcane"
-mode = "prepared"
 
 ["classfeatures:izD7eTUOgb1Fc0os"] # Epitaph
 source_hash = "0c87eee31a9630f6faca59095f50f8d2b1677c11ceb3625ca452c150e336d2d6"
 kind = "prepared_capstone"
 class_name = "Necromancer"
-mode = "prepared"
-tradition = "occult"
 
 ["classfeatures:3uf31A91h3ywmlqm"] # Miraculous Spell
 source_hash = "6a2fc2729fcb2f0716bc6a0c77727fc6cce11277d24e47b76f3d93372b39e199"
 kind = "prepared_capstone"
 class_name = "Cleric"
-mode = "prepared"
-tradition = "divine"
 
 ["classfeatures:cDnFXfl3i5Z2l7JP"] # Patron's Gift
 source_hash = "c9c4aebf4b62f3ee49217c2d0b9b69bd80349235650e1d9bf02f2e46721ae4b6"
 kind = "prepared_capstone"
 class_name = "Witch"
-mode = "prepared"
 selector = "patron"
 
 ["classfeatures:nzgb43mQmLgaqDoQ"] # Primal Hierophant
 source_hash = "5e5177962e1a336e599a41e29180adc78b4642d56efb1526c9175b4d71554a75"
 kind = "prepared_capstone"
 class_name = "Druid"
-mode = "prepared"
-tradition = "primal"
 
 ["feats-srd:1Yo3FD5HKJpGbQFD"] # True Channel Spell
 source_hash = "19ec35ba60f7f5ec850b46b51d1387be5e3ec4045ef28f65a916b12d451f8081"
 kind = "prepared_tenth"
 class_name = "Animist"
-tradition = "divine"
-mode = "prepared"
 
 ["feats-srd:FCzfh8QHMo7QJpAM"] # Spellbook Prodigy
 kind = "prodigy"
 source_hash = "c73be611dcce63f7ec493f8bfafe0952e797d5e5b6b865f3c26fe6cf192971d0"
 class_name = "Wizard"
-tradition = "arcane"
-mode = "prepared"
 
 ["classfeatures:1RfnAiyQ5FR7vnuH"] # Spell Repertoire
 source_hash = "62ae280d17f3ca31364c03a9aa75897aa7e5c5b590de6673182ae61f799b88e6"
 kind = "repertoire"
 class_name = "Bard"
-tradition = "occult"
-mode = "repertoire"
 
 ["feats-srd:a1TSGGsA6b5gjP3H"] # Reprepare Spell
 kind = "reprepare"
 source_hash = "9ac4666731f60af7f21773d0789cd49757f540015c8419c4a13f8e675aa2c379"
 class_name = "Wizard"
-tradition = "arcane"
-mode = "prepared"
 
 ["feats-srd:lMlfoY76xIP9GD2F"] # Gifted Power
 source_hash = "67cc6e566247c3bfa264700d392362c064918aab5419fa904f565a84f17bd47e"
 kind = "restricted_slot"
 class_name = "Oracle"
-tradition = "divine"
-mode = "repertoire"
 
 ["classfeatures:gyN8OZZ3txxIAKLf"] # Blood
 source_hash = "3fff2dafd81170986a5099f51abca99e1a3d319e87688c09a4e083eb984d353f"
 kind = "roster"
 class_name = "Necromancer"
-tradition = "occult"
-mode = "prepared"
 role = { focus = { kind = "grave" } }
 
 ["classfeatures:ZHabYxSgYK0XbjhM"] # Bloodline: Draconic
@@ -7688,24 +7553,18 @@ branch = "genie"
 source_hash = "35f047323d9b071a8205d4e6fdec53ed60f53d7f1491f7173f3fafc8e6409784"
 kind = "roster"
 class_name = "Necromancer"
-tradition = "occult"
-mode = "prepared"
 role = { focus = { kind = "grave" } }
 
 ["classfeatures:nJLKij2UY2nxVmb9"] # Flesh
 source_hash = "2df7971a971463237d4abe06c1d0838aab6d723b3dd1705358cd719523458a43"
 kind = "roster"
 class_name = "Necromancer"
-tradition = "occult"
-mode = "prepared"
 role = { focus = { kind = "grave" } }
 
 ["classfeatures:oa47wZGEpPlVwPVz"] # Grave Spells
 source_hash = "1c3931d9fa4efa518ec49b55af95ca038edd4188509ccbf9959fd190a265b9ad"
 kind = "roster"
 class_name = "Necromancer"
-tradition = "occult"
-mode = "prepared"
 effects = [
     { operation = { kind = "refocus" }, text = "To Refocus, speak to the dead, meditate on local supernatural activity or contemplate anatomy.", trigger = { kind = "recovery" } },
     { operation = { kind = "refill_pool", method = "daily_refill" }, text = "Refill your focus pool during daily preparations.", trigger = { kind = "recovery" } },
@@ -7716,7 +7575,6 @@ role = { focus = { kind = "grave" } }
 source_hash = "6e1132671fff68ebdde4682ed0008194a550b660956f45f35a935833a954248b"
 kind = "roster"
 class_name = "Witch"
-mode = "prepared"
 effects = [
     { operation = { kind = "refocus" }, text = "To Refocus, commune with your familiar.", trigger = { kind = "recovery" } },
     { operation = { kind = "refill_pool", method = "daily_refill" }, text = "Refill your focus pool during daily preparations.", trigger = { kind = "recovery" } },
@@ -7727,7 +7585,6 @@ role = { focus = { kind = "hex_choice" } }
 source_hash = "d38d2fa583da5619d82717418b0fa90d13a9b3fb7fb218c6d8eac01ba062c3d2"
 kind = "roster"
 class_name = "Summoner"
-mode = "repertoire"
 effects = [
     { operation = { kind = "refocus" }, text = "To Refocus, connect with your eidolon through conversation, play or meditating on your bond.", trigger = { kind = "recovery" } },
     { operation = { kind = "refill_pool", method = "daily_refill" }, text = "Refill your focus pool during daily preparations.", trigger = { kind = "recovery" } },
@@ -7738,16 +7595,12 @@ role = { focus = { kind = "link" } }
 source_hash = "3bef24b716d23780f251875172273982e36edadfcdb795a1e3590025b0d5e3f5"
 kind = "roster"
 class_name = "Necromancer"
-tradition = "occult"
-mode = "prepared"
 role = { focus = { kind = "grave" } }
 
 ["classfeatures:6HCI2iHyBZAr7a4P"] # Studious Spells
 source_hash = "b087f0178aeb93bc07f07976c67e8c0a1ea877a02c6e040e0498ad99205eb7b4"
 kind = "roster"
 class_name = "Magus"
-tradition = "arcane"
-mode = "prepared"
 role = { study = "studious_spell" }
 
 ["classfeatures:aYWPtW5T4Lx07Occ"] # School of Thassilonian Rune Magic
@@ -7812,28 +7665,21 @@ parent = "classfeatures:aYWPtW5T4Lx07Occ"
 kind = "split"
 source_hash = "886f187b057c9b676307bc829406bf8ff1a5c32ad67b66c00d675124a522c233"
 class_name = "Wizard"
-tradition = "arcane"
-mode = "prepared"
 
 ["classfeatures:Klb35AwlkNrq1gpB"] # Staff Nexus
 source_hash = "5432127f207aa1a1359de53498c1a51164d78c2254d104eaef0a723a4efe8856"
 kind = "staff"
 class_name = "Wizard"
-tradition = "arcane"
-mode = "prepared"
 
 ["classfeatures:QzWXMCSGNfvvpYgF"] # Spell Substitution
 source_hash = "f4430004bfdd44c69a9eca94ec863b2c52ffca4ce4ecdc7ab63b204211aaacee"
 kind = "substitution"
 class_name = "Wizard"
-tradition = "arcane"
-mode = "prepared"
 
 ["classfeatures:JttI3raKFGG4C8up"] # Dragon Eidolon
 source_hash = "72b5e0d71c214cc6522f7103eb00010b99212401f7e8c9e0a1a236968b5d6329"
 kind = "tradition_choice"
 class_name = "Summoner"
-mode = "repertoire"
 tradition_options = ["arcane", "divine", "occult", "primal"]
 
 ["classfeatures:KGkWSv9rARpwWzXW"] # School of Rooted Wisdom
@@ -7844,13 +7690,9 @@ kind = "trunk"
 source_hash = "a05e926f40b770a3d70bf9ece4d9f775e0eaae0ac72d12ea2fb9a96b9bb6e507"
 kind = "unified"
 class_name = "Wizard"
-tradition = "arcane"
-mode = "prepared"
 
 ["feats-srd:yZ7EcM9CLddZz8Hl"] # Versatile Font
 source_hash = "5c560d7df98c073cd4ae8b3bf222c6216799c2892ea6e64c574682b727816a00"
 kind = "widen_font"
 class_name = "Cleric"
-tradition = "divine"
-mode = "prepared"
 role = "both_fonts"
