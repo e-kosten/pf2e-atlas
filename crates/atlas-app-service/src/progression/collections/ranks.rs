@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 struct Terms {
     rank: u8,
     change: Change,
+    scope: spell_paths::Scope,
     printed: bool,
     mixed: bool,
     count: u8,
@@ -28,7 +29,7 @@ impl Terms {
         };
         let mut printed = false;
         let mut mixed = false;
-        let (rank, change, count, common) = match s.effect {
+        let (rank, rule, count, common) = match s.effect {
             Benefit::Rule { rule } => {
                 let rank = match rule.learned_rank {
                     SpellRank::Cantrip => 0,
@@ -49,7 +50,7 @@ impl Terms {
                 };
                 (
                     rank,
-                    rule.change,
+                    rule,
                     rule.picks().ok_or_else(invalid)?,
                     rule.pool == SpellPool::Common,
                 )
@@ -58,7 +59,8 @@ impl Terms {
         };
         Ok(Self {
             rank,
-            change,
+            change: rule.change,
+            scope: spell_paths::Scope::for_rule(rule),
             printed,
             mixed,
             count,
@@ -319,7 +321,7 @@ fn project(
         .flat_map(|o| o.offer.members.iter().cloned())
         .collect();
     let printed = spell_paths::printed_ranks(reader, &keys)?;
-    let mut changes = vec![];
+    let mut scopes = vec![];
     let mut groups: Vec<Vec<Occasion<'_>>> = vec![];
     let mut index = BTreeMap::new();
     for o in occasions {
@@ -330,8 +332,8 @@ fn project(
         {
             continue;
         }
-        if !changes.contains(&o.terms.change) {
-            changes.push(o.terms.change)
+        if !scopes.contains(&o.terms.scope) {
+            scopes.push(o.terms.scope)
         }
         let group = index.entry((o.terms.rank, o.series()?)).or_insert_with(|| {
             groups.push(vec![]);
@@ -349,7 +351,7 @@ fn project(
                 .cloned()
         })
         .collect();
-    let paths = spell_paths::onward(reader, &keys, &changes)?;
+    let paths = spell_paths::onward(reader, &keys, &scopes)?;
     let mut rows = vec![];
     for mut group in groups {
         let summary = providers
@@ -366,7 +368,11 @@ fn project(
                 continue;
             }
             let spell = o.spell()?;
-            if !o.terms.mixed && (o.terms.rank != 0 || spell.schedule_track.is_some()) {
+            if o.terms.change == Change::Casting
+                || (o.terms.rank == 0 && o.terms.scope == spell_paths::Scope::OtherRecipient)
+            {
+                details.push(spell.source.written.clone());
+            } else if !o.terms.mixed && (o.terms.rank != 0 || spell.schedule_track.is_some()) {
                 details.push(o.detail(spell, i > 0));
             }
         }
@@ -385,9 +391,9 @@ fn project(
             .filter(|k| terms.includes(&printed, k))
             .cloned()
             .collect();
-        let eligible = &paths[changes
+        let eligible = &paths[scopes
             .iter()
-            .position(|c| *c == terms.change)
+            .position(|c| *c == terms.scope)
             .ok_or_else(invalid)?];
         // A scoped Search visit remains traceable even for a terminal spell.
         // General reverse discovery shows the same spell paths as forward.

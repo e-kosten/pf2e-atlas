@@ -221,14 +221,16 @@ impl RecordOffers {
                         if ranked {
                             let mut route = Route::offer(offer)?;
                             route.member = Some(member.clone());
-                            let visit = Visit::bind(
+                            let link = visit_link(
                                 reader,
                                 key,
-                                &self.catalog,
-                                route.scope(key)?.as_deref(),
+                                &route,
+                                Some(offer),
+                                ProgressionLinkRole::Pool,
+                                &offer.members,
+                                spells::source_notes(offer, Some(member)),
                             )?;
-                            let link = visit.source(reader, offer)?;
-                            ranks.add(key, offer, visit.source_route(offer)?, link)?;
+                            ranks.add(key, offer, route, link)?;
                         } else {
                             groups.entry(identity(key, offer)?).or_default().push(offer);
                         }

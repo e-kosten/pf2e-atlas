@@ -2,7 +2,7 @@
 use super::*;
 use atlas_domain::{
     Advancement, CastingRequirement, NamedSpellAccess, SpellAdvancementEffect as Benefit,
-    SpellChange,
+    SpellChange, SpellRecipient, SpellRule,
 };
 use std::collections::BTreeMap;
 
@@ -35,10 +35,24 @@ fn compatible(access: &Option<NamedSpellAccess>, change: SpellChange) -> bool {
 
 // Match a named prerequisite, not every spell on the same list. Retain the
 // whole tree to explain unfulfilled co-requisites and alternative clauses.
-#[derive(Clone, Copy)]
-enum Scope {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Scope {
     Tradition,
     Offer(SpellChange),
+    OtherRecipient,
+}
+
+impl Scope {
+    pub(super) fn for_rule(rule: SpellRule) -> Self {
+        // A witch prepares from the familiar. An eidolon casting its
+        // own spell does not satisfy the character’s prerequisites.
+        match (rule.recipient, rule.change) {
+            (SpellRecipient::Caster, _) | (SpellRecipient::Familiar, SpellChange::Familiar) => {
+                Self::Offer(rule.change)
+            }
+            _ => Self::OtherRecipient,
+        }
+    }
 }
 
 fn relevant(node: &ProgressionRequirementView, key: &RecordKey, scope: Scope) -> bool {
@@ -51,8 +65,11 @@ fn relevant(node: &ProgressionRequirementView, key: &RecordKey, scope: Scope) ->
         } if record_key == key => match scope {
             Scope::Tradition => true,
             Scope::Offer(change) => compatible(access, change),
+            Scope::OtherRecipient => false,
         },
-        ProgressionRequirementBody::Record { record_key, .. } => *record_key == key.to_string(),
+        ProgressionRequirementBody::Record { record_key, .. } => {
+            scope != Scope::OtherRecipient && *record_key == key.to_string()
+        }
         _ => node.children().iter().any(|c| relevant(c, key, scope)),
     }
 }
@@ -146,11 +163,11 @@ pub(super) fn paths(
     let Advancement::Spell(s) = &offer.spell.as_ref().ok_or_else(invalid)?.advancement else {
         return Err(invalid());
     };
-    let change = match s.effect {
-        Benefit::Rule { rule } => rule.change,
+    let scope = match s.effect {
+        Benefit::Rule { rule } => Scope::for_rule(rule),
         _ => return Err(invalid()),
     };
-    matches_page(reader, visit, offset, Scope::Offer(change), display)
+    matches_page(reader, visit, offset, scope, display)
 }
 
 // Read prerequisites once for the union of the requested ranks. A spell may
@@ -188,15 +205,12 @@ fn dependents<'a>(
 pub(super) fn onward(
     reader: &ChoiceProjection<'_>,
     keys: &BTreeSet<RecordKey>,
-    changes: &[SpellChange],
+    scopes: &[Scope],
 ) -> AppServiceResult<Vec<BTreeSet<RecordKey>>> {
-    let mut sets = vec![BTreeSet::new(); changes.len()];
+    let mut sets = vec![BTreeSet::new(); scopes.len()];
     dependents(reader, keys, |key, _, requirements| {
-        for (change, matches) in changes.iter().zip(&mut sets) {
-            if requirements
-                .iter()
-                .any(|r| relevant(r, key, Scope::Offer(*change)))
-            {
+        for (scope, matches) in scopes.iter().zip(&mut sets) {
+            if requirements.iter().any(|r| relevant(r, key, *scope)) {
                 matches.insert(key.clone());
             }
         }

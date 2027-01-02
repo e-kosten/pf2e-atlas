@@ -851,17 +851,17 @@ fn spell_list_search_parity_and_trigger_witnesses() {
             }
         }
     }
-    // Reconciled against permanent grants on the pin. The second number is
+    // Includes the eidolon’s daily choice and four wayfinder traditions. The second number is
     // the subset available immediately on acquisition, before leveling.
     assert_eq!(
         cohorts,
         BTreeMap::from([
-            ("class", (394, 57)),
+            ("class", (395, 57)),
             ("tier", (344, 129)),
             ("archetype", (42, 42)),
             ("previous casting", (12, 12)),
             ("innate", (94, 74)),
-            ("granted", (15, 15)),
+            ("granted", (19, 19)),
         ])
     );
     for (source, expected) in [

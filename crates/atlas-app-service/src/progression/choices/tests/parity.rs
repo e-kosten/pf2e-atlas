@@ -952,7 +952,7 @@ fn audit_published_choice_relations() {
             }
         }
     }
-    assert_eq!(spells.len(), 144);
+    assert_eq!(spells.len(), 145);
     let named = named_spell_providers(catalog);
     let providers = catalog
         .routes
@@ -1372,7 +1372,7 @@ fn audit_lasting_spell_totals() {
             }
         }
     }
-    assert_eq!(picks.len(), 144);
+    assert_eq!(picks.len(), 145);
     let keys = picks.keys().cloned().collect();
     let mut before = reader.build_options(&keys).unwrap();
     let immediate = projection.immediate_spell_offers(&keys).unwrap();

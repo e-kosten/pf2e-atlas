@@ -825,6 +825,54 @@ fn adaptive_adept_has_one_pick_and_two_disjoint_searchable_rank_views() {
 
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn temporary_spells_keep_their_caster_and_use_on_replay() {
+    let atlas = Atlas::open();
+    for (provider, count) in [
+        ("classfeatures:J2Oi9MxW2e2gjrKC", 4), // Fey Eidolon
+        ("feats-srd:UyMQ1X8KLSZvm7AT", 4),     // Wayfinder Resonance Tinkerer
+    ] {
+        let offers = ranked(&atlas, provider, Outgoing);
+        assert_eq!(offers.len(), count);
+        for link in offers {
+            let summary = rank(&link);
+            let detail = summary.details.join(" ");
+            if summary.rank == 4 {
+                assert!(
+                    detail.contains("daily preparations")
+                        && detail.contains("eidolon")
+                        && detail.contains("Contingency"),
+                    "{detail}"
+                );
+            }
+            if provider.starts_with("classfeatures:") {
+                assert_eq!(summary.onward, 0);
+                assert!(detail.contains("eidolon"), "{detail}");
+            } else {
+                assert!(
+                    detail.contains("wayfinder") && detail.contains("at will"),
+                    "{detail}"
+                );
+            }
+            let ProgressionSubjectResult::ChoiceOverview {
+                active: Some(current),
+                ..
+            } = atlas
+                .subject(
+                    id(&link.subject),
+                    link.visit_scope.as_deref(),
+                    ProgressionSubjectRead::ChoiceOverview { paths_only: true },
+                )
+                .unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(rank(&current.choice), summary);
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
 fn incoming_ranks_keep_equivalent_providers_and_omit_terminal_list_members() {
     let atlas = Atlas::open();
     // Ignition retains exact awards, but no outgoing prerequisite path.
@@ -834,7 +882,7 @@ fn incoming_ranks_keep_equivalent_providers_and_omit_terminal_list_members() {
         assert!(
             light
                 .iter()
-                .any(|l| l.step.as_ref().unwrap().provider.to_string() == provider)
+                .any(|l| l.step.as_ref().unwrap().provider == provider)
         );
     }
     for link in light {
