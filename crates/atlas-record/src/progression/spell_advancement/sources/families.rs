@@ -218,7 +218,6 @@ fn row(html: &Html, kind: Kind, branch: Option<String>) -> Option<SourceRule> {
         .sum::<usize>();
     (roles.len() == total).then(|| SourceRule {
         kind,
-        references: Some(References::All),
         class_name: Some(class.into()),
         mode: Some(CastingMode::Repertoire),
         tradition: source_tradition,
@@ -238,7 +237,6 @@ fn prepared_feature(html: &Html, class: &str) -> Option<SourceRule> {
     let mut row = SourceRule {
         kind: Kind::Roster,
         mode: Some(CastingMode::Prepared),
-        references: Some(References::All),
         ..Default::default()
     };
     fn spell_ids(text: &str) -> impl Iterator<Item = Option<&str>> {
@@ -271,7 +269,6 @@ fn prepared_feature(html: &Html, class: &str) -> Option<SourceRule> {
             if !spell_ids(&section).eq(all[suffix..].iter().copied().map(Some)) {
                 return None;
             }
-            row.references = None;
             row.positions = (suffix + 1..=all.len()).collect();
             row.roles = vec![Conflux, StudiousSpell, StudiousSpell, StudiousSpell];
             ("Magus", SpellTradition::Arcane)
@@ -297,7 +294,6 @@ fn prepared_feature(html: &Html, class: &str) -> Option<SourceRule> {
                 2 if learned.contains(" or ") => vec![Hex, FamiliarChoice, FamiliarChoice],
                 _ => return None,
             };
-            row.at_provider_level = true;
             ("Witch", tradition(html)?)
         }
         _ => return None,
@@ -404,8 +400,6 @@ pub(super) fn read(rules: &RuleInputs<'_>, hash: &str) -> Result<Option<SourceRu
             class_name: Some("Witch".into()),
             mode: Some(CastingMode::Prepared),
             roles,
-            at_provider_level: true,
-            references: Some(References::All),
             ..Default::default()
         }));
     }

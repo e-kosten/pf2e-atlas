@@ -499,7 +499,7 @@ def source_terms(owners, terms, index, printed, issues):
                     issues.append([key, "witch_lesson"])
                     continue
                 role = "familiar" if count == 2 else "familiar_choice"
-                review = dict(kind="roster", references="all", at_provider_level=True,
+                review = dict(kind="roster", references="all",
                               roles=[dict(kind="hex")] + [dict(kind=role)] * (count - 1))
             elif "witch-patron" in tags:
                 lesson = markup.partition("<strong>Lesson ")[2].partition("</p>")[0]
@@ -508,7 +508,7 @@ def source_terms(owners, terms, index, printed, issues):
                     issues.append([key, "patron_lesson"])
                     continue
                 role = "familiar" if count == 1 else "familiar_choice"
-                review = dict(kind="roster", references="all", at_provider_level=True,
+                review = dict(kind="roster", references="all",
                               roles=[dict(kind="hex")] + [dict(kind=role)] * count)
         if not review:
             if ("wizard-arcane-school" in tags and "<strong>Curriculum</strong>" in markup
@@ -523,11 +523,13 @@ def source_terms(owners, terms, index, printed, issues):
             continue
         row = dict(review)
         kind = row["kind"]
-        if row.get("at_provider_level"):
-            row["threshold"] = system.get("level", {}).get("value")
-            if not row["threshold"]:
-                issues.append([key, "missing_provider_level"])
-                continue
+        level = (system.get("level") or {}).get("value")
+        if doc.get("type") == "feat" and level and level > 0:
+            row.setdefault("threshold", level)
+        named = (row.get("role") or row.get("roles") or "sacrifice" in row
+                 or kind in {"font", "muse", "composition", "unified"})
+        if named and not (row.get("positions") or row.get("unlinked")):
+            row["references"] = "all"
         links = [resolve(link, index) for link in LINK.findall(markup)]
         if kind in ("school", "branch", "sin", "trunk", "runelord"):
             try:

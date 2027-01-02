@@ -34,7 +34,7 @@ fn school(rules: &RuleInputs<'_>) -> bool {
 impl SpellAdvancementPreparation {
     pub fn needs_links(&self, key: &RecordKey) -> bool {
         self.evidence.rows.get(key).is_some_and(|r| {
-            r.path.is_some() || r.references.is_some() || !r.positions.is_empty() || r.school()
+            r.path.is_some() || r.uses_linked_spells() || !r.positions.is_empty() || r.school()
         }) || key.to_string() == domains::JOURNAL
     }
 
@@ -226,13 +226,11 @@ impl Evidence {
             .value()
             .cloned()
             .unwrap_or_default();
-        if row.at_provider_level {
-            let Some(level) = crate::progression::timing::provider_level(record) else {
-                self.errors.push(format!("Missing provider level on {key}"));
-                return;
-            };
-            row.threshold = Some(level);
-        }
+        // Keep explicit thresholds for sources without a feat level and for
+        // grants that start at a different level from the provider.
+        row.threshold = row
+            .threshold
+            .or_else(|| crate::progression::timing::provider_level(record));
         if row.school() {
             match curriculum(rules, row.kind) {
                 Ok(lengths) => row.lengths = lengths,
@@ -262,7 +260,7 @@ impl Evidence {
                 }
                 row.spells.push(mention.target);
             }
-            if row.references.is_some() && row.spells.is_empty()
+            if row.uses_linked_spells() && row.spells.is_empty()
                 || row.spells.len() < row.positions.len()
                 || row.school() && row.curriculum.len() != 10
                 || row.kind == Kind::Font && row.spells.len() != row.font.len()
@@ -421,6 +419,20 @@ impl SourceRule {
             Kind::School | Kind::Trunk | Kind::Branch | Kind::Sin | Kind::Runelord
         )
     }
+    // Only reviewed named benefits consume UUIDs. An explicit subset or
+    // unlinked roster overrides the normal description order.
+    fn uses_linked_spells(&self) -> bool {
+        self.positions.is_empty()
+            && self.unlinked.is_empty()
+            && (self.role.is_some()
+                || !self.roles.is_empty()
+                || self.sacrifice.is_some()
+                || matches!(
+                    self.kind,
+                    Kind::Muse | Kind::Composition | Kind::Unified | Kind::Font
+                ))
+    }
+
     fn resolve(&mut self, links: &[RecordKey]) -> Result<(), String> {
         if !self.spells.is_empty() || !self.curriculum.is_empty() {
             return Err("Repeated source description".into());
@@ -451,7 +463,7 @@ impl SourceRule {
             || self.kind == Kind::Roster && self.roles.contains(&Limit::Gift)
         {
             families::resolve(self, links)?;
-        } else if self.references.is_some() {
+        } else if self.uses_linked_spells() {
             self.spells = links.to_vec();
         } else if !self.positions.is_empty() {
             for &position in &self.positions {
@@ -627,7 +639,6 @@ pub(super) fn reviews() -> Result<BTreeMap<RecordKey, SourceRule>, String> {
             ..Default::default()
         };
         if class == "necromancer" {
-            row.references = Some(References::All);
             row.role = Some(Limit::Dirge);
         }
         if rows

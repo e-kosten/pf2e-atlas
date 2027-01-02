@@ -134,9 +134,6 @@ pub(in crate::progression) struct SourceRule {
     #[serde(skip)]
     names: BTreeMap<RecordKey, String>,
     #[serde(default)]
-    at_provider_level: bool,
-    references: Option<References>,
-    #[serde(default)]
     positions: Vec<usize>,
     #[serde(default)]
     unlinked: Vec<Unlinked>,
@@ -186,12 +183,6 @@ pub(super) struct JournalBranch {
     pub digest: String,
     pub page: String,
     pub producer: RecordKey,
-}
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-enum References {
-    #[serde(rename = "all")]
-    All,
 }
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]

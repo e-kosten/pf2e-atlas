@@ -203,8 +203,8 @@ class SpellInventory(unittest.TestCase):
     def test_residual_terms_use_source_order_and_independent_rank_evidence(self):
         owner = dict(digest="abc", name="Example")
         markup = f"@UUID[{UUID}] @UUID[{UUID} II] @UUID[{UUID}]"
-        record = dict(system=dict(description=dict(value=markup), level=dict(value=7)))
-        source = dict(kind="benefit", source_hash="abc", at_provider_level=True, positions=[3, 1],
+        record = dict(type="feat", system=dict(description=dict(value=markup), level=dict(value=7)))
+        source = dict(kind="benefit", source_hash="abc", positions=[3, 1],
                       role=dict(kind="daily_choice", picks=1))
         issues = []
         rows = audit.source_terms({FEAT: (owner, record)}, {FEAT: source},
